@@ -1,5 +1,6 @@
 package com.summit.backend.service;
 
+import com.summit.backend.dto.PlanRequestDTO;
 import com.summit.backend.model.Plan;
 import com.summit.backend.repository.PlanRepository;
 import lombok.RequiredArgsConstructor;
@@ -28,33 +29,69 @@ public class PlanService {
                 .orElseThrow(() -> new NoSuchElementException("Plan no encontrado con ID: " + id));
     }
 
-    public Plan crear(Plan plan) {
-        plan.setVecesPorSemana(normalizarVecesPorSemana(plan.getVecesPorSemana()));
-        return planRepository.save(plan);
+    public Plan crear(PlanRequestDTO datos) {
+        if (datos.nombrePlan() == null || datos.nombrePlan().isBlank()) {
+            throw new IllegalArgumentException("El nombre del plan es obligatorio");
+        }
+        if (datos.precioBase() == null) {
+            throw new IllegalArgumentException("El precio del plan es obligatorio");
+        }
+        String nombre = datos.nombrePlan().strip();
+        controlarNombreLibre(nombre, null);
+        return planRepository.save(Plan.builder()
+                .nombrePlan(nombre)
+                .descripcion(datos.descripcion())
+                .precioBase(datos.precioBase())
+                .duracionDias(datos.duracionDias())
+                .vecesPorSemana(normalizarVecesPorSemana(datos.vecesPorSemana()))
+                .activo(datos.activo())
+                .build());
+    }
+
+    // Dos planes con el mismo nombre no se distinguen al cobrar (y la base tampoco los deja)
+    private void controlarNombreLibre(String nombre, Long idPropio) {
+        planRepository.findByNombrePlanIgnoreCase(nombre)
+                .filter(otro -> !otro.getIdPlan().equals(idPropio))
+                .ifPresent(otro -> {
+                    throw new IllegalArgumentException("Ya existe un plan llamado \"" + otro.getNombrePlan() + "\"");
+                });
     }
 
     /**
      * Actualización parcial: solo cambia los campos enviados.
      * Para pasar un plan a "pase libre" se envía vecesPorSemana = 0.
      */
-    public Plan actualizar(Long id, Plan planData) {
+    public Plan actualizar(Long id, PlanRequestDTO planData) {
+        return actualizarConAviso(id, planData).plan();
+    }
+
+    /** El plan guardado y, si cambió el precio y algún débito automático no se pudo actualizar, el aviso para el admin. */
+    public record PlanActualizado(Plan plan, String avisoDebitos) {
+    }
+
+    public PlanActualizado actualizarConAviso(Long id, PlanRequestDTO planData) {
         Plan plan = buscarPorId(id);
         BigDecimal precioAnterior = plan.getPrecioBase();
-        if (planData.getNombrePlan() != null) plan.setNombrePlan(planData.getNombrePlan());
-        if (planData.getDescripcion() != null) plan.setDescripcion(planData.getDescripcion());
-        if (planData.getPrecioBase() != null) plan.setPrecioBase(planData.getPrecioBase());
-        if (planData.getDuracionDias() != null) plan.setDuracionDias(planData.getDuracionDias());
-        if (planData.getVecesPorSemana() != null) {
-            plan.setVecesPorSemana(normalizarVecesPorSemana(planData.getVecesPorSemana()));
+        if (planData.nombrePlan() != null && !planData.nombrePlan().isBlank()) {
+            String nombre = planData.nombrePlan().strip();
+            controlarNombreLibre(nombre, id);
+            plan.setNombrePlan(nombre);
         }
-        if (planData.getActivo() != null) plan.setActivo(planData.getActivo()); // permite reactivar un plan
+        if (planData.descripcion() != null) plan.setDescripcion(planData.descripcion());
+        if (planData.precioBase() != null) plan.setPrecioBase(planData.precioBase());
+        if (planData.duracionDias() != null) plan.setDuracionDias(planData.duracionDias());
+        if (planData.vecesPorSemana() != null) {
+            plan.setVecesPorSemana(normalizarVecesPorSemana(planData.vecesPorSemana()));
+        }
+        if (planData.activo() != null) plan.setActivo(planData.activo()); // permite reactivar un plan
         Plan guardado = planRepository.save(plan);
         // Nuevo precio: los socios con débito automático en este plan lo pagan desde el próximo cobro
+        String aviso = null;
         if (guardado.getPrecioBase() != null
                 && (precioAnterior == null || guardado.getPrecioBase().compareTo(precioAnterior) != 0)) {
-            debitoAutomaticoService.actualizarMontoDelPlan(guardado.getIdPlan(), guardado.getPrecioBase());
+            aviso = debitoAutomaticoService.actualizarMontoDelPlan(guardado.getIdPlan(), guardado.getPrecioBase()).aviso();
         }
-        return guardado;
+        return new PlanActualizado(guardado, aviso);
     }
 
     /**

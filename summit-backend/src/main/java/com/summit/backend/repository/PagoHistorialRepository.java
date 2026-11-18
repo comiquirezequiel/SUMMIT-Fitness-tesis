@@ -44,6 +44,9 @@ public interface PagoHistorialRepository extends JpaRepository<PagoHistorial, Lo
 
     Optional<PagoHistorial> findByMpPaymentId(String mpPaymentId);
 
+    // El cobro que ya dejó ese intento (el mismo pedido repetido por un corte de conexión)
+    Optional<PagoHistorial> findByClaveIdempotencia(String claveIdempotencia);
+
     // Cobros con tarjeta que Mercado Pago dejó en proceso (se revisan solos, ver CobroConTarjetaService)
     List<PagoHistorial> findByEstadoPagoAndMpPaymentIdNotNullAndMetodoPagoIn(EstadoPago estadoPago, Collection<MetodoPago> metodos);
 
@@ -51,6 +54,11 @@ public interface PagoHistorialRepository extends JpaRepository<PagoHistorial, Lo
     boolean existsByUsuarioIdUsuarioAndEstadoPagoAndMatriculaMontoIsNotNullAndFechaPagoAfter(Long idUsuario,
                                                                                             EstadoPago estadoPago,
                                                                                             LocalDateTime desde);
+
+    // El último cobro reciente del socio que no fue rechazado (para avisar antes de cobrarle otra vez)
+    @EntityGraph(attributePaths = {"plan", "registradoPor"})
+    Optional<PagoHistorial> findFirstByUsuarioIdUsuarioAndEstadoPagoNotAndFechaPagoAfterOrderByFechaPagoDesc(
+            Long idUsuario, EstadoPago estadoPago, LocalDateTime desde);
 
     // ¿Tiene un cobro reciente en ese estado? (ficha de un socio: un cobro a verificar no se vuelve a cobrar)
     boolean existsByUsuarioIdUsuarioAndEstadoPagoAndFechaPagoAfter(Long idUsuario, EstadoPago estadoPago, LocalDateTime desde);
@@ -61,27 +69,41 @@ public interface PagoHistorialRepository extends JpaRepository<PagoHistorial, Lo
 
     // Métricas: cobros aprobados de un rango, como filas [fechaPago, monto, metodoPago, nombrePlan]
     @Query("SELECT p.fechaPago, p.montoAbonado, p.metodoPago, p.plan.nombrePlan FROM PagoHistorial p "
-            + "WHERE p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO AND p.fechaPago >= :desde AND p.fechaPago < :hasta")
+            + "WHERE p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO AND p.anulado = false "
+            + "AND p.fechaPago >= :desde AND p.fechaPago < :hasta")
     List<Object[]> aprobadosEntre(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 
-    // La caja suma solo lo que efectivamente entró: los pagos APROBADOS
+    // La caja suma solo lo que efectivamente entró: los pagos APROBADOS, en la fecha en que se acreditaron (no en la
+    // que se cargaron). Los anulados restan aparte, en la fecha en que se anularon (anuladosPorMetodoEntre)
     @Query("SELECT COALESCE(SUM(p.montoAbonado), 0) FROM PagoHistorial p "
-            + "WHERE p.fechaPago >= :desde AND p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO")
+            + "WHERE p.fechaAcreditacion >= :desde AND p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO")
     BigDecimal sumarDesde(@Param("desde") LocalDateTime desde);
 
-    long countByEstadoPagoAndFechaPagoGreaterThanEqual(EstadoPago estadoPago, LocalDateTime desde);
+    long countByEstadoPagoAndFechaAcreditacionGreaterThanEqual(EstadoPago estadoPago, LocalDateTime desde);
 
-    // Filas [metodoPago, total] de los cobros aprobados desde una fecha
-    @Query("SELECT p.metodoPago, COALESCE(SUM(p.montoAbonado), 0) FROM PagoHistorial p "
-            + "WHERE p.fechaPago >= :desde AND p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO "
-            + "GROUP BY p.metodoPago")
-    List<Object[]> sumarPorMetodoDesde(@Param("desde") LocalDateTime desde);
-
-    // Cobros aprobados de un turno de caja, como filas [metodoPago, total, cantidad]
+    // Cobros acreditados en un rango (un turno de caja, el día), como filas [metodoPago, total, cantidad]
     @Query("SELECT p.metodoPago, COALESCE(SUM(p.montoAbonado), 0), COUNT(p) FROM PagoHistorial p "
             + "WHERE p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO "
-            + "AND p.fechaPago >= :desde AND p.fechaPago < :hasta GROUP BY p.metodoPago")
+            + "AND p.fechaAcreditacion >= :desde AND p.fechaAcreditacion < :hasta GROUP BY p.metodoPago")
     List<Object[]> aprobadosPorMetodoEntre(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
+    // Cobros anulados en un rango, como filas [metodoPago, total, cantidad]: el contraasiento de la caja
+    @Query("SELECT p.metodoPago, COALESCE(SUM(p.montoAbonado), 0), COUNT(p) FROM PagoHistorial p "
+            + "WHERE p.anulado = true AND p.fechaAnulacion >= :desde AND p.fechaAnulacion < :hasta GROUP BY p.metodoPago")
+    List<Object[]> anuladosPorMetodoEntre(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
+    // El primer cobro acreditado: donde empieza el primer turno de una caja que nunca se cerró
+    @Query("SELECT MIN(p.fechaAcreditacion) FROM PagoHistorial p "
+            + "WHERE p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO")
+    LocalDateTime primeraAcreditacion();
+
+    // Cobros aprobados (sin anular) de un rango con descuento o matrícula bonificada, con socio, plan y quién cobró:
+    // el reporte de descuentos por empleado
+    @EntityGraph(attributePaths = {"usuario", "plan", "registradoPor"})
+    @Query("SELECT p FROM PagoHistorial p WHERE p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO "
+            + "AND p.anulado = false AND p.fechaPago >= :desde AND p.fechaPago < :hasta "
+            + "AND (p.descuentoNombre IS NOT NULL OR p.matriculaMonto = 0) ORDER BY p.fechaPago DESC")
+    List<PagoHistorial> conDescuentoEntre(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 
     // Pagos "a verificar": cuántos son y cuánto suman (todavía no cuentan como ingreso)
     long countByEstadoPago(EstadoPago estadoPago);

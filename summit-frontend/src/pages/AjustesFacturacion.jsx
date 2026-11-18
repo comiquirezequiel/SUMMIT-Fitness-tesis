@@ -7,6 +7,7 @@ import {
   cuitConGuiones, AMBIENTES, CONDICIONES_IVA,
 } from '../services/facturacion';
 import { formatFecha } from '../utils/formato';
+import { notificar } from '../utils/notificar';
 
 const VACIOS = {
   cuit: '', razonSocial: '', condicionIva: '', ingresosBrutos: '', inicioActividades: '', domicilioComercial: '',
@@ -37,7 +38,6 @@ const Fila = ({ etiqueta, children }) => (
 const AjustesFacturacion = () => {
   const [estado, setEstado] = useState(null);
   const [datos, setDatos] = useState(VACIOS);
-  const [mensaje, setMensaje] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [prueba, setPrueba] = useState(null);
   const [probando, setProbando] = useState(false);
@@ -46,7 +46,7 @@ const AjustesFacturacion = () => {
     try {
       setEstado(await obtenerEstadoFacturacion());
     } catch (e) {
-      setMensaje({ tipo: 'error', texto: e.message });
+      notificar.error(e.message);
     }
   };
 
@@ -54,7 +54,7 @@ const AjustesFacturacion = () => {
     cargarEstado();
     obtenerDatosFiscales()
       .then((d) => setDatos({ ...VACIOS, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v ?? VACIOS[k]])) }))
-      .catch((e) => setMensaje({ tipo: 'error', texto: e.message }));
+      .catch((e) => notificar.error(e.message));
   }, []);
 
   const cambiar = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
@@ -62,15 +62,14 @@ const AjustesFacturacion = () => {
   const guardar = async (e) => {
     e.preventDefault();
     setGuardando(true);
-    setMensaje(null);
     try {
       const guardados = await guardarDatosFiscales({ ...datos, puntoVenta: datos.puntoVenta === '' ? null : Number(datos.puntoVenta) });
       setDatos({ ...VACIOS, ...guardados });
-      setMensaje({ tipo: 'ok', texto: 'Datos fiscales guardados. Las facturas que esperaban se mandan ahora.' });
+      notificar.exito('Datos fiscales guardados. Las facturas que esperaban se mandan ahora.');
       cargarEstado();
       actualizarAvisoFacturacion();
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: err.message });
+      notificar.error(err.message);
     } finally {
       setGuardando(false);
     }
@@ -96,12 +95,6 @@ const AjustesFacturacion = () => {
       <Encabezado titulo="Factura electrónica" icono={Receipt}
         subtitulo="Cada cobro aprobado sale con su factura de ARCA: acá se cargan los datos del dueño del gimnasio" />
 
-      {mensaje && (
-        <div className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 ${mensaje.tipo === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-          {mensaje.tipo === 'ok' ? <CheckCircle className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
-          {mensaje.texto}
-        </div>
-      )}
 
       {/* Los datos fiscales a la izquierda; el estado de la conexión y la prueba, al costado */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">

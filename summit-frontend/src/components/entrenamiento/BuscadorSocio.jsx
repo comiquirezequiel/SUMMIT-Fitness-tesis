@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search, X, Loader2 } from 'lucide-react';
+import { sinSugerencias } from '../Campo';
 import { coincide } from './comun';
 
 const MAX_RESULTADOS = 8;
@@ -67,6 +68,7 @@ const BuscadorSocio = ({ socios, cargando, error, seleccionado, onSeleccionar, d
         <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
+          {...sinSugerencias}
           value={texto}
           onChange={(e) => { setTexto(e.target.value); setAbierto(true); setActivo(0); }}
           onFocus={() => setAbierto(true)}

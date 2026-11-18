@@ -10,6 +10,7 @@ import {
   enCurso, ESTADOS_COMPROBANTE, AMBIENTES,
 } from '../../services/facturacion';
 import { formatFecha, formatFechaHora, formatMoneda, usuarioActual } from '../../utils/formato';
+import { notificar } from '../../utils/notificar';
 
 const FILTROS = [
   { id: null, texto: 'Todas' },
@@ -28,10 +29,9 @@ const TablaFacturas = () => {
   const esAdmin = usuarioActual()?.rol === 'ADMIN';
   const [filtro, setFiltro] = useState(null);
   const [numeroPagina, setNumeroPagina] = useState(0);
-  const [aviso, setAviso] = useState('');
   const [detalle, setDetalle] = useState(null); // id del comprobante abierto
 
-  const { datos, cargando, error, setError, cargar } = useCarga(async () => {
+  const { datos, cargando, error, cargar } = useCarga(async () => {
     try {
       const [estado, pagina] = await Promise.all([obtenerEstadoFacturacion(), listarComprobantes(filtro, numeroPagina)]);
       return { estado, pagina };
@@ -45,10 +45,10 @@ const TablaFacturas = () => {
   const mandarAhora = async () => {
     try {
       await procesarPendientes();
-      setAviso('Se mandaron a ARCA las facturas que esperaban. En unos segundos se actualiza la lista.');
+      notificar.exito('Se mandaron a ARCA las facturas que esperaban. En unos segundos se actualiza la lista.');
       setTimeout(cargar, 2500);
     } catch (e) {
-      setError(e.message);
+      notificar.error(e.message);
     }
   };
 
@@ -102,7 +102,6 @@ const TablaFacturas = () => {
         </p>
       )}
       {error && <p className="px-3 py-2 border-b border-rose-100 bg-rose-50 text-rose-700 text-sm font-medium">{error}</p>}
-      {aviso && <p className="px-3 py-2 border-b border-emerald-100 bg-emerald-50 text-emerald-700 text-sm font-medium">{aviso}</p>}
 
       {estado && (esperando > 0 || estado.rechazados > 0) && (
         <div className="px-3 py-2 border-b border-slate-100 flex flex-wrap gap-2 text-xs">

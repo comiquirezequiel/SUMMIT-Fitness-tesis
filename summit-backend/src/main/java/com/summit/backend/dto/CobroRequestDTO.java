@@ -29,7 +29,11 @@ public record CobroRequestDTO(
         boolean aVerificar,
 
         // El total que vio recepción: si no coincide con el calculado (cambió un precio), el cobro no se registra
-        BigDecimal totalMostrado
+        BigDecimal totalMostrado,
+
+        // Al socio ya se le registró un cobro hace instantes (por ejemplo, desde otro puesto de recepción) y recepción
+        // confirmó que este es otro cobro
+        boolean confirmarRepetido
 ) {
 
     public record DescuentoEspecial(

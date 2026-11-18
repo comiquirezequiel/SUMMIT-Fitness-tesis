@@ -14,7 +14,7 @@ SUMMIT es una aplicación cliente-servidor que corre en una PC del gimnasio: el 
 ```mermaid
 flowchart TB
     subgraph Clientes["Presentación (React 19 + Vite 8 + Tailwind 4 + React Router 8)"]
-        Panel["Panel del personal (Admin / Recepción / Profesor)\n23 páginas + 65 componentes"]
+        Panel["Panel del personal (Admin / Recepción / Profesor)\n24 páginas + 66 componentes"]
         PDF["Motor de PDFs (@react-pdf/renderer)\nComprobantes, facturas con QR de ARCA y rutinas"]
     end
 
@@ -33,7 +33,7 @@ flowchart TB
     subgraph Externos["Datos e integraciones"]
         MySQL[("MySQL 8.4\nsummit_fitness_db (30 tablas)\nsummit_test en los tests")]
         Disco[("Archivos locales\ncertificados, fotos y logo")]
-        Ollama["IA local: Ollama (gemma4:12b)\nopcional"]
+        Ollama["IA local: OCR propio + Ollama\n(qwen3-vl:2b-instruct, qwen2.5:1.5b)\nopcional"]
         MP["Mercado Pago\ndébito automático y cobro con tarjeta"]
         ARCA["ARCA (ex AFIP)\nWSAA + WSFEv1"]
         SMTP["Correo (SMTP)\nrecuperación de contraseña"]
@@ -63,8 +63,8 @@ flowchart TB
    - Un cobro **aprobado** extiende la `Suscripcion`, suma en el turno de caja abierto (`CajaService`) y deja su **factura electrónica** en la cola (`FacturacionService`). El comprobante del cobro es un PDF que pasa a ser la factura con CAE y QR apenas ARCA la autoriza.
 
 3. **Control de acceso, personal, certificados e IA (07 y 08)**:
-   - En `ControlAcceso.jsx` se ingresa el DNI (`AsistenciaService.registrarIngreso`). Si es del **personal**, se registra su entrada o salida de turno (`AsistenciaPersonalService`). Si es un **socio**, se controlan la cuenta, el congelamiento, la cuota con sus días de gracia, los días del plan en la semana (volver el mismo día no descuenta otro) y el apto médico, con ingreso por excepción si las reglas lo permiten.
-   - El apto médico vale 365 días (Ley 5397). El **asistente de IA local** (`OllamaClient` + `AsistenteIaService`) lee el certificado (texto o imagen), y el backend calcula las advertencias exactas (otra persona, no apto, vencido, fecha imposible, sin matrícula); nada se guarda sin que una persona lo confirme. También sugiere ejercicios a evitar.
+   - En `ControlAcceso.jsx` se ingresa el DNI (`AsistenciaService.registrarIngreso`). Si es del **personal**, se registra su entrada o salida de turno (`AsistenciaPersonalService`). Si es un **socio**, se controlan la cuenta, el congelamiento, la cuota con sus días de gracia, los días del plan en la semana (volver el mismo día no descuenta otro) y el apto médico, con ingreso por excepción si las reglas lo permiten. Cada visita deja un solo registro: si recepción resuelve en el momento un intento denegado (cobra, termina el congelamiento o lo deja pasar por excepción), se actualiza ese registro.
+   - El apto médico vale 365 días (Ley 5397). El **asistente de IA local** (`OllamaClient` + `AsistenteIaService`) lee el certificado (texto o imagen), y el backend calcula las advertencias exactas (otra persona, no apto, vencido, fecha imposible, sin matrícula); nada se guarda sin que una persona lo confirme. También sugiere ejercicios a evitar. Recepción puede dejar un certificado **pendiente de revisión** para que lo lea un profesor (pantalla *Aptos a revisar*); mientras tanto el socio ingresa igual.
 
 4. **Entrenamiento, clases y seguimiento (09, 10 y 11)**:
    - El profesor arma la rutina del socio por días en el constructor (`ConstructorRutinas.jsx` → `RutinaService`), eligiendo los ejercicios por buscador o tocando el **modelo muscular 2D** (`ModeloHumano.jsx`), viendo el **GIF demostrativo** de cada ejercicio al pasar el puntero (10 GIF en `public/gym-exercises/`, vinculados por `DataSeeder` al catálogo base de 29 ejercicios), con el **cruce preventivo** contra las patologías del certificado y las sugerencias de la IA, o partiendo de una rutina predeterminada. La rutina se imprime o se manda en PDF.
@@ -75,7 +75,7 @@ flowchart TB
    - El tablero reúne el control de acceso, la actividad del día y las **métricas** comparadas con el período anterior, considerando el horario del gimnasio.
    - La **factura electrónica** emite Factura B o C con un solo hilo, reintentos espaciados y conciliación ante cortes, sin duplicar ni saltear números; se anula con notas de crédito.
 
-6. **Calidad y operación (14)**: 83 tests automáticos contra MySQL real con simuladores de Mercado Pago y ARCA; scripts de instalación con HTTPS, copias de seguridad cifradas y verificadas, restauración con simulacro, diagnóstico y datos de demostración.
+6. **Calidad y operación (14)**: 105 tests automáticos contra MySQL real con simuladores de Mercado Pago y ARCA; scripts de instalación con HTTPS, copias de seguridad cifradas y verificadas, restauración con simulacro, diagnóstico y datos de demostración.
 
 ---
 
@@ -95,7 +95,7 @@ flowchart TB
 | **06** | [06-Motor-PDF-Comprobantes-Facturas-y-Rutinas.md](06-Motor-PDF-Comprobantes-Facturas-y-Rutinas.md) | Motor de PDFs: comprobantes, **facturas con QR de ARCA** y rutinas, membrete, botones y fuentes | 11 |
 | **07A** | [07A-Control-Acceso-y-Asistencia-Personal-Backend.md](07A-Control-Acceso-y-Asistencia-Personal-Backend.md) | Control de acceso de socios y personal, reglas de acceso, turnos y correcciones del personal | 22 |
 | **07B** | [07B-Control-Acceso-y-Asistencia-Personal-Frontend.md](07B-Control-Acceso-y-Asistencia-Personal-Frontend.md) | `ControlAcceso.jsx`, `FichaIngreso.jsx`, reglas de acceso y asistencia del personal | 7 |
-| **08** | [08-Certificados-Medicos-y-Asistente-IA.md](08-Certificados-Medicos-y-Asistente-IA.md) | Certificados médicos (Ley 5397), revisión manual y asistente de IA local (lectura de certificados y ejercicios a evitar) | 14 |
+| **08** | [08-Certificados-Medicos-y-Asistente-IA.md](08-Certificados-Medicos-y-Asistente-IA.md) | Certificados médicos (Ley 5397), revisión (también por el profesor, con aptos pendientes) y asistente de IA local (lectura de certificados y ejercicios a evitar) | 14 |
 | **09A** | [09A-Entrenamiento-Ejercicios-y-Rutinas-Backend.md](09A-Entrenamiento-Ejercicios-y-Rutinas-Backend.md) | Catálogo de ejercicios (29 base, 10 con GIF), rutinas por días y cruce preventivo de patologías (RF-09) | 17 |
 | **09B** | [09B-Entrenamiento-Modelo-Muscular-y-Rutinas-Frontend.md](09B-Entrenamiento-Modelo-Muscular-y-Rutinas-Frontend.md) | Modelo muscular 2D, catálogo con GIF demostrativos, lista de rutinas, rutinas predeterminadas y constructor | 15 |
 | **10** | [10-Clases-Horarios-y-Reservas.md](10-Clases-Horarios-y-Reservas.md) | Clases grupales, horarios sin superposiciones, reservas con cupo y apto, y asistencia | 15 |
@@ -103,7 +103,7 @@ flowchart TB
 | **12** | [12-Dashboard-Metricas-y-Datos-del-Gimnasio.md](12-Dashboard-Metricas-y-Datos-del-Gimnasio.md) | Tablero, métricas (socios, membresías y ganancias), gráficos en SVG propio y datos del gimnasio | 21 |
 | **13A** | [13A-Facturacion-Electronica-ARCA-Backend.md](13A-Facturacion-Electronica-ARCA-Backend.md) | Factura electrónica: WSAA, WSFEv1, cola de emisión, conciliación, notas de crédito, simulador de ARCA y datos fiscales | 28 |
 | **13B** | [13B-Facturacion-Electronica-ARCA-Frontend.md](13B-Facturacion-Electronica-ARCA-Frontend.md) | Datos fiscales, prueba de conexión, pestaña Facturas, detalle del comprobante y avisos | 11 |
-| **14A** | [14A-Suite-Tests-Automaticos-Backend.md](14A-Suite-Tests-Automaticos-Backend.md) | 83 tests automáticos en 11 clases (integración contra MySQL y unitarios) | 13 |
+| **14A** | [14A-Suite-Tests-Automaticos-Backend.md](14A-Suite-Tests-Automaticos-Backend.md) | 105 tests automáticos en 13 clases (integración contra MySQL y unitarios) | 13 |
 | **14B** | [14B-Scripts-Instalacion-Backups-y-Base-de-Datos.md](14B-Scripts-Instalacion-Backups-y-Base-de-Datos.md) | Instalación con HTTPS, servicios de Windows, copias cifradas, restauración, diagnóstico, datos de demostración y documentación de la base | 24 |
 
 ### Documentación de la Base de Datos

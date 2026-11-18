@@ -9,6 +9,7 @@ import com.summit.backend.model.EstadoPago;
 import com.summit.backend.service.CobroConTarjetaService;
 import com.summit.backend.service.PagoService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -35,11 +36,23 @@ public class PagoController {
     /**
      * Registra un cobro (ver CobroRequestDTO). El total lo calcula el backend; si no coincide con el que vio
      * recepción (totalMostrado), responde 409 sin registrar nada. "aVerificar": true deja una transferencia o un QR
-     * pendiente hasta que el admin lo confirme. Quién cobró sale del token, nunca del body.
+     * pendiente hasta que el admin lo confirme. Quién cobró sale del token, nunca del body. El encabezado
+     * Idempotency-Key (obligatorio) es la clave del intento: el mismo pedido repetido devuelve el pago ya registrado.
      */
     @PostMapping
-    public ResponseEntity<?> registrar(@RequestBody CobroRequestDTO pedido, Authentication auth) {
-        PagoListadoDTO pago = pagoService.registrarPago(pedido, auth.getName());
+    public ResponseEntity<?> registrar(@RequestBody CobroRequestDTO pedido,
+                                       @RequestHeader(value = "Idempotency-Key", required = false) String clave,
+                                       Authentication auth) {
+        if (clave == null || clave.isBlank()) {
+            throw new IllegalArgumentException("Falta la clave del intento de cobro: volvé a abrir el cobro");
+        }
+        PagoListadoDTO pago;
+        try {
+            pago = pagoService.registrarPago(pedido, clave.trim(), auth.getName());
+        } catch (DataIntegrityViolationException e) {
+            // El mismo pedido llegó dos veces a la vez y el otro lo guardó primero: es ese pago
+            pago = pagoService.buscarPorClave(clave.trim(), pedido).orElseThrow(() -> e);
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(pago);
     }
 
@@ -64,8 +77,8 @@ public class PagoController {
      * cobro; sin idUsuario es el de un socio nuevo.
      */
     @PostMapping("/presupuesto")
-    public ResponseEntity<?> presupuesto(@RequestBody CobroRequestDTO pedido) {
-        return ResponseEntity.ok(pagoService.presupuesto(pedido));
+    public ResponseEntity<?> presupuesto(@RequestBody CobroRequestDTO pedido, Authentication auth) {
+        return ResponseEntity.ok(pagoService.presupuesto(pedido, auth.getName()));
     }
 
     /**
@@ -80,6 +93,14 @@ public class PagoController {
             return ResponseEntity.badRequest().body(Map.of("error", "Indicá si el pago se aprueba o se rechaza"));
         }
         return ResponseEntity.ok(pagoService.verificarPago(idPago, decision, auth.getName()));
+    }
+
+    /**
+     * Anula un cobro aprobado cargado por error (solo ADMIN: lo exige SecurityConfig). Body: {"motivo": "..."}
+     */
+    @PostMapping("/{idPago}/anular")
+    public ResponseEntity<?> anular(@PathVariable Long idPago, @RequestBody Map<String, String> request, Authentication auth) {
+        return ResponseEntity.ok(pagoService.anularPago(idPago, request.get("motivo"), auth.getName()));
     }
 
     /**

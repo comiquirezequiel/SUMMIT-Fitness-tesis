@@ -17,7 +17,15 @@ export const eliminarDescuento = (id) => pedir(`/configuracion/descuentos/${id}`
 
 // Mismo pedido que el cobro, sin medio de pago (sin idUsuario: socio nuevo)
 export const pedirPresupuesto = (pedido) => pedir('/pagos/presupuesto', json('POST', pedido), 'No se pudo calcular el total');
-export const registrarCobro = (pedido) => pedir('/pagos', json('POST', pedido), 'No se pudo registrar el cobro');
+// Una clave por intento de cobro (cada vez que se abre el cobro): si el pedido se repite porque se cortó la conexión,
+// el backend devuelve el cobro que ya registró en lugar de registrar otro (y Mercado Pago no cobra dos veces).
+// crypto.randomUUID solo existe con https; getRandomValues, siempre
+export const claveDeCobro = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+// clave: la del intento (claveDeCobro), la misma en cada reintento del mismo cobro
+export const registrarCobro = (pedido, clave) =>
+  pedir('/pagos', { ...json('POST', pedido), headers: { 'Idempotency-Key': clave } }, 'No se pudo registrar el cobro');
 // Cobro con tarjeta por Mercado Pago: { cobro (el mismo pedido), tarjeta (lo que devolvió el formulario), idempotencia }
 export const cobrarConTarjeta = (pedido) => pedir('/pagos/tarjeta', json('POST', pedido), 'No se pudo cobrar con la tarjeta');
 export const configTarjeta = () => pedir('/pagos/tarjeta/config', {}, 'No se pudo preparar el cobro con tarjeta');

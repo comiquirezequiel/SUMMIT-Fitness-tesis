@@ -3,28 +3,23 @@ package com.summit.backend.service;
 import com.summit.backend.model.Plan;
 import com.summit.backend.model.Suscripcion;
 import com.summit.backend.model.Usuario;
-import com.summit.backend.repository.PlanRepository;
 import com.summit.backend.repository.SuscripcionRepository;
-import com.summit.backend.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.NoSuchElementException;
 
 /**
  * Servicio de suscripciones.
- * Asigna planes a socios y controla vencimientos.
+ * Controla vencimientos y extiende la membresía cuando se registra un cobro (lo llama solo PagoService).
  */
 @Service
 @RequiredArgsConstructor
 public class SuscripcionService {
 
     private final SuscripcionRepository suscripcionRepository;
-    private final UsuarioRepository usuarioRepository;
-    private final PlanRepository planRepository;
 
     public List<Suscripcion> listarPorSocio(Long idUsuario) {
         return suscripcionRepository.findByUsuarioIdUsuario(idUsuario);
@@ -72,16 +67,28 @@ public class SuscripcionService {
     }
 
     /**
-     * Crea o extiende una suscripción por IDs (usado por SuscripcionController).
-     * Transaccional porque llama a extenderOcrearSuscripcion desde la misma clase (sin pasar por el proxy de Spring).
+     * Le saca a la membresía los días que había sumado un cobro que se anuló. Si con eso queda sin ningún día (la
+     * membresía la había creado ese cobro), deja de estar activa. Devuelve el vencimiento que quedó (null si el socio
+     * no tiene una membresía activa).
      */
     @Transactional
-    public Suscripcion crearSuscripcion(Long idUsuario, Long idPlan) {
-        Usuario usuario = usuarioRepository.findById(idUsuario)
-                .orElseThrow(() -> new NoSuchElementException("Usuario no encontrado"));
-        Plan plan = planRepository.findById(idPlan)
-                .orElseThrow(() -> new NoSuchElementException("Plan no encontrado"));
-        return extenderOcrearSuscripcion(usuario, plan);
+    public LocalDate quitarDias(Usuario usuario, int dias) {
+        Suscripcion sub = suscripcionRepository.activasParaActualizar(usuario.getIdUsuario()).stream()
+                .findFirst()
+                .orElse(null);
+        if (sub == null) {
+            return null;
+        }
+        LocalDate vence = sub.getFechaVencimiento().minusDays(dias);
+        if (!vence.isAfter(sub.getFechaInicio())) {
+            sub.setFechaVencimiento(sub.getFechaInicio());
+            sub.setActiva(false);
+            suscripcionRepository.save(sub);
+            return null;
+        }
+        sub.setFechaVencimiento(vence);
+        suscripcionRepository.save(sub);
+        return vence;
     }
 
     /**

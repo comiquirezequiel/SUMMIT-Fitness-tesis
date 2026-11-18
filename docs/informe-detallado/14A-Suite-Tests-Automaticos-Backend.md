@@ -1,6 +1,6 @@
 # 14A - Suite de Tests Automáticos (Backend)
 
-Este documento detalla la **suite de tests automáticos** del backend de **SUMMIT**: 83 pruebas en 11 clases que verifican de punta a punta las reglas críticas del gimnasio (permisos, control de acceso, cobros, cobro con tarjeta, caja, congelamientos, certificados, seguimiento, importación, factura electrónica y las reglas del asistente de IA) contra un **MySQL real**, sin tocar la base de desarrollo ni llamar a servicios externos.
+Este documento detalla la **suite de tests automáticos** del backend de **SUMMIT**: 105 pruebas en 13 clases que verifican de punta a punta las reglas críticas del gimnasio (permisos, control de acceso, cobros (también por la API y con pedidos simultáneos), cobro con tarjeta, caja, congelamientos, certificados, seguimiento, importación, factura electrónica y las reglas del asistente de IA) contra un **MySQL real**, sin tocar la base de desarrollo ni llamar a servicios externos.
 
 ---
 
@@ -16,7 +16,7 @@ Este documento detalla la **suite de tests automáticos** del backend de **SUMMI
 
 4. **Sin salir de la PC**: sin IA (`summit.ia.habilitada=false`), sin sincronización de Mercado Pago, el cobro con tarjeta contra el **simulador de Mercado Pago** y la factura electrónica contra el **simulador de ARCA**. Las tareas programadas que dependen del tiempo (débitos, tarjetas en proceso, reintentos de ARCA) se postergan 24 horas: cada test las llama cuando las necesita. Los archivos van a `target/uploads-test`.
 
-5. **Pruebas unitarias puras**: [`AsistenteIaReglasTest`](../../summit-backend/src/test/java/com/summit/backend/service/AsistenteIaReglasTest.java) no levanta Spring: prueba directamente la regla estática `AsistenteIaService.advertencias(...)`.
+5. **Pruebas unitarias puras**: [`AsistenteIaReglasTest`](../../summit-backend/src/test/java/com/summit/backend/service/AsistenteIaReglasTest.java) no levanta Spring: prueba directamente las reglas estáticas de `AsistenteIaService` (`advertencias`, `fechaEnIso`, `dniValido` y `noEsPatologia`).
 
 ### Diagrama de Arquitectura de la Suite
 
@@ -29,22 +29,26 @@ flowchart TD
 
     subgraph Integracion ["Integración (extienden PruebaIntegracion)"]
         Perm["PermisosTest (7)\nMockMvc + JWT"]
-        Acc["ControlAccesoTest (13)"]
-        Cob["CobrosTest (12)"]
-        Tar["CobroConTarjetaTest (5)"]
+        Acc["ControlAccesoTest (15)"]
+        Cob["CobrosTest (16)"]
+        CobH["CobrosHttpTest (3)\nMockMvc + Idempotency-Key"]
+        CobC["CobrosConcurrentesTest (2)\nvarios hilos, sin transacción"]
+        Tar["CobroConTarjetaTest (10)"]
         Caja["CajaTest (7)"]
         Cong["CongelamientoTest (7)"]
-        Cert["CertificadosTest (3)"]
+        Cert["CertificadosTest (9)"]
         Seg["SeguimientoTest (4)"]
         Imp["ImportacionSociosTest (1)"]
         Fac["FacturacionTest (16)"]
     end
 
-    Unit["AsistenteIaReglasTest (8)\nunitario, sin Spring"]
+    Unit["AsistenteIaReglasTest (11)\nunitario, sin Spring"]
 
     Base --> Perm
     Base --> Acc
     Base --> Cob
+    Base --> CobH
+    Base --> CobC
     Base --> Tar
     Base --> Caja
     Base --> Cong
@@ -56,6 +60,8 @@ flowchart TD
     Perm -.-> SC["SecurityConfig, JwtAuthenticationFilter (02A)"]
     Acc -.-> AS["AsistenciaService (07A)"]
     Cob -.-> PS["PagoService (05A)"]
+    CobH -.-> PS
+    CobC -.-> PS
     Tar -.-> MP["CobroConTarjetaService + simulador MP (05A)"]
     Caja -.-> CS["CajaService (05A)"]
     Cong -.-> CgS["CongelamientoService (04)"]
@@ -119,14 +125,20 @@ flowchart TD
 | `conUnaContrasenaTemporalPrimeroTieneQueCambiarla` | `403` con `codigo: CAMBIAR_PASSWORD`. |
 | `unaCuentaDadaDeBajaPierdeLaSesion` | Un token de una cuenta dada de baja deja de valer al instante. |
 
-#### [`ControlAccesoTest`](../../summit-backend/src/test/java/com/summit/backend/service/ControlAccesoTest.java) (13) — reglas de ingreso de `AsistenciaService`
-Con la configuración por defecto (se exigen cuota y apto, 3 días de gracia para la cuota y 7 para el apto, sin excepciones): entra con todo al día; no entra sin membresía; con la cuota vencida **dentro** de la gracia entra con aviso y **fuera** no; con el apto vencido no entra ni con excepción; con el apto rechazado no entra; sin días del plan en la semana no entra; volver el mismo día no descuenta otro día; con excepciones habilitadas recepción lo deja pasar con la cuota vencida y sin habilitarlas no; una cuenta dada de baja no entra; con la membresía congelada no entra hasta que termina; el personal no pasa por los controles de socio.
+#### [`ControlAccesoTest`](../../summit-backend/src/test/java/com/summit/backend/service/ControlAccesoTest.java) (15) — reglas de ingreso de `AsistenciaService`
+Con la configuración por defecto (se exigen cuota y apto, 3 días de gracia para la cuota y 7 para el apto, sin excepciones): entra con todo al día; no entra sin membresía; con la cuota vencida **dentro** de la gracia entra con aviso y **fuera** no; con el apto vencido no entra ni con excepción; con el apto rechazado no entra; sin días del plan en la semana no entra; volver el mismo día no descuenta otro día; con excepciones habilitadas recepción lo deja pasar con la cuota vencida y sin habilitarlas no; el intento denegado **pasa a ser** el ingreso por excepción (queda un solo registro, no denegado y permitido); si recepción cobra y vuelve a verificar también queda un solo registro; el intento de otro socio no se toca; una cuenta dada de baja no entra; con la membresía congelada no entra hasta que termina; el personal no pasa por los controles de socio.
 
-#### [`CobrosTest`](../../summit-backend/src/test/java/com/summit/backend/service/CobrosTest.java) (12) — `PagoService`
-Solo un cobro **aprobado** extiende la membresía, y desde el vencimiento actual; uno a verificar no la extiende hasta que el admin lo aprueba; uno rechazado no la extiende; el efectivo no puede quedar a verificar; el total es **plan − descuento + matrícula** (sin matrícula si ya tiene membresía); la matrícula se puede bonificar; si el total cambió (o falta el que vio recepción) no se cobra nada; la matrícula vuelve a cobrarse después de mucho tiempo sin cuota; la lista de socios marca el cobro a verificar hasta que se confirma; un cobro a verificar olvidado no frena el siguiente; un débito automático no se carga a mano.
+#### [`CobrosTest`](../../summit-backend/src/test/java/com/summit/backend/service/CobrosTest.java) (16) — `PagoService`
+Solo un cobro **aprobado** extiende la membresía, y desde el vencimiento actual; uno a verificar no la extiende hasta que el admin lo aprueba; uno rechazado no la extiende; el efectivo no puede quedar a verificar; el total es **plan − descuento + matrícula** (sin matrícula si ya tiene membresía); la matrícula se puede bonificar; si el total cambió (o falta el que vio recepción) no se cobra nada; la matrícula vuelve a cobrarse después de mucho tiempo sin cuota; la lista de socios marca el cobro a verificar hasta que se confirma; un cobro a verificar olvidado no frena el siguiente; **el mismo intento repetido devuelve el cobro ya registrado** y otro intento es otro cobro; un cobro viejo o rechazado no pide confirmación; la clave de un intento no sirve para otro socio; un débito automático no se carga a mano.
 
-#### [`CobroConTarjetaTest`](../../summit-backend/src/test/java/com/summit/backend/service/CobroConTarjetaTest.java) (5) — `CobroConTarjetaService` contra el simulador de Mercado Pago
-El **titular de la tarjeta de prueba** decide el resultado, como en Mercado Pago (`APRO` aprueba, `CONT` queda en proceso, `FUND` rechaza): una aprobada registra el cobro y extiende la membresía; una rechazada no registra nada; un pago en proceso queda a verificar y se confirma solo cuando se acredita; **el mismo intento repetido no cobra dos veces** (clave de idempotencia); si cambió el total no se llega a cobrar.
+#### [`CobrosHttpTest`](../../summit-backend/src/test/java/com/summit/backend/CobrosHttpTest.java) (3) — el cobro de recepción por la API, como lo llama el panel
+Sin la clave del intento (encabezado `Idempotency-Key`) no se cobra (`400`); el mismo pedido repetido devuelve el mismo cobro; otro puesto que cobra enseguida al mismo socio tiene que confirmar (`409` con el código `COBRO_REPETIDO`).
+
+#### [`CobrosConcurrentesTest`](../../summit-backend/src/test/java/com/summit/backend/service/CobrosConcurrentesTest.java) (2) — cobros que llegan al mismo tiempo desde varios hilos
+No corren dentro de una transacción (cada hilo necesita ver lo que confirmó el otro) y borran lo que crean: el mismo pedido al mismo tiempo registra un solo cobro; varios puestos al mismo tiempo registran un solo cobro y los demás tienen que confirmar.
+
+#### [`CobroConTarjetaTest`](../../summit-backend/src/test/java/com/summit/backend/service/CobroConTarjetaTest.java) (10) — `CobroConTarjetaService` contra el simulador de Mercado Pago
+El **titular de la tarjeta de prueba** decide el resultado, como en Mercado Pago (`APRO` aprueba, `CONT` queda en proceso, `FUND` rechaza): una aprobada registra el cobro y extiende la membresía; una rechazada no registra nada; un pago en proceso queda a verificar y se confirma solo cuando se acredita; **el mismo intento repetido no cobra dos veces** (clave de idempotencia), tampoco cuando lleva matrícula (no se confunde con un cambio de precio); un cobro que quedó sin registrar se registra solo, y su reintento lo registra sin cobrar de nuevo; una tarjeta rechazada cierra el intento; con un cobro de hace instantes no se llega a cobrar la tarjeta; si cambió el total no se llega a cobrar.
 
 #### [`CajaTest`](../../summit-backend/src/test/java/com/summit/backend/service/CajaTest.java) (7) — `CajaService`
 El efectivo esperado es **fondo + cobros en efectivo − gastos en efectivo**; un gasto en efectivo no puede superar lo que hay en la caja (por transferencia no importa); un gasto que pagó el dueño no sale de la caja pero suma en los gastos del día; un gasto anulado no cuenta; con diferencia el cierre pide una observación; al cerrar queda el fondo para el turno siguiente; no se retira más efectivo del que hay.
@@ -134,8 +146,8 @@ El efectivo esperado es **fondo + cobros en efectivo − gastos en efectivo**; u
 #### [`CongelamientoTest`](../../summit-backend/src/test/java/com/summit/backend/service/CongelamientoTest.java) (7) — `CongelamientoService`
 Con las reglas por defecto (7 días o más y hasta 30 por año): congelar corre el vencimiento esos días; no se congela para atrás ni menos del mínimo; dos congelamientos no se superponen; no se pasa del máximo por año (cuenta por el año en que empieza cada uno); si la membresía vence antes de empezar no se congela; anular uno programado devuelve todos los días; si vuelve antes se descuentan solo los días que usó.
 
-#### [`CertificadosTest`](../../summit-backend/src/test/java/com/summit/backend/service/CertificadosTest.java) (3) — `CertificadoMedicoService`
-Vale **365 días** desde la emisión (Ley 5397); no se carga con fecha futura ni ya vencido; uno rechazado deja de habilitar el ingreso.
+#### [`CertificadosTest`](../../summit-backend/src/test/java/com/summit/backend/service/CertificadosTest.java) (9) — `CertificadoMedicoService`
+Vale **365 días** desde la emisión (Ley 5397); no se carga con fecha futura ni ya vencido; uno rechazado deja de habilitar el ingreso. **Pendiente de revisión**: uno pendiente habilita el ingreso (con aviso en la ficha de recepción); el profesor lo aprueba o lo rechaza; recepción también lo decide; el profesor no puede dejar pendiente ni cargar certificados (`403`); por la API, el profesor ve los pendientes, corrige las patologías y aprueba; uno pendiente que llega a su vencimiento queda vencido.
 
 #### [`SeguimientoTest`](../../summit-backend/src/test/java/com/summit/backend/service/SeguimientoTest.java) (4) — `SeguimientoService`
 Un socio al día que hace 20 días que no viene es **alerta media**; quien vino esta semana no aparece; la tarea de inactividad no se duplica y se resuelve sola cuando vuelve; la cuota por vencer no genera tarea y la vencida se resuelve sola cuando renueva.
@@ -150,5 +162,5 @@ Un socio al día que hace 20 días que no viene es **alerta media**; quien vino 
 - **Anulación**: se anula con una nota de crédito de la misma letra; un cobro con la factura anulada se vuelve a facturar con el DNI; con "identificar socio" sale con su DNI si es válido.
 - **Varios**: si ARCA desconoce el permiso de acceso se pide otro; el estado y la prueba de conexión con el simulador; la CUIT se valida con su dígito verificador (con guiones y espacios se acepta y se guarda sin ellos); recepción ve las facturas pero solo el admin carga los datos y anula (`MockMvc`).
 
-#### [`AsistenteIaReglasTest`](../../summit-backend/src/test/java/com/summit/backend/service/AsistenteIaReglasTest.java) (8) — reglas exactas de `AsistenteIaService.advertencias`
-Un certificado en regla no tiene advertencias; el DNI se compara solo por los números; avisa si es de otra persona; si no se leyó el DNI no acusa en falso; avisa si dice que no está apto; avisa si tiene más de un año; distingue una fecha futura de una que no existe; pide la matrícula del médico con número.
+#### [`AsistenteIaReglasTest`](../../summit-backend/src/test/java/com/summit/backend/service/AsistenteIaReglasTest.java) (11) — reglas exactas con las que `AsistenteIaService` revisa lo que leyó la IA
+Un certificado en regla no tiene advertencias; el DNI se compara solo por los números; avisa si es de otra persona; si no se leyó el DNI no acusa en falso; avisa si dice que no está apto; avisa si tiene más de un año; distingue una fecha futura de una que no existe; pide la matrícula del médico con número; acepta la fecha escrita como día/mes/año (`fechaEnIso`); descarta un DNI que no tiene 7 u 8 dígitos (`dniValido`); no toma como patología los signos vitales ni las negaciones (`noEsPatologia`).

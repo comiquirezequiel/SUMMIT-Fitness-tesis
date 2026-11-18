@@ -21,6 +21,9 @@ application-local.properties
 .DS_Store
 Thumbs.db
 
+# Copias de trabajo temporales de los agentes de Claude Code
+.claude/worktrees/
+
 # Certificado de ARCA y su clave privada (factura electrónica): nunca al repositorio
 *.p12
 *.pfx

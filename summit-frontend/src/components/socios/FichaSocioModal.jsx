@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { FileText, Upload, HeartPulse, Wallet, User, LogIn, Sparkles, Camera, Trash2, Pencil } from 'lucide-react';
+import { Upload, HeartPulse, Wallet, User, LogIn, Camera, Trash2, Pencil } from 'lucide-react';
 import Modal from '../Modal';
 import Campo, { inputClass, botonPrimario, botonSecundario } from '../Campo';
 import FotoSocio from './FotoSocio';
@@ -8,10 +8,13 @@ import { apiFetch } from '../../services/api';
 import { subirFotoSocio, quitarFotoSocio } from '../../services/fotos';
 import DebitoSocio from '../debito/DebitoSocio';
 import CongelamientoSocio from './CongelamientoSocio';
-import { subirCertificado, validarArchivoApto, verArchivoCertificado } from '../../services/certificados';
-import { analizarArchivo, analizarCertificado, guardarObservaciones } from '../../services/ia';
+import CertificadoItem from './CertificadoItem';
+import { subirCertificado, validarArchivoApto } from '../../services/certificados';
+import { analizarArchivo } from '../../services/ia';
 import { useEstadoIa, BotonIa, ResultadoAnalisis, AvisoIaNoDisponible } from '../ia/AsistenteIa';
 import { formatFecha, formatFechaHora, textoVencimiento, diasHasta, edad, hoyIso } from '../../utils/formato';
+import { confirmar } from '../../utils/confirmar';
+import { notificar } from '../../utils/notificar';
 
 const Dato = ({ label, valor }) => (
   <div>
@@ -36,18 +39,17 @@ const Seccion = ({ icon: Icon, titulo, children }) => (
 const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar }) => {
   const [certificados, setCertificados] = useState([]);
   const [ingresos, setIngresos] = useState([]);
-  const [nuevoApto, setNuevoApto] = useState({ archivo: null, fechaEmision: '', patologias: '', resumenIa: '' });
+  // pendiente: quien lo carga no decide si está bien y lo deja para que lo revise un profesor (el socio entra igual)
+  const APTO_VACIO = { archivo: null, fechaEmision: '', patologias: '', resumenIa: '', pendiente: false, noApto: false };
+  const [nuevoApto, setNuevoApto] = useState(APTO_VACIO);
   const [subiendo, setSubiendo] = useState(false);
-  const [mensaje, setMensaje] = useState(null);
-  // Asistente de IA: { clave: idCertificado o 'nuevo', datos, patologias (editables antes de guardar) }
-  // Un solo estado sirve para todas las filas: "clave" indica a qué certificado pertenece la lectura
-  // (el id de un certificado guardado, o 'nuevo' para el archivo del formulario de carga). Así se muestra
-  // la tarjeta debajo del certificado correcto y nunca dos lecturas a la vez.
+  const [mensaje, setMensaje] = useState(null); // solo lo que falta completar del apto (lo demás va a utils/notificar)
+  // Asistente de IA en la carga nueva: { datos, patologias (editables antes de usarlas) }. Los certificados ya
+  // cargados tienen cada uno su lectura (CertificadoItem)
   const estadoIa = useEstadoIa();
   const [analisis, setAnalisis] = useState(null);
-  const [analizando, setAnalizando] = useState(null); // clave del certificado que se está leyendo
-  const [errorIa, setErrorIa] = useState(null);       // { clave, texto }
-  const [rechazo, setRechazo] = useState(null);       // { id, motivo, error } mientras se rechaza un certificado
+  const [analizando, setAnalizando] = useState(false);
+  const [errorIa, setErrorIa] = useState('');
   // Foto: la versión local se actualiza al sacar o quitar la foto, sin esperar a que se recargue la lista
   const [fotoVersion, setFotoVersion] = useState(socio.fotoVersion ?? null);
   const [sacandoFoto, setSacandoFoto] = useState(false);
@@ -65,7 +67,7 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
   };
 
   const quitarFoto = async () => {
-    if (!window.confirm('¿Quitar la foto? Recepción deja de verla en cada ingreso.')) return;
+    if (!await confirmar('¿Quitar la foto? Recepción deja de verla en cada ingreso.')) return;
     const r = await quitarFotoSocio(socio.idSocio);
     if (r.ok) {
       setFotoVersion(null);
@@ -76,34 +78,10 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
     }
   };
 
-  // Rechazar (con motivo) o volver a aprobar un certificado: queda registrado quién lo revisó
-  const cambiarEstadoCertificado = async (idCertificado, estado, motivo) => {
-    const res = await apiFetch(`/socios/${socio.idSocio}/certificados/${idCertificado}/estado`, {
-      method: 'PATCH',
-      body: JSON.stringify({ estado, motivo }),
-    });
-    const datos = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(datos.error || 'No se pudo actualizar el certificado');
-    setCertificados(lista => lista.map(c => (c.idCertificado === idCertificado ? datos : c)));
+  // Un certificado cambió (se aprobó, se rechazó, quedó pendiente o se corrigieron sus patologías)
+  const alCambiarCertificado = (actualizado) => {
+    setCertificados(lista => lista.map(c => (c.idCertificado === actualizado.idCertificado ? actualizado : c)));
     onActualizado?.();
-  };
-
-  const confirmarRechazo = async () => {
-    try {
-      await cambiarEstadoCertificado(rechazo.id, 'RECHAZADO', rechazo.motivo);
-      setRechazo(null);
-    } catch (err) {
-      setRechazo(r => ({ ...r, error: err.message }));
-    }
-  };
-
-  const reaprobar = async (c) => {
-    if (!window.confirm('¿Volver a aprobar este certificado? Vuelve a habilitar el ingreso hasta su vencimiento.')) return;
-    try {
-      await cambiarEstadoCertificado(c.idCertificado, 'VIGENTE');
-    } catch (err) {
-      window.alert(err.message);
-    }
   };
 
   const cargar = useCallback(async () => {
@@ -117,62 +95,27 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
 
   useEffect(() => { cargar(); }, [cargar]);
 
-  // Pide la lectura: si es 'nuevo' manda el archivo elegido (con el DNI del socio para el control de identidad);
-  // si es un id, el backend lee el certificado ya guardado.
-  const analizar = async (clave) => {
+  // Lee con la IA el archivo elegido para cargar (con el DNI del socio, para el control de identidad)
+  const analizar = async () => {
     setAnalisis(null);
-    setErrorIa(null);
-    setAnalizando(clave);
-    const r = clave === 'nuevo'
-      ? await analizarArchivo(nuevoApto.archivo, socio.dni)
-      : await analizarCertificado(socio.idSocio, clave);
-    setAnalizando(null);
-    if (r.ok) setAnalisis({ clave, datos: r.datos, patologias: r.datos.observacionesSugeridas || '' });
-    else setErrorIa({ clave, texto: r.error });
+    setErrorIa('');
+    setAnalizando(true);
+    const r = await analizarArchivo(nuevoApto.archivo, socio.dni,
+      parcial => setAnalisis({ datos: parcial, patologias: parcial.observacionesSugeridas || '' }));
+    setAnalizando(false);
+    if (r.ok) setAnalisis({ datos: r.datos, patologias: r.datos.observacionesSugeridas || '' });
+    else { setAnalisis(null); setErrorIa(r.error); }   // sin la lectura parcial a medias
   };
 
-  // Confirma en un certificado ya cargado lo que leyó la IA (con las patologías revisadas)
-  const guardarAnalisis = async () => {
-    const r = await guardarObservaciones(socio.idSocio, analisis.clave, analisis.patologias, analisis.datos.resumen);
-    if (r.ok) {
-      setAnalisis(null);
-      setMensaje({ tipo: 'ok', texto: 'Ficha médica actualizada con la lectura de la IA' });
-      cargar();
-      onActualizado();
-    } else {
-      setErrorIa({ clave: analisis.clave, texto: r.error });
-    }
-  };
-
-  // En la carga nueva, la lectura completa el formulario (se guarda al subir el certificado)
+  // La lectura completa el formulario (se guarda al subir el certificado)
   const usarEnCargaNueva = () => {
     setNuevoApto(prev => ({ ...prev, fechaEmision: analisis.datos.fechaEmision || prev.fechaEmision,
-      patologias: analisis.patologias, resumenIa: analisis.datos.resumen || '' }));
+      patologias: analisis.patologias, resumenIa: analisis.datos.resumen || '',
+      // Se lee mal: queda pendiente para que lo revise un profesor (se puede destildar)
+      pendiente: prev.pendiente || analisis.datos.revisionRecomendada === true,
+      // La lectura dice NO APTO: queda tildado (se puede destildar si se leyó mal)
+      noApto: analisis.datos.apto === false }));
     setAnalisis(null);
-  };
-
-  // Muestran el error o la tarjeta de lectura solo debajo del certificado que corresponde a la "clave".
-  // La tarjeta incluye un campo para CORREGIR las patologías antes de guardarlas (supervisión humana).
-  const errorDe = (clave) => (errorIa?.clave === clave ? <p className="text-sm text-rose-700">{errorIa.texto}</p> : null);
-
-  const resultadoDe = (clave) => (analisis?.clave === clave ? (
-    <ResultadoAnalisis analisis={analisis.datos} acciones={<>
-      <Campo label="Patologías a guardar (separadas por coma)" className="w-full">
-        <input value={analisis.patologias} onChange={e => setAnalisis({ ...analisis, patologias: e.target.value })} className={inputClass} />
-      </Campo>
-      <button type="button" onClick={() => setAnalisis(null)} className={botonSecundario}>Descartar</button>
-      {clave === 'nuevo'
-        ? <button type="button" onClick={usarEnCargaNueva} className={botonPrimario}>Usar estos datos</button>
-        : <button type="button" onClick={guardarAnalisis} className={botonPrimario}>Guardar en la ficha</button>}
-    </>} />
-  ) : null);
-
-  const verArchivo = async (idCertificado) => {
-    try {
-      await verArchivoCertificado(socio.idSocio, idCertificado);
-    } catch (err) {
-      setMensaje({ tipo: 'error', texto: err.message });
-    }
   };
 
   const cargarApto = async (e) => {
@@ -184,15 +127,20 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
     setSubiendo(true);
     setMensaje(null);
     const resultado = await subirCertificado(socio.idSocio, nuevoApto.archivo, nuevoApto.fechaEmision,
-      nuevoApto.patologias, nuevoApto.resumenIa);
+      nuevoApto.patologias, nuevoApto.resumenIa, nuevoApto.pendiente, nuevoApto.noApto);
     setSubiendo(false);
     if (resultado.ok) {
-      setNuevoApto({ archivo: null, fechaEmision: '', patologias: '', resumenIa: '' });
-      setMensaje({ tipo: 'ok', texto: `Certificado cargado: vence el ${formatFecha(resultado.certificado.fechaVencimiento)}` });
+      setNuevoApto(APTO_VACIO);
+      if (resultado.certificado.estadoLegal === 'RECHAZADO') {
+        notificar.alerta('Certificado guardado como NO APTO: quedó rechazado y no habilita el ingreso.');
+      } else {
+        notificar.exito(`Certificado cargado: vence el ${formatFecha(resultado.certificado.fechaVencimiento)}`
+          + (resultado.certificado.estadoLegal === 'PENDIENTE_REVISION' ? '. Quedó pendiente de revisión por un profesor.' : '.'));
+      }
       cargar();
       onActualizado();
     } else {
-      setMensaje({ tipo: 'error', texto: resultado.error });
+      notificar.error(resultado.error);
     }
   };
 
@@ -272,81 +220,15 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
           ) : (
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
               {certificados.map((c) => (
-                <li key={c.idCertificado} className="p-3 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
-                  <div className="text-sm">
-                    <p className="font-semibold text-slate-800">
-                      Emitido {formatFecha(c.fechaEmision)} · vence {formatFecha(c.fechaVencimiento)}
-                      {c.idCertificado === idQueRige && <span className="ml-2 text-xs font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-sm">ACTUAL</span>}
-                      {c.estadoLegal === 'RECHAZADO' && <span className="ml-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-sm">RECHAZADO</span>}
-                    </p>
-                    {c.estadoLegal === 'RECHAZADO' && (
-                      <p className="text-rose-700 text-xs mt-0.5">
-                        Motivo: {c.motivoRechazo}{c.revisadoPorNombre ? ` · revisó ${c.revisadoPorNombre}` : ''}{c.fechaRevision ? ` el ${formatFecha(c.fechaRevision)}` : ''}
-                      </p>
-                    )}
-                    <p className="text-slate-500">
-                      {textoVencimiento(diasHasta(c.fechaVencimiento))} · Patologías: {c.observacionesPatologias || 'ninguna'}
-                    </p>
-                    {c.resumenIa && (
-                      <p className="text-slate-600 mt-1 flex items-start gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 mt-0.5 text-violet-500 shrink-0" /> {c.resumenIa}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2 self-start sm:self-auto">
-                    {puedeEditar && (
-                      <BotonIa estado={estadoIa} cargando={analizando === c.idCertificado} className="px-3! py-1.5! text-xs!"
-                        onClick={() => analizar(c.idCertificado)}>
-                        Analizar con IA
-                      </BotonIa>
-                    )}
-                    <button onClick={() => verArchivo(c.idCertificado)}
-                      className="px-3 py-1.5 text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5" /> Ver archivo
-                    </button>
-                    {puedeEditar && c.estadoLegal !== 'RECHAZADO' && (
-                      <button onClick={() => setRechazo({ id: c.idCertificado, motivo: '', error: '' })}
-                        className="px-3 py-1.5 text-xs font-semibold text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-50">
-                        Rechazar
-                      </button>
-                    )}
-                    {puedeEditar && c.estadoLegal === 'RECHAZADO' && (
-                      <button onClick={() => reaprobar(c)}
-                        className="px-3 py-1.5 text-xs font-semibold text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-50">
-                        Volver a aprobar
-                      </button>
-                    )}
-                  </div>
-                  </div>
-                  {rechazo?.id === c.idCertificado && (
-                    <div className="p-3 rounded-lg border border-rose-200 bg-rose-50/50 space-y-2">
-                      <p className="text-xs font-semibold text-slate-700">
-                        ¿Por qué se rechaza? Deja de habilitar el ingreso (si tiene otro certificado vigente, sigue entrando con ese).
-                      </p>
-                      <input autoFocus value={rechazo.motivo} maxLength={200} placeholder="Ej.: ilegible, no corresponde al socio, sin firma del médico"
-                        onChange={e => setRechazo({ ...rechazo, motivo: e.target.value })} className={inputClass} />
-                      <div className="flex gap-2">
-                        <button onClick={confirmarRechazo} disabled={rechazo.motivo.trim().length < 5}
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded-lg hover:bg-rose-700 disabled:opacity-50">
-                          Confirmar rechazo
-                        </button>
-                        <button onClick={() => setRechazo(null)}
-                          className="px-3 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200 rounded-lg hover:bg-white">
-                          Cancelar
-                        </button>
-                      </div>
-                      {rechazo.error && <p className="text-xs text-rose-700 font-medium">{rechazo.error}</p>}
-                    </div>
-                  )}
-                  {errorDe(c.idCertificado)}
-                  {resultadoDe(c.idCertificado)}
+                <li key={c.idCertificado} className="p-3">
+                  <CertificadoItem idSocio={socio.idSocio} certificado={c} esActual={c.idCertificado === idQueRige}
+                    estadoIa={estadoIa} onCambio={alCambiarCertificado} />
                 </li>
               ))}
             </ul>
           )}
 
-          {puedeEditar && <AvisoIaNoDisponible estado={estadoIa} />}
+          {puedeEditar && <AvisoIaNoDisponible estado={estadoIa} leeCertificados />}
           {puedeEditar && (
             <form onSubmit={cargarApto} className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-3">
               <p className="text-sm font-semibold text-slate-700">Cargar nuevo certificado</p>
@@ -361,12 +243,20 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
                 </Campo>
                 {nuevoApto.archivo && (
                   <div className="md:col-span-3 space-y-2">
-                    <BotonIa estado={estadoIa} cargando={analizando === 'nuevo'} onClick={() => analizar('nuevo')}>
+                    <BotonIa estado={estadoIa} leeCertificados cargando={analizando} onClick={analizar}>
                       Leer el certificado con IA
                     </BotonIa>
-                    {errorDe('nuevo')}
-                    {resultadoDe('nuevo')}
-                    {nuevoApto.resumenIa && analisis?.clave !== 'nuevo' && (
+                    {errorIa && <p className="text-sm text-rose-700">{errorIa}</p>}
+                    {analisis && (
+                      <ResultadoAnalisis analisis={analisis.datos} acciones={<>
+                        <Campo label="Patologías e indicaciones a guardar (separadas por coma)" className="w-full">
+                          <input value={analisis.patologias} onChange={e => setAnalisis({ ...analisis, patologias: e.target.value })} className={inputClass} />
+                        </Campo>
+                        <button type="button" onClick={() => setAnalisis(null)} className={botonSecundario}>Descartar</button>
+                        <button type="button" onClick={usarEnCargaNueva} className={botonPrimario}>Usar estos datos</button>
+                      </>} />
+                    )}
+                    {nuevoApto.resumenIa && !analisis && (
                       <p className="text-xs text-violet-700">Se va a guardar el resumen de la IA: {nuevoApto.resumenIa}</p>
                     )}
                   </div>
@@ -375,14 +265,30 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
                   <input type="date" max={hoyIso()} value={nuevoApto.fechaEmision}
                     onChange={e => setNuevoApto({ ...nuevoApto, fechaEmision: e.target.value })} className={inputClass} />
                 </Campo>
-                <Campo label="Patologías (separadas por coma)" className="md:col-span-2">
+                <Campo label="Patologías e indicaciones (separadas por coma)" className="md:col-span-2">
                   <input value={nuevoApto.patologias} placeholder="Ninguna"
                     onChange={e => setNuevoApto({ ...nuevoApto, patologias: e.target.value })} className={inputClass} />
                 </Campo>
               </div>
-              <div className="flex justify-end">
-                <button type="submit" disabled={subiendo} className={botonPrimario}>
-                  <Upload className="w-4 h-4" /> {subiendo ? 'Subiendo...' : 'Cargar certificado'}
+              <label className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={nuevoApto.noApto} className="mt-0.5"
+                  onChange={e => setNuevoApto({ ...nuevoApto, noApto: e.target.checked })} />
+                <span>
+                  El certificado dice <strong>NO APTO</strong>
+                  <span className="block text-xs text-slate-500">Se guarda para que quede constancia, pero rechazado: no habilita el ingreso.</span>
+                </span>
+              </label>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <label className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={nuevoApto.pendiente} className="mt-0.5"
+                    onChange={e => setNuevoApto({ ...nuevoApto, pendiente: e.target.checked })} />
+                  <span>
+                    Dejarlo pendiente para que lo revise un profesor
+                    <span className="block text-xs text-slate-500">El socio puede ingresar igual. Las patologías quedan sin confirmar hasta que lo aprueben.</span>
+                  </span>
+                </label>
+                <button type="submit" disabled={subiendo} className={`${botonPrimario} shrink-0`}>
+                  <Upload className="w-4 h-4" /> {subiendo ? 'Subiendo...' : nuevoApto.pendiente ? 'Cargar y dejar pendiente' : 'Cargar certificado'}
                 </button>
               </div>
             </form>

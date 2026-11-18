@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Search, ChevronRight } from 'lucide-react';
 import Modal from '../Modal';
 import CobroModal from './CobroModal';
-import { inputClass } from '../Campo';
+import { inputClass, sinSugerencias } from '../Campo';
 import { apiFetch } from '../../services/api';
 import { formatFecha, diasHasta, textoVencimiento } from '../../utils/formato';
 
@@ -53,7 +53,7 @@ const CobroRapido = ({ idSocio, onClose, onCobrado }) => {
         <div className="space-y-3">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-            <input autoFocus value={busqueda} onChange={e => setBusqueda(e.target.value)} disabled={!socios}
+            <input autoFocus {...sinSugerencias} value={busqueda} onChange={e => setBusqueda(e.target.value)} disabled={!socios}
               placeholder={socios ? 'Nombre o DNI' : 'Cargando socios...'} className={`${inputClass} pl-8`} />
           </div>
           {filtro && resultados.length === 0 && socios && (

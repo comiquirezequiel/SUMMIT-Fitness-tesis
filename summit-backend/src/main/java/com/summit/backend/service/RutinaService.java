@@ -1,5 +1,6 @@
 package com.summit.backend.service;
 
+import com.summit.backend.dto.EjerciciosAEvitarDTO;
 import com.summit.backend.dto.RutinaDTO;
 import com.summit.backend.dto.RutinaEjercicioDTO;
 import com.summit.backend.dto.RutinaEjercicioRequestDTO;
@@ -7,6 +8,7 @@ import com.summit.backend.dto.RutinaRequestDTO;
 import com.summit.backend.dto.RutinaResumenDTO;
 import com.summit.backend.model.CertificadoMedico;
 import com.summit.backend.model.Ejercicio;
+import com.summit.backend.model.EstadoLegalCertificado;
 import com.summit.backend.model.EstadoUsuario;
 import com.summit.backend.model.Rol;
 import com.summit.backend.model.Rutina;
@@ -32,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -148,6 +151,12 @@ public class RutinaService {
      */
     @Transactional
     public RutinaEjercicioDTO agregarEjercicio(Long idRutina, RutinaEjercicioRequestDTO datos, boolean forzar) {
+        return agregarEjercicio(idRutina, datos, forzar, null);
+    }
+
+    /** Como el anterior, con quién lo agrega: si lo fuerza, queda registrado junto con los riesgos que se le mostraron. */
+    @Transactional
+    public RutinaEjercicioDTO agregarEjercicio(Long idRutina, RutinaEjercicioRequestDTO datos, boolean forzar, String emailQuien) {
         Rutina rutina = rutinaModificable(idRutina);
         Long idEjercicio = datos.idEjercicioIndicado();
         if (idEjercicio == null) {
@@ -162,11 +171,16 @@ public class RutinaService {
         aplicarDatos(item, datos, true);
 
         // RF-09: cruce preventivo con la ficha médica (el profesor puede forzarlo asumiendo el riesgo)
-        if (!forzar) {
-            List<String> riesgos = riesgosDelSocio(rutina.getSocio().getIdUsuario(), ejercicio);
-            if (!riesgos.isEmpty()) {
+        List<String> riesgos = riesgosDelSocio(rutina.getSocio().getIdUsuario(), ejercicio);
+        if (!riesgos.isEmpty()) {
+            if (!forzar) {
                 throw new RiesgoLesionException(riesgos);
             }
+            // Queda constancia de que quien lo agregó vio la advertencia
+            String texto = String.join("; ", riesgos);
+            item.setRiesgosAlForzar(texto.length() > 500 ? texto.substring(0, 500) : texto);
+            item.setFechaForzado(java.time.LocalDateTime.now());
+            item.setForzadoPor(emailQuien == null ? null : usuarioRepository.findByEmail(emailQuien).orElse(null));
         }
 
         rutina.getEjercicios().add(item);
@@ -253,6 +267,9 @@ public class RutinaService {
                 .pesoSugeridoKg(item.getPesoSugeridoKg())
                 .descansoSegundos(item.getDescansoSegundos())
                 .observaciones(item.getObservaciones())
+                .forzadoPor(item.getForzadoPor() != null ? item.getForzadoPor().getNombreCompleto() : null)
+                .fechaForzado(item.getFechaForzado())
+                .riesgosAlForzar(item.getRiesgosAlForzar())
                 .build();
     }
 
@@ -322,28 +339,68 @@ public class RutinaService {
     }
 
     /**
-     * Compara las patologías del último certificado médico del socio con las contraindicaciones del
-     * ejercicio, sin distinguir mayúsculas ni tildes ("Hernia de disco" coincide con "HERNIA").
-     */
-    /**
-     * Ejercicios del catálogo contraindicados para el socio según la regla firme (patologías de su
-     * certificado contra las contraindicaciones de cada ejercicio): idEjercicio -> patologías en riesgo.
+     * Ejercicios del catálogo que el socio debería evitar según la regla firme: las patologías de su certificado
+     * actual contra las contraindicaciones de cada ejercicio, con el diccionario de sinónimos (ZonasDelCuerpo).
      *
-     * <p>Agregado para la IA: AsistenteIaService.ejerciciosAEvitar(...) combina este resultado (determinístico,
-     * siempre igual para los mismos datos) con lo que sugiere el modelo, y marca cada ejercicio como REGLA,
-     * IA o AMBOS. Lee el certificado UNA sola vez y recorre todo el catálogo (en lugar de una consulta por ejercicio).</p>
+     * <p>Antes lo sugería además un modelo de IA, pero con un modelo chico agregaba poco y a veces inventaba
+     * lesiones; las patologías ya las lee el asistente al escanear el apto, así que alcanza con cruzarlas con el
+     * catálogo. Es instantáneo y siempre da lo mismo para los mismos datos. Lee el certificado UNA sola vez y
+     * recorre todo el catálogo (incluidos los ocultos, que pueden estar en una rutina vieja).</p>
      */
     @Transactional(readOnly = true)
-    public Map<Long, List<String>> contraindicadosPorRegla(Long idSocio) {
+    public EjerciciosAEvitarDTO ejerciciosAEvitar(Long idSocio) {
+        usuarioRepository.findById(idSocio)
+                .filter(u -> u.getRol() == Rol.SOCIO)
+                .orElseThrow(() -> new NoSuchElementException("Socio no encontrado"));
         String patologias = patologiasDelSocio(idSocio);
-        Map<Long, List<String>> resultado = new LinkedHashMap<>();
-        for (Ejercicio ejercicio : ejercicioRepository.findAll()) {
-            List<String> riesgos = riesgos(patologias, ejercicio.getPatologiasContraindicadas());
+        List<String> zonasDelSocio = patologias == null ? List.of() : Arrays.stream(patologias.split(","))
+                .flatMap(p -> ZonasDelCuerpo.de(p).stream()).distinct().toList();
+
+        List<EjerciciosAEvitarDTO.Ejercicio> ejercicios = new ArrayList<>();
+        for (Ejercicio ejercicio : ejercicioRepository.findAll(org.springframework.data.domain.Sort.by("nombre"))) {
+            // Dos niveles: "evitar" (contraindicación, en rojo, pide confirmación) y "precaución" (etiquetas con "~":
+            // se puede hacer con cuidado, en amarillo). Si choca con las dos, manda "evitar".
+            String rojas = ejercicio.getPatologiasContraindicadas();
+            String deCuidado = etiquetasDePrecaucion(rojas);
+            List<String> riesgos = riesgos(patologias, rojas);
+            boolean precaucion = riesgos.isEmpty();
+            if (precaucion) {
+                riesgos = riesgos(patologias, deCuidado);
+            }
             if (!riesgos.isEmpty()) {
-                resultado.put(ejercicio.getIdEjercicio(), riesgos);
+                // Qué contraindicaciones del ejercicio se activaron (para explicar el motivo: "rodilla")
+                List<String> zonas = Arrays.stream((precaucion ? deCuidado : rojas).split(","))
+                        .map(String::strip).filter(c -> !c.isEmpty())
+                        .filter(c -> Arrays.stream(patologias.split(",")).anyMatch(p -> ZonasDelCuerpo.coincide(p, c)))
+                        .map(c -> c.toUpperCase()).distinct().toList();
+                ejercicios.add(new EjerciciosAEvitarDTO.Ejercicio(ejercicio.getIdEjercicio(), ejercicio.getNombre(),
+                        ejercicio.getGrupoMuscular() != null ? ejercicio.getGrupoMuscular().name() : null,
+                        riesgos, zonas, !ejercicio.isOculto(), precaucion));
             }
         }
-        return resultado;
+        long visibles = ejercicios.stream().filter(e -> e.visible() && !e.precaucion()).count();
+        long conCuidado = ejercicios.stream().filter(e -> e.visible() && e.precaucion()).count();
+        String mensaje = patologias == null || patologias.isBlank()
+                ? "El certificado no indica patologías: no hay ejercicios para evitar."
+                : visibles == 0 && conCuidado == 0
+                ? "Ningún ejercicio del catálogo está contraindicado para sus patologías."
+                : (visibles == 0 ? "Ningún ejercicio contraindicado"
+                : visibles + (visibles == 1 ? " ejercicio del catálogo choca" : " ejercicios del catálogo chocan")
+                + " con sus patologías: evitalos o adaptalos")
+                + (conCuidado == 0 ? "." : "; " + conCuidado + (conCuidado == 1 ? " se puede hacer" : " se pueden hacer")
+                + " con precaución.");
+        List<String> avisos = zonasDelSocio.stream().map(ZonasDelCuerpo::aviso).filter(Objects::nonNull).toList();
+        return new EjerciciosAEvitarDTO(patologias, zonasDelSocio, ejercicios, mensaje, avisos);
+    }
+
+    // "~RODILLA,HERNIA,~CARDIACO" → "RODILLA,CARDIACO": las de precaución, sin la marca. La regla de "evitar" no
+    // las toma en cuenta ("~RODILLA" no coincide con ninguna patología), así que no piden confirmación al agregarlas.
+    static String etiquetasDePrecaucion(String contraindicadas) {
+        if (contraindicadas == null) {
+            return null;
+        }
+        return Arrays.stream(contraindicadas.split(",")).map(String::strip).filter(c -> c.startsWith("~"))
+                .map(c -> c.substring(1)).collect(Collectors.joining(","));
     }
 
     private List<String> riesgosDelSocio(Long idSocio, Ejercicio ejercicio) {
@@ -354,17 +411,20 @@ public class RutinaService {
         return riesgos(patologiasDelSocio(idSocio), contraindicadas);
     }
 
-    // Patologías del certificado actual (el de vencimiento más lejano). Separado en un método para que lo usen
-    // tanto la validación de un ejercicio como el recorrido de todo el catálogo.
+    // Patologías del certificado que rige para el socio: el mismo que mira el control de acceso (el de vencimiento más
+    // lejano que no fue rechazado). Uno rechazado no cuenta: puede ser de otra persona o estar mal cargado, y si se lo
+    // tomara taparía las patologías del certificado bueno (un ejercicio contraindicado pasaría sin aviso). Separado en
+    // un método para que lo usen tanto la validación de un ejercicio como el recorrido de todo el catálogo.
     private String patologiasDelSocio(Long idSocio) {
-        return certificadoMedicoRepository.findFirstByUsuarioIdUsuarioOrderByFechaVencimientoDesc(idSocio)
+        return certificadoMedicoRepository.certificadoQueRige(idSocio)
+                .filter(c -> c.getEstadoLegal() != EstadoLegalCertificado.RECHAZADO)
                 .map(CertificadoMedico::getObservacionesPatologias)
                 .orElse(null);
     }
 
-    // Una patología del socio está en riesgo si menciona alguna contraindicación del ejercicio (sin tildes ni mayúsculas)
-    // Ej.: "Condromalacia rotuliana en rodilla izquierda" CONTIENE "RODILLA" → la sentadilla queda marcada.
-    // Por eso la IA agrega etiquetas como LUMBAR al guardar las patologías: alimenta esta comparación.
+    // Una patología del socio está en riesgo si choca con alguna contraindicación del ejercicio (sin tildes ni
+    // mayúsculas): la menciona ("Dolor de rodilla" con RODILLA) o es un sinónimo de ZonasDelCuerpo
+    // ("Condromalacia rotuliana" con RODILLA, "Hipertensión arterial" con CARDIACO).
     // Es "static" (sin estado) para poder usarse con un certificado ya leído.
     private static List<String> riesgos(String patologias, String contraindicadas) {
         if (patologias == null || patologias.isBlank() || contraindicadas == null || contraindicadas.isBlank()) {
@@ -375,8 +435,8 @@ public class RutinaService {
                 .map(RutinaService::normalizar).filter(c -> !c.isEmpty()).toList();
         List<String> riesgos = new ArrayList<>();
         for (String patologia : patologias.split(",")) {
-            String p = normalizar(patologia);
-            if (!p.isEmpty() && contraindicaciones.stream().anyMatch(p::contains)) {
+            // Coincide si la menciona tal cual o si es un sinónimo del diccionario ("rotuliana" es RODILLA)
+            if (contraindicaciones.stream().anyMatch(c -> ZonasDelCuerpo.coincide(patologia, c))) {
                 riesgos.add(patologia.trim().toUpperCase());
             }
         }

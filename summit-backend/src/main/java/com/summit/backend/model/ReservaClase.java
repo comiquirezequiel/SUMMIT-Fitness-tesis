@@ -8,7 +8,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "reservas_clases")
+@Table(name = "reservas_clases",
+        indexes = @Index(name = "idx_reservas_horario_fecha", columnList = "horario_id, fecha_clase, estado"))
 @Getter
 @Setter
 @NoArgsConstructor

@@ -72,7 +72,9 @@ const CierreCajaModal = ({ onClose, onCerrado }) => {
     setProcesando(true);
     setError('');
     try {
-      const registrado = await cerrarCaja({ efectivoContado: contado, retiro, observacion: datos.observacion.trim() || null });
+      // desde: el turno que se está viendo. Si otra persona cerró la caja mientras tanto, el backend no cierra otro
+      const registrado = await cerrarCaja({ efectivoContado: contado, retiro, observacion: datos.observacion.trim() || null,
+        desde: turno?.desde });
       setCierre(registrado);
       onCerrado?.(registrado);
     } catch (err) {

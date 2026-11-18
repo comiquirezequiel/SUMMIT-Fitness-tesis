@@ -14,7 +14,8 @@ import java.time.LocalDateTime;
  * si todavía no empezó, se anula y se le descuentan todos.
  */
 @Entity
-@Table(name = "congelamientos")
+@Table(name = "congelamientos",
+        indexes = @Index(name = "idx_congel_usuario_rango", columnList = "usuario_id, desde, hasta"))
 @Getter
 @Setter
 @NoArgsConstructor

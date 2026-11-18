@@ -20,7 +20,8 @@ import java.util.Map;
 
 /**
  * Certificados médicos (apto físico) de un socio.
- * Alta y descarga con permisos de SecurityConfig: escriben ADMIN y RECEPCION; consulta también PROFESOR.
+ * Permisos en SecurityConfig: cargan ADMIN y RECEPCION; el PROFESOR consulta y, además, revisa (aprueba, rechaza y
+ * corrige las patologías).
  */
 @RestController
 @RequestMapping("/api/socios/{idSocio}/certificados")
@@ -32,6 +33,7 @@ public class CertificadoMedicoController {
 
     /**
      * Carga un certificado con su archivo (PDF, JPG, PNG o WEBP, máximo 5 MB).
+     * pendiente=true: queda PENDIENTE_REVISION para que lo revise un profesor (habilita el ingreso mientras tanto).
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> registrarCertificado(
@@ -41,18 +43,22 @@ public class CertificadoMedicoController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaEmision,
             @RequestParam(value = "observacionesPatologias", required = false) String observacionesPatologias,
             // Opcional: resumen de la IA que el usuario revisó en el alta o en "Cargar nuevo certificado".
-            @RequestParam(value = "resumenIa", required = false) String resumenIa) {
+            @RequestParam(value = "resumenIa", required = false) String resumenIa,
+            @RequestParam(value = "pendiente", defaultValue = "false") boolean pendiente,
+            // Lo que dice el certificado: false = NO APTO (se guarda rechazado, no habilita el ingreso)
+            @RequestParam(value = "aptoDeclarado", required = false) Boolean aptoDeclarado,
+            Authentication auth) {
         CertificadoMedico certificado = certificadoMedicoService.registrarCertificado(
-                idSocio, archivo, fechaEmision, observacionesPatologias, resumenIa);
+                idSocio, archivo, fechaEmision, observacionesPatologias, resumenIa, pendiente, aptoDeclarado, auth.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(certificado);
     }
 
     /**
      * Corrige las patologías y el resumen del certificado: body {"observacionesPatologias": "...", "resumenIa": "..."}.
      *
-     * <p>Lo usa la ficha del socio al confirmar "Analizar con IA" → "Guardar en la ficha". PATCH (y no PUT)
-     * porque modifica solo dos campos del certificado. Por la regla de SecurityConfig para /api/socios/**,
-     * solo ADMIN y RECEPCION pueden usarlo: el profesor consulta la ficha médica pero no la edita.</p>
+     * <p>Lo usa la ficha del socio al confirmar "Analizar con IA" → "Guardar en la ficha" y al corregirlas a mano.
+     * PATCH (y no PUT) porque modifica solo dos campos del certificado. Además de ADMIN y RECEPCION lo usa el
+     * PROFESOR, que revisa los aptos (regla de SecurityConfig para este PATCH).</p>
      */
     @PatchMapping("/{idCertificado}")
     public ResponseEntity<?> actualizar(@PathVariable Long idSocio, @PathVariable Long idCertificado,
@@ -62,15 +68,22 @@ public class CertificadoMedicoController {
     }
 
     /**
-     * Rechaza (con motivo) o vuelve a aprobar un certificado: body {"estado": "RECHAZADO" | "VIGENTE", "motivo": "..."}.
-     * Quién lo revisó sale del token. Solo ADMIN y RECEPCION (regla de SecurityConfig para /api/socios/**).
+     * Revisa un certificado: body {"estado": "VIGENTE" | "RECHAZADO" | "PENDIENTE_REVISION", "motivo": "..."}.
+     * VIGENTE aprueba uno pendiente o rechazado; RECHAZADO lleva motivo; PENDIENTE_REVISION lo deja para que lo revise
+     * un profesor. Quién lo revisó sale del token. ADMIN, RECEPCION y PROFESOR (el profesor no deja pendiente).
      */
     @PatchMapping("/{idCertificado}/estado")
     public ResponseEntity<?> cambiarEstado(@PathVariable Long idSocio, @PathVariable Long idCertificado,
                                            @RequestBody Map<String, String> datos, Authentication auth) {
-        EstadoLegalCertificado estado = EstadoLegalCertificado.valueOf(String.valueOf(datos.get("estado")).toUpperCase());
+        EstadoLegalCertificado estado;
+        try {
+            estado = EstadoLegalCertificado.valueOf(String.valueOf(datos.get("estado")).toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("El estado solo puede ser VIGENTE, RECHAZADO o PENDIENTE_REVISION");
+        }
         return ResponseEntity.ok(certificadoMedicoService.cambiarEstado(
-                idSocio, idCertificado, estado, datos.get("motivo"), auth.getName()));
+                idSocio, idCertificado, estado, datos.get("motivo"), "true".equalsIgnoreCase(datos.get("confirmaApto")),
+                auth.getName()));
     }
 
     @GetMapping

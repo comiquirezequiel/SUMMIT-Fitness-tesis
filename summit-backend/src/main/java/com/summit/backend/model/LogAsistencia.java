@@ -9,7 +9,9 @@ import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "logs_asistencia")
+@Table(name = "logs_asistencia", indexes = {
+        @Index(name = "idx_logs_fecha", columnList = "fecha_hora"),
+        @Index(name = "idx_logs_usuario_res_fecha", columnList = "usuario_id, resultado, fecha_hora")})
 @Getter
 @Setter
 @NoArgsConstructor

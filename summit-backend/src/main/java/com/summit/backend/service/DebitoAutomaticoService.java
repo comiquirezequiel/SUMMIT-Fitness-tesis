@@ -71,6 +71,9 @@ public class DebitoAutomaticoService {
     }
 
     /** Resumen de una sincronización con Mercado Pago. */
+    // Cuánto se sigue consultando en Mercado Pago una adhesión dada de baja (un período de cobro y unos días más)
+    static final int DIAS_DE_SEGUIMIENTO_TRAS_LA_BAJA = 35;
+
     public record ResultadoSincronizacion(int revisados, int cobrosNuevos, int errores, boolean enCurso) {
     }
 
@@ -95,13 +98,60 @@ public class DebitoAutomaticoService {
     /**
      * Crea la adhesión y la suscripción en Mercado Pago. Devuelve el link de autorización (el QR de recepción).
      * Si el socio tenía una adhesión que nunca autorizó, se reemplaza; si tiene una activa, primero hay que darla de baja.
+     *
+     * <p>Las llamadas a Mercado Pago (hasta 20 segundos cada una) van fuera de las transacciones: mientras se espera no
+     * queda tomada una conexión a la base. Si Mercado Pago no crea la suscripción, la adhesión recién guardada se
+     * borra: no queda una sin link.</p>
      */
-    @Transactional
     public DebitoAutomaticoDTO adherir(Long idSocio, Long idPlan, String emailPagador, String emailQuienDaDeAlta) {
         if (!mercadoPago.habilitado()) {
             throw new MercadoPagoNoDisponibleException(
                     "El débito automático no está configurado: falta la credencial de Mercado Pago (variable MP_ACCESS_TOKEN)");
         }
+        // 1. Una adhesión anterior que nunca se autorizó: primero se cancela en Mercado Pago (si no responde, no se toca nada)
+        String anteriorSinAutorizar = transaccion.execute(estado -> debitoRepository
+                .findFirstByUsuarioIdUsuarioAndEstadoInOrderByFechaAltaDesc(idSocio, VIGENTES)
+                .filter(d -> d.getEstado() == EstadoDebito.PENDIENTE_AUTORIZACION)
+                .map(DebitoAutomatico::getMpPreapprovalId).orElse(null));
+        if (anteriorSinAutorizar != null) {
+            try {
+                mercadoPago.cancelarSuscripcion(anteriorSinAutorizar);
+            } catch (NoSuchElementException e) {
+                log.info("La suscripción {} ya no existe en Mercado Pago", anteriorSinAutorizar);
+            }
+        }
+        // 2. Se valida y se guarda la adhesión, esperando autorización
+        AdhesionPreparada preparada = transaccion.execute(
+                estado -> prepararAdhesion(idSocio, idPlan, emailPagador, emailQuienDaDeAlta));
+        // 3. Se crea la suscripción en Mercado Pago
+        String idSuscripcion;
+        String link;
+        try {
+            JsonNode suscripcion = mercadoPago.crearSuscripcion(preparada.email(), preparada.motivo(),
+                    "SUMMIT-DEB-" + preparada.idDebito(), preparada.monto(), preparada.meses());
+            idSuscripcion = suscripcion.path("id").asText(null);
+            link = suscripcion.path("init_point").asText(null);
+            if (idSuscripcion == null || link == null) {
+                throw new MercadoPagoNoDisponibleException("Mercado Pago no devolvió el link de autorización: probá de nuevo");
+            }
+        } catch (RuntimeException e) {
+            transaccion.executeWithoutResult(estado -> debitoRepository.deleteById(preparada.idDebito()));
+            throw e;
+        }
+        // 4. Se guarda el link
+        return transaccion.execute(estado -> {
+            DebitoAutomatico debito = debitoRepository.findById(preparada.idDebito()).orElseThrow();
+            debito.setMpPreapprovalId(idSuscripcion);
+            debito.setLinkAutorizacion(link);
+            return aDto(debitoRepository.save(debito));
+        });
+    }
+
+    private record AdhesionPreparada(Long idDebito, String email, String motivo, BigDecimal monto, int meses) {
+    }
+
+    // Valida el pedido y guarda la adhesión en PENDIENTE_AUTORIZACION (sin hablar con Mercado Pago)
+    private AdhesionPreparada prepararAdhesion(Long idSocio, Long idPlan, String emailPagador, String emailQuienDaDeAlta) {
         Usuario socio = usuarioRepository.findById(idSocio)
                 .orElseThrow(() -> new NoSuchElementException("No existe el socio " + idSocio));
         if (socio.getRol() != Rol.SOCIO) {
@@ -133,8 +183,7 @@ public class DebitoAutomaticoService {
                         + (anterior.getEstado() == EstadoDebito.ACTIVO ? "activo" : "pausado")
                         + " (" + anterior.getPlan().getNombrePlan() + "). Para cambiar de plan, primero dalo de baja.");
             }
-            // Nunca se autorizó: se reemplaza por el nuevo
-            cancelarEnMercadoPago(anterior);
+            // Nunca se autorizó: se reemplaza por el nuevo (en Mercado Pago ya se canceló, antes de esta transacción)
             marcarBaja(anterior, emailQuienDaDeAlta);
         }
 
@@ -147,15 +196,8 @@ public class DebitoAutomaticoService {
                 .creadoPor(usuarioPorEmail(emailQuienDaDeAlta))
                 .build());
 
-        JsonNode suscripcion = mercadoPago.crearSuscripcion(email, "SUMMIT Fitness - " + plan.getNombrePlan(),
-                "SUMMIT-DEB-" + debito.getIdDebito(), plan.getPrecioBase(), meses);
-        debito.setMpPreapprovalId(suscripcion.path("id").asText(null));
-        debito.setLinkAutorizacion(suscripcion.path("init_point").asText(null));
-        if (debito.getMpPreapprovalId() == null || debito.getLinkAutorizacion() == null) {
-            // Excepción → se deshace la transacción: no queda una adhesión sin link
-            throw new MercadoPagoNoDisponibleException("Mercado Pago no devolvió el link de autorización: probá de nuevo");
-        }
-        return aDto(debitoRepository.save(debito));
+        return new AdhesionPreparada(debito.getIdDebito(), email, "SUMMIT Fitness - " + plan.getNombrePlan(),
+                plan.getPrecioBase(), meses);
     }
 
     @Transactional
@@ -166,16 +208,61 @@ public class DebitoAutomaticoService {
     }
 
     /**
+     * Da de baja la adhesión vigente del socio, si tiene una (al darlo de baja del gimnasio: si no, Mercado Pago le
+     * seguiría cobrando todos los meses). Como en darDeBaja, si Mercado Pago no confirma la baja se corta con una
+     * excepción y no se marca nada.
+     *
+     * @return true si tenía una adhesión vigente y quedó dada de baja
+     */
+    @Transactional
+    public boolean darDeBajaSiTiene(Long idSocio, String emailQuien) {
+        return darDeBajaAlCancelarSocio(idSocio, emailQuien) != BajaDelDebito.NO_TENIA;
+    }
+
+    /** Qué pasó con el débito automático del socio al darlo de baja del gimnasio. */
+    public enum BajaDelDebito {
+        NO_TENIA,
+        DADO_DE_BAJA,
+        // Quedó dado de baja acá, pero en Mercado Pago hay que cancelarlo a mano: esta instalación no tiene la credencial
+        SOLO_EN_EL_SISTEMA
+    }
+
+    /**
+     * Como darDeBajaSiTiene, diciendo qué pasó. Si la instalación no tiene la credencial de Mercado Pago, el sistema no
+     * puede cancelar nada allá (ni tampoco está registrando esos cobros): la adhesión se da de baja acá y se avisa que
+     * hay que cancelarla desde la cuenta de Mercado Pago. Si la credencial está y Mercado Pago no responde, se corta con
+     * una excepción y no se marca nada, como siempre.
+     */
+    @Transactional
+    public BajaDelDebito darDeBajaAlCancelarSocio(Long idSocio, String emailQuien) {
+        DebitoAutomatico debito = debitoRepository
+                .findFirstByUsuarioIdUsuarioAndEstadoInOrderByFechaAltaDesc(idSocio, VIGENTES).orElse(null);
+        if (debito == null) {
+            return BajaDelDebito.NO_TENIA;
+        }
+        if (debito.getMpPreapprovalId() != null && !mercadoPago.habilitado()) {
+            marcarBaja(debito, emailQuien);
+            debitoRepository.save(debito);
+            log.warn("El débito automático {} se dio de baja solo en el sistema: sin credencial de Mercado Pago no se "
+                    + "puede cancelar la suscripción {} allá", debito.getIdDebito(), debito.getMpPreapprovalId());
+            return BajaDelDebito.SOLO_EN_EL_SISTEMA;
+        }
+        baja(debito, emailQuien);
+        return BajaDelDebito.DADO_DE_BAJA;
+    }
+
+    /**
      * Cuando el admin cambia el precio de un plan, se actualiza el monto de las adhesiones vigentes de ese plan
      * (rige desde el próximo cobro). Si Mercado Pago no responde para alguna, queda en el log y no frena el cambio.
      *
-     * @return cuántas adhesiones se actualizaron
+     * @return cuántas adhesiones se actualizaron y de qué socios no se pudo (siguen cobrando el precio anterior)
      */
-    public int actualizarMontoDelPlan(Long idPlan, BigDecimal nuevoMonto) {
+    public MontosActualizados actualizarMontoDelPlan(Long idPlan, BigDecimal nuevoMonto) {
         int actualizadas = 0;
+        List<String> fallidas = new java.util.ArrayList<>();
         for (DebitoAutomatico debito : debitoRepository.findByPlanIdPlanAndEstadoIn(idPlan, VIGENTES)) {
             try {
-                if (debito.getMpPreapprovalId() != null) {
+                if (estaEnMercadoPago(debito)) {
                     mercadoPago.actualizarMonto(debito.getMpPreapprovalId(), nuevoMonto);
                 }
                 debito.setMonto(nuevoMonto);
@@ -183,9 +270,29 @@ public class DebitoAutomaticoService {
                 actualizadas++;
             } catch (RuntimeException e) {
                 log.warn("No se pudo actualizar el monto del débito automático {}: {}", debito.getIdDebito(), e.getMessage());
+                fallidas.add(nombreDelSocio(debito));
             }
         }
-        return actualizadas;
+        return new MontosActualizados(actualizadas, fallidas);
+    }
+
+    /** Resultado de cambiar el precio de un plan con débitos automáticos. */
+    public record MontosActualizados(int actualizadas, List<String> fallidas) {
+
+        /** Para mostrarle al admin; null si no falló ninguna. */
+        public String aviso() {
+            return fallidas.isEmpty() ? null : "El precio se guardó, pero Mercado Pago no actualizó el débito automático de "
+                    + String.join(", ", fallidas) + ": siguen cobrando el precio anterior. Volvé a guardar el plan más "
+                    + "tarde para reintentar.";
+        }
+    }
+
+    private String nombreDelSocio(DebitoAutomatico debito) {
+        try {
+            return debito.getUsuario().getNombreCompleto();
+        } catch (RuntimeException e) {
+            return "la adhesión " + debito.getIdDebito();
+        }
     }
 
     // ---------- Sincronización con Mercado Pago ----------
@@ -213,8 +320,13 @@ public class DebitoAutomaticoService {
             return new ResultadoSincronizacion(0, 0, 0, true);
         }
         try {
-            List<Long> ids = transaccion.execute(estado -> debitoRepository.findByEstadoInOrderByFechaAltaDesc(VIGENTES)
-                    .stream().map(DebitoAutomatico::getIdDebito).toList());
+            // Las vigentes y las dadas de baja en los últimos días: un cobro que Mercado Pago hizo entre la última
+            // sincronización y la baja todavía no está registrado
+            List<Long> ids = transaccion.execute(estado -> java.util.stream.Stream.concat(
+                    debitoRepository.findByEstadoInOrderByFechaAltaDesc(VIGENTES).stream(),
+                    debitoRepository.findByEstadoAndFechaBajaAfterAndMpPreapprovalIdNotNull(EstadoDebito.CANCELADO,
+                            LocalDateTime.now().minusDays(DIAS_DE_SEGUIMIENTO_TRAS_LA_BAJA)).stream())
+                    .map(DebitoAutomatico::getIdDebito).distinct().toList());
             int nuevos = 0;
             int errores = 0;
             for (Long id : ids == null ? List.<Long>of() : ids) {
@@ -252,7 +364,7 @@ public class DebitoAutomaticoService {
         Integer nuevos = transaccion.execute(estado -> {
             DebitoAutomatico debito = debitoRepository.findById(idDebito)
                     .orElseThrow(() -> new NoSuchElementException("No existe el débito automático " + idDebito));
-            if (debito.getMpPreapprovalId() == null) {
+            if (!estaEnMercadoPago(debito)) {
                 return 0;
             }
             JsonNode suscripcion;
@@ -285,6 +397,13 @@ public class DebitoAutomaticoService {
                     if (debito.getUltimoCobro() == null || fecha.isAfter(debito.getUltimoCobro())) {
                         debito.setUltimoCobro(fecha);
                     }
+                } else if (("refunded".equals(estadoPago) || "charged_back".equals(estadoPago)) && !idPago.isBlank()
+                        && pagoService.cobroAutomaticoSinAnular(idPago)) {
+                    // Mercado Pago devolvió la plata de un cobro que acá sigue aprobado: lo tiene que anular el admin
+                    debito.setUltimoRechazo(LocalDateTime.now());
+                    debito.setDetalleRechazo(("refunded".equals(estadoPago) ? "Mercado Pago reembolsó" : "Hubo un contracargo sobre")
+                            + " el cobro del " + TextoFechas.completa(fecha.toLocalDate()) + " (MP " + idPago
+                            + "): anulá ese cobro en la caja");
                 } else if ("rejected".equals(estadoPago)
                         && (debito.getUltimoRechazo() == null || fecha.isAfter(debito.getUltimoRechazo()))) {
                     debito.setUltimoRechazo(fecha);
@@ -296,6 +415,19 @@ public class DebitoAutomaticoService {
                     && debito.getUltimoCobro().isAfter(debito.getUltimoRechazo())) {
                 debito.setUltimoRechazo(null);
                 debito.setDetalleRechazo(null);
+            }
+            // Red de seguridad: una adhesión que siguió vigente con el socio dado de baja (bajas anteriores a que la
+            // baja del socio cancelara el débito). Los cobros que ya hizo Mercado Pago quedan registrados arriba
+            if (debito.getUsuario().getEstado() == EstadoUsuario.CANCELADO && debito.getEstado() != EstadoDebito.CANCELADO) {
+                try {
+                    cancelarEnMercadoPago(debito);
+                    marcarBaja(debito, null);
+                    log.warn("Se dio de baja el débito automático {}: el socio {} está dado de baja", idDebito,
+                            debito.getUsuario().getIdUsuario());
+                } catch (RuntimeException e) {
+                    log.warn("El socio {} está dado de baja y su débito automático {} sigue vigente: no se pudo dar de "
+                            + "baja en Mercado Pago ({})", debito.getUsuario().getIdUsuario(), idDebito, e.getMessage());
+                }
             }
             debito.setUltimaSincronizacion(LocalDateTime.now());
             debitoRepository.save(debito);
@@ -336,7 +468,7 @@ public class DebitoAutomaticoService {
     }
 
     private void cancelarEnMercadoPago(DebitoAutomatico debito) {
-        if (debito.getMpPreapprovalId() == null) {
+        if (!estaEnMercadoPago(debito)) {
             return;
         }
         try {
@@ -344,6 +476,15 @@ public class DebitoAutomaticoService {
         } catch (NoSuchElementException e) {
             log.info("La suscripción {} ya no existe en Mercado Pago", debito.getMpPreapprovalId());
         }
+    }
+
+    /**
+     * Si la adhesión tiene una suscripción en Mercado Pago. Las de los datos de demostración (DatosDemo) tienen ids
+     * "demo-...", que Mercado Pago no conoce: con una credencial real, sincronizarlas las daría de baja.
+     */
+    private static boolean estaEnMercadoPago(DebitoAutomatico debito) {
+        String id = debito.getMpPreapprovalId();
+        return id != null && !id.startsWith("demo-");
     }
 
     private void marcarBaja(DebitoAutomatico debito, String emailQuien) {

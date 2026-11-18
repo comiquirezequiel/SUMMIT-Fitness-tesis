@@ -6,6 +6,8 @@ import { apiFetch, pedirJson } from '../services/api';
 import { useCarga } from '../hooks/useCarga';
 import { formatFecha, hoyIso, usuarioActual } from '../utils/formato';
 import { DIAS_SEMANA as DIAS } from '../utils/constantes';
+import { confirmar } from '../utils/confirmar';
+import { notificar } from '../utils/notificar';
 const COLORES = ['border-l-rose-500', 'border-l-indigo-500', 'border-l-pink-500', 'border-l-orange-500', 'border-l-blue-500', 'border-l-emerald-500'];
 
 const ESTADOS_RESERVA = {
@@ -164,7 +166,6 @@ const ReservasModal = ({ clase, fecha, esAdmin, onClose, onCambio }) => {
   const [reservas, setReservas] = useState([]);
   const [socios, setSocios] = useState([]);
   const [idSocio, setIdSocio] = useState('');
-  const [mensaje, setMensaje] = useState(null);
 
   const cargar = useCallback(async () => {
     const res = await apiFetch(`/reservas/horario/${clase.idHorario}?fecha=${fecha}`);
@@ -178,15 +179,14 @@ const ReservasModal = ({ clase, fecha, esAdmin, onClose, onCambio }) => {
   }, [cargar]);
 
   const ejecutar = async (peticion, textoOk) => {
-    setMensaje(null);
     const res = await peticion();
     if (res.ok) {
-      setMensaje({ tipo: 'ok', texto: textoOk });
+      notificar.exito(textoOk);
       cargar();
       onCambio();
     } else {
       const err = await res.json().catch(() => ({}));
-      setMensaje({ tipo: 'error', texto: err.error || 'No se pudo completar la acción' });
+      notificar.error(err.error || 'No se pudo completar la acción');
     }
   };
 
@@ -198,13 +198,13 @@ const ReservasModal = ({ clase, fecha, esAdmin, onClose, onCambio }) => {
     () => apiFetch(`/reservas/${r.idReserva}/asistencia`, { method: 'PATCH', body: JSON.stringify({ estado }) }),
     `${r.nombreSocio}: ${estado === 'ASISTIO' ? 'presente' : 'ausente'}`);
 
-  const cancelar = (r) => {
-    if (!window.confirm(`¿Cancelar la reserva de ${r.nombreSocio}?`)) return;
+  const cancelar = async (r) => {
+    if (!await confirmar(`¿Cancelar la reserva de ${r.nombreSocio}?`)) return;
     ejecutar(() => apiFetch(`/reservas/${r.idReserva}`, { method: 'DELETE' }), 'Reserva cancelada');
   };
 
-  const desactivarClase = () => {
-    if (!window.confirm(`¿Desactivar la clase "${clase.nombreClase}"? Deja de aparecer en la agenda.`)) return;
+  const desactivarClase = async () => {
+    if (!await confirmar(`¿Desactivar la clase "${clase.nombreClase}"? Deja de aparecer en la agenda.`)) return;
     apiFetch(`/clases/${clase.idClase}`, { method: 'DELETE' }).then(() => { onCambio(); onClose(); });
   };
 
@@ -240,7 +240,6 @@ const ReservasModal = ({ clase, fecha, esAdmin, onClose, onCambio }) => {
             </button>
           </div>
         )}
-        {mensaje && <p className={`text-sm font-medium ${mensaje.tipo === 'ok' ? 'text-emerald-700' : 'text-rose-700'}`}>{mensaje.texto}</p>}
 
         {reservas.length === 0 ? (
           <p className="text-sm text-slate-500 py-4 text-center">No hay reservas para esta clase.</p>

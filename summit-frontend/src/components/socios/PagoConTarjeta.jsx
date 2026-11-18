@@ -1,15 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { CreditCard, FlaskConical } from 'lucide-react';
 import Campo, { inputClass, botonPrimario, botonSecundario } from '../Campo';
-import { cobrarConTarjeta, configTarjeta } from '../../services/membresias';
+import { claveDeCobro, cobrarConTarjeta, configTarjeta } from '../../services/membresias';
 import { formatMoneda } from '../../utils/formato';
 
 // El formulario de Mercado Pago y su librería se descargan recién cuando se cobra con tarjeta
 const FormularioMercadoPago = lazy(() => import('./FormularioMercadoPago'));
 
-// Una clave por intento de cobro: si el pedido se repite (por un corte), Mercado Pago no cobra dos veces.
-// crypto.randomUUID solo existe con https; getRandomValues, siempre
-const claveNueva = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+// Una clave por intento de cobro: si el pedido se repite (por un corte), no se cobra ni se registra dos veces
+const claveNueva = claveDeCobro;
 
 const TITULARES_DE_PRUEBA = [
   ['APRO', 'aprobado'], ['CONT', 'en proceso'], ['FUND', 'sin fondos'], ['SECU', 'código incorrecto'], ['OTHE', 'rechazado'],
@@ -63,6 +62,8 @@ const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado }) =
   const [config, setConfig] = useState(null);
   const [error, setError] = useState('');
   const [clave, setClave] = useState(claveNueva);
+  // Al socio ya le cobraron hace instantes (otro puesto): 'AVISO' mientras recepción lo lee, 'CONFIRMADO' si es otro cobro
+  const [repetido, setRepetido] = useState(null);
 
   useEffect(() => {
     configTarjeta().then(setConfig).catch((err) => setError(err.message));
@@ -71,10 +72,14 @@ const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado }) =
   const cobrar = async (tarjeta) => {
     setError('');
     try {
-      onListo(await cobrarConTarjeta({ cobro: pedido, tarjeta, idempotencia: clave }));
+      onListo(await cobrarConTarjeta({
+        cobro: { ...pedido, confirmarRepetido: repetido === 'CONFIRMADO' }, tarjeta, idempotencia: clave,
+      }));
     } catch (err) {
       setError(err.message);
-      if (err.status === 409) onTotalCambiado();
+      // No se llegó a cobrar: recepción decide si es otro cobro o si vuelve atrás
+      if (err.codigo === 'COBRO_REPETIDO') setRepetido('AVISO');
+      else if (err.status === 409) onTotalCambiado();
       // Un rechazo termina ese intento: el próximo es otro cobro
       if (err.status === 402) setClave(claveNueva());
       throw err;
@@ -92,6 +97,12 @@ const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado }) =
       )}
       {!config && !error && <p className="text-sm text-slate-500">Preparando el cobro con tarjeta…</p>}
       {error && <p className="text-sm text-rose-700 font-medium" role="alert">{error}</p>}
+      {repetido === 'AVISO' && (
+        <button type="button" onClick={() => { setRepetido('CONFIRMADO'); setError(''); }} className={`${botonPrimario} w-full justify-center`}>
+          Es otro cobro: seguir
+        </button>
+      )}
+      {repetido === 'CONFIRMADO' && <p className="text-sm text-slate-600">Confirmado: volvé a tocar el botón de pagar para cobrar.</p>}
       <button type="button" onClick={onVolver} className={`${botonSecundario} w-full justify-center`}>Elegir otro medio de pago</button>
     </div>
   );

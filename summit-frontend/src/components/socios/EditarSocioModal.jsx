@@ -6,6 +6,7 @@ import { apiFetch } from '../../services/api';
 import { listarDescuentos, textoValorDescuento } from '../../services/membresias';
 import { hoyIso } from '../../utils/formato';
 import { GENEROS, OBJETIVOS } from '../../utils/constantes';
+import { confirmar, avisar } from '../../utils/confirmar';
 
 /**
  * Edición de datos del socio, baja lógica y reactivación.
@@ -65,9 +66,15 @@ const EditarSocioModal = ({ socio, onClose, onGuardado }) => {
     }));
   };
 
-  const darDeBaja = () => {
-    if (!window.confirm(`¿Dar de baja a ${socio.nombreCompleto}? No podrá ingresar al gimnasio.`)) return;
-    ejecutar(() => apiFetch(`/socios/${socio.idSocio}`, { method: 'DELETE' }));
+  const darDeBaja = async () => {
+    if (!await confirmar(`¿Dar de baja a ${socio.nombreCompleto}? No podrá ingresar al gimnasio.`)) return;
+    ejecutar(async () => {
+      const res = await apiFetch(`/socios/${socio.idSocio}`, { method: 'DELETE' });
+      // El débito automático no se pudo cancelar en Mercado Pago (sin credencial): hay que hacerlo a mano
+      const aviso = res.ok ? (await res.clone().json().catch(() => ({}))).aviso : null;
+      if (aviso) avisar(aviso, { titulo: 'Cancelá el débito en Mercado Pago' });
+      return res;
+    });
   };
 
   const reactivar = () => ejecutar(() => apiFetch(`/socios/${socio.idSocio}/reactivar`, { method: 'PATCH' }));

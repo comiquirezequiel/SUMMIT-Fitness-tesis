@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Building2, CheckCircle, AlertTriangle, Image as ImageIcon, Upload, Trash2, Clock } from 'lucide-react';
+import { Save, Building2, Image as ImageIcon, Upload, Trash2, Clock } from 'lucide-react';
 import { apiFetch } from '../services/api';
+import { notificar } from '../utils/notificar';
 import { DIAS_SEMANA } from '../utils/constantes';
+import { confirmar } from '../utils/confirmar';
 
 const claseCampo = 'w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all font-medium text-slate-800 placeholder:text-slate-300 placeholder:font-normal';
 
@@ -94,7 +96,7 @@ const LogoGimnasio = ({ logoUrl, onCambio }) => {
           </button>
           {logoUrl && (
             <button type="button" disabled={procesando}
-              onClick={() => window.confirm('¿Quitar el logo? Los PDF salen sin logo.') && enviar(() => apiFetch('/configuracion/gimnasio/logo', { method: 'DELETE' }))}
+              onClick={async () => await confirmar('¿Quitar el logo? Los PDF salen sin logo.') && enviar(() => apiFetch('/configuracion/gimnasio/logo', { method: 'DELETE' }))}
               className="px-3 py-1.5 rounded-xl text-sm font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center gap-2">
               <Trash2 className="w-4 h-4" /> Quitar
             </button>
@@ -152,7 +154,6 @@ const DatosGimnasio = () => {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
-  const [mensaje, setMensaje] = useState({ texto: '', tipo: '' });
 
   useEffect(() => {
     apiFetch('/configuracion/gimnasio')
@@ -167,17 +168,15 @@ const DatosGimnasio = () => {
 
   const guardar = async () => {
     setGuardando(true);
-    setMensaje({ texto: '', tipo: '' });
     try {
       const res = await apiFetch('/configuracion/gimnasio', { method: 'PUT', body: JSON.stringify(datos) });
       if (res.status === 403) throw new Error('Solo un administrador puede cambiar los datos del gimnasio.');
       const cuerpo = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(cuerpo.error || 'No se pudieron guardar los datos.');
       setDatos(cuerpo);
-      setMensaje({ texto: 'Datos guardados: ya salen en los PDF y el horario se usa en las métricas.', tipo: 'ok' });
-      setTimeout(() => setMensaje((m) => (m.tipo === 'ok' ? { texto: '', tipo: '' } : m)), 4000);
+      notificar.exito('Datos guardados: ya salen en los PDF y el horario se usa en las métricas.');
     } catch (err) {
-      setMensaje({ texto: err.message, tipo: 'error' });
+      notificar.error(err.message);
     } finally {
       setGuardando(false);
     }
@@ -199,11 +198,6 @@ const DatosGimnasio = () => {
         </button>
       </div>
 
-      {mensaje.texto && (
-        <div className={`p-3 rounded-xl text-sm font-medium flex items-center gap-2 ${mensaje.tipo === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`} role="status">
-          {mensaje.tipo === 'ok' ? <CheckCircle className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />} {mensaje.texto}
-        </div>
-      )}
 
       <Tarjeta icono={ImageIcon} titulo="Logo">
         <LogoGimnasio logoUrl={datos.logoUrl}

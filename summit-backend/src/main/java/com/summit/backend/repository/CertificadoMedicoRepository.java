@@ -25,10 +25,20 @@ public interface CertificadoMedicoRepository extends JpaRepository<CertificadoMe
 
     List<CertificadoMedico> findByUsuarioIdUsuario(Long idUsuario);
 
+    // Todos los certificados, del que vence más tarde al primero (listado de socios: el que rige de cada uno)
+    List<CertificadoMedico> findAllByOrderByFechaVencimientoDesc();
+
     // Seguimiento: hasta cuándo tiene apto cada socio (sin contar los rechazados), como filas [idUsuario, vencimiento]
     @org.springframework.data.jpa.repository.Query("SELECT c.usuario.idUsuario, MAX(c.fechaVencimiento) FROM CertificadoMedico c "
             + "WHERE c.estadoLegal <> com.summit.backend.model.EstadoLegalCertificado.RECHAZADO GROUP BY c.usuario.idUsuario")
     List<Object[]> vencimientoAptoPorSocio();
     List<CertificadoMedico> findByUsuarioIdUsuarioOrderByFechaEmisionDesc(Long idUsuario);
-    List<CertificadoMedico> findByEstadoLegalAndFechaVencimientoBefore(EstadoLegalCertificado estado, java.time.LocalDate date);
+    List<CertificadoMedico> findByEstadoLegalInAndFechaVencimientoBefore(
+            java.util.Collection<EstadoLegalCertificado> estados, java.time.LocalDate date);
+
+    // Aptos a revisar: los pendientes con su socio y quien los dejó pendientes, del que hace más que espera al más nuevo
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"usuario", "revisadoPor"})
+    List<CertificadoMedico> findByEstadoLegalOrderByFechaRevisionAscIdCertificadoAsc(EstadoLegalCertificado estado);
+
+    long countByEstadoLegal(EstadoLegalCertificado estado);
 }

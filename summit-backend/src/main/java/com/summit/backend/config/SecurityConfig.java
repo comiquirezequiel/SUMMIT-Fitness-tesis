@@ -3,6 +3,7 @@ package com.summit.backend.config;
 import com.summit.backend.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -34,6 +35,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final RateLimitingFilter rateLimitingFilter;
 
     // Origenes del frontend que pueden llamar a la API (summit.cors.origins, separados por coma)
     @Value("${summit.cors.origins}")
@@ -51,6 +53,8 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            // El límite de pedidos corre antes de autenticar (no gasta una consulta en quien ya se pasó)
+            .addFilterBefore(rateLimitingFilter, JwtAuthenticationFilter.class)
             // Sin token o con token vencido: 401 (el 403 queda para "logueado pero sin permiso")
             .exceptionHandling(ex -> ex.authenticationEntryPoint(
                     new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
@@ -58,7 +62,7 @@ public class SecurityConfig {
                 // Cambiar la propia contraseña: con token (también con una contraseña temporal)
                 .requestMatchers(HttpMethod.PUT, "/api/auth/password").authenticated()
                 // Endpoints públicos (sin token)
-                .requestMatchers("/api/auth/**", "/api/test/**").permitAll()
+                .requestMatchers("/api/auth/**").permitAll()
                 // Página de error interna de Spring: si queda protegida, un 403 se convierte en 401
                 .requestMatchers("/error").permitAll()
 
@@ -66,11 +70,17 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/usuarios/**").hasAnyRole("ADMIN", "RECEPCION")
                 .requestMatchers("/api/usuarios/**").hasRole("ADMIN")
 
-                // Socios y certificados: el PROFESOR solo consulta (lo necesita el constructor de rutinas)
+                // Socios y certificados: el PROFESOR consulta (lo necesita el constructor de rutinas) y, además, revisa
+                // los aptos médicos: aprueba o rechaza un certificado y corrige sus patologías (los dos PATCH). Cargar
+                // un certificado y todo lo demás del socio sigue siendo de ADMIN y RECEPCION
                 // Importar socios desde una planilla: solo el admin
                 .requestMatchers(HttpMethod.POST, "/api/socios/importar").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/socios/**").hasAnyRole("ADMIN", "RECEPCION", "PROFESOR")
+                .requestMatchers(HttpMethod.PATCH, "/api/socios/*/certificados/*", "/api/socios/*/certificados/*/estado")
+                    .hasAnyRole("ADMIN", "RECEPCION", "PROFESOR")
                 .requestMatchers("/api/socios/**").hasAnyRole("ADMIN", "RECEPCION")
+                // Aptos a revisar (los certificados pendientes): los tres roles
+                .requestMatchers(HttpMethod.GET, "/api/certificados/pendientes/**").hasAnyRole("ADMIN", "RECEPCION", "PROFESOR")
 
                 // Datos del gimnasio: también los lee el PROFESOR (van en el encabezado del PDF de las rutinas)
                 .requestMatchers(HttpMethod.GET, "/api/configuracion/gimnasio/**").hasAnyRole("ADMIN", "RECEPCION", "PROFESOR")
@@ -84,10 +94,11 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/planes/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/planes/**").authenticated()
 
-                // Suscripciones y pagos: ADMIN y RECEPCION
-                .requestMatchers("/api/suscripciones/**").hasAnyRole("ADMIN", "RECEPCION")
+                // Suscripciones (solo consulta: se extienden únicamente con un cobro) y pagos: ADMIN y RECEPCION
+                .requestMatchers(HttpMethod.GET, "/api/suscripciones/**").hasAnyRole("ADMIN", "RECEPCION")
+                .requestMatchers("/api/suscripciones/**").denyAll()
                 // Un pago "a verificar" lo confirma o rechaza solo el ADMIN (no quien lo cobró)
-                .requestMatchers(HttpMethod.POST, "/api/pagos/*/verificar").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/pagos/*/verificar", "/api/pagos/*/anular").hasRole("ADMIN")
                 .requestMatchers("/api/pagos/**").hasAnyRole("ADMIN", "RECEPCION")
                 // Caja de recepción: gastos, turno y cierre (arqueo)
                 .requestMatchers("/api/caja/**").hasAnyRole("ADMIN", "RECEPCION")
@@ -110,18 +121,21 @@ public class SecurityConfig {
                 .requestMatchers("/api/ia/**").hasAnyRole("ADMIN", "RECEPCION", "PROFESOR")
                 .requestMatchers("/api/dashboard/**").hasAnyRole("ADMIN", "RECEPCION")
                 // Métricas: la asistencia la ven ADMIN y RECEPCION; los ingresos, solo ADMIN
-                .requestMatchers("/api/metricas/ingresos").hasRole("ADMIN")
+                .requestMatchers("/api/metricas/ingresos", "/api/metricas/descuentos").hasRole("ADMIN")
                 .requestMatchers("/api/metricas/**").hasAnyRole("ADMIN", "RECEPCION")
 
                 // Rutinas: las arman ADMIN y PROFESOR. El cruce con las patologías del socio es dato de salud.
                 // Consulta: cualquier usuario del personal
                 .requestMatchers(HttpMethod.GET, "/api/rutinas/validar-ejercicio").hasAnyRole("ADMIN", "PROFESOR")
+                .requestMatchers(HttpMethod.GET, "/api/rutinas/socio/*/ejercicios-a-evitar").hasAnyRole("ADMIN", "PROFESOR")
                 .requestMatchers(HttpMethod.GET, "/api/rutinas/**").authenticated()
                 .requestMatchers("/api/rutinas/**").hasAnyRole("ADMIN", "PROFESOR")
 
-                // Catálogo de ejercicios: lo mantienen ADMIN y PROFESOR
+                // Catálogo de ejercicios: lo mantienen ADMIN y PROFESOR; los GIFs/imágenes se sirven para <img>
+                .requestMatchers(HttpMethod.GET, "/api/ejercicios/media/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/ejercicios/**").hasAnyRole("ADMIN", "PROFESOR")
                 .requestMatchers(HttpMethod.PUT, "/api/ejercicios/**").hasAnyRole("ADMIN", "PROFESOR")
+                .requestMatchers(HttpMethod.DELETE, "/api/ejercicios/**").hasAnyRole("ADMIN", "PROFESOR")
 
                 // Clases: solo ADMIN las crea, edita o desactiva
                 .requestMatchers(HttpMethod.POST, "/api/clases/**").hasRole("ADMIN")
@@ -142,6 +156,15 @@ public class SecurityConfig {
         return http.build();
     }
 
+    // El limitador y el filtro del token solo corren dentro de la cadena de seguridad: sin esto, Spring Boot los
+    // registraría además como filtros sueltos y cada pedido pasaría (y contaría) dos veces
+    @Bean
+    public FilterRegistrationBean<RateLimitingFilter> limitadorSoloEnLaCadena(RateLimitingFilter filtro) {
+        FilterRegistrationBean<RateLimitingFilter> registro = new FilterRegistrationBean<>(filtro);
+        registro.setEnabled(false);
+        return registro;
+    }
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
@@ -149,6 +172,8 @@ public class SecurityConfig {
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);
+        // Encabezados propios que el panel lee (por ejemplo, el aviso al guardar un plan)
+        configuration.setExposedHeaders(List.of("X-Aviso", "Retry-After"));
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

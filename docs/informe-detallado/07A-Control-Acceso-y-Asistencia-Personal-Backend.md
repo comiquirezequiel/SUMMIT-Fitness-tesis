@@ -13,10 +13,11 @@ En recepción se escribe (o se lee con un lector) el **DNI** de quien llega. El 
 1. **Socios** (`POST /api/asistencia/molinete/verificar`):
    - [`AsistenciaService.evaluarAcceso`](../../summit-backend/src/main/java/com/summit/backend/service/AsistenciaService.java) evalúa **todas** las reglas sin escribir en la base, en este orden: cuenta activa → membresía no congelada → cuota al día (con días de gracia) → límite semanal del plan → apto médico vigente (con días de gracia; Ley 5397). No se detiene en la primera falta: arma la lista completa.
    - Con esa evaluación arma la **ficha del monitor** ([`CheckInResponse`](../../summit-backend/src/main/java/com/summit/backend/dto/CheckInResponse.java)): foto, plan, faltas (lo que bloquea) y avisos (lo que no bloquea, como "la cuota vence en 3 días"), días de la semana usados, vencimientos y si se puede hacer una excepción.
-   - Registra el intento en [`LogAsistencia`](../../summit-backend/src/main/java/com/summit/backend/model/LogAsistencia.java) con el resultado (el primer motivo de rechazo) y responde `200` o `403`.
+   - Registra el intento en [`LogAsistencia`](../../summit-backend/src/main/java/com/summit/backend/model/LogAsistencia.java) con el resultado (el primer motivo de rechazo) y responde `200` o `403`. La ficha lleva el id de ese registro (`idLog`).
+   - **Una visita, un registro**: si recepción resuelve en el momento un intento denegado (cobra la cuota, termina el congelamiento o lo deja pasar por excepción), el frontend manda ese `idLog` y se **actualiza el mismo registro** en vez de sumar otro. Así el socio no queda dos veces en la actividad en vivo, denegado y permitido. Solo se actualiza un intento denegado de hoy y del mismo socio; si el id no cumple eso, se registra uno nuevo.
    - Volver a entrar el mismo día no descuenta otro día del plan.
 
-2. **Ingreso por excepción** (`POST /api/asistencia/molinete/excepcion`): recepción puede dejar pasar a un socio con la cuota vencida o sin días del plan esta semana (por ejemplo, "pagó por transferencia y todavía no se acreditó"), **nunca** sin apto médico (exigencia legal) ni con la cuenta inactiva o la membresía congelada. Debe estar habilitado en las reglas (`permitirOverrideManual`). Queda registrado quién lo autorizó y por qué.
+2. **Ingreso por excepción** (`POST /api/asistencia/molinete/excepcion`): recepción puede dejar pasar a un socio con la cuota vencida o sin días del plan esta semana (por ejemplo, "pagó por transferencia y todavía no se acreditó"), **nunca** sin apto médico (exigencia legal) ni con la cuenta inactiva o la membresía congelada. Debe estar habilitado en las reglas (`permitirOverrideManual`). Queda registrado quién lo autorizó y por qué. El intento denegado que recepción tiene en pantalla **pasa a ser** el ingreso por excepción (mismo registro, conserva la hora en que llegó el socio): en la actividad en vivo esa fila cambia de "Cuota vencida" a "Permitido".
 
 3. **Reglas** ([`ConfiguracionAcceso`](../../summit-backend/src/main/java/com/summit/backend/model/ConfiguracionAcceso.java), fila única): exigir cuota al día, exigir apto médico, permitir excepciones y los días de gracia de cada uno. Las administra [`ConfiguracionAccesoService`](../../summit-backend/src/main/java/com/summit/backend/service/ConfiguracionAccesoService.java) (`/api/configuracion/acceso`).
 
@@ -149,6 +150,7 @@ flowchart TD
 | | `findByTipoEventoNotAndFechaHoraBetweenOrderByFechaHoraDesc` | Actividad en vivo del tablero (sin las salidas del personal), con el usuario en la misma consulta. |
 | | `countByTipoEventoNotAndFechaHoraBetween`, `countByResultadoAndTipoEventoNotAndFechaHoraBetween` | Contadores del tablero. |
 | | `findByUsuarioIdUsuarioAndResultadoAndFechaHoraBetween` | Ingresos permitidos de la semana (límite semanal). |
+| | `intentoDenegado(idLog, idUsuario, desde)` | `@Query`: el intento de ingreso denegado (`INGRESO_MOLINETE` con resultado distinto de `PERMITIDO`) de ese socio desde una fecha. Es el registro que se actualiza cuando recepción lo resuelve en el momento. |
 | | `ingresosPermitidos(desde, hasta)` | Filas `[fechaHora, idUsuario, tipoEvento]` de socios para las métricas. |
 | | `ultimoIngresoPorSocio()` | `MAX(fechaHora)` por socio, para el seguimiento de inactividad. |
 | | `ingresosDeSocios(desde, hasta)` | Filas `[fechaHora, idUsuario]` para la ocupación. |
@@ -169,7 +171,7 @@ flowchart TD
 #### [`CheckInResponse`](../../summit-backend/src/main/java/com/summit/backend/dto/CheckInResponse.java) (la ficha del monitor)
 | Grupo | Campos |
 | :--- | :--- |
-| Resultado | `permitido`, `resultado`, `mensaje`, `fechaHora`. |
+| Resultado | `permitido`, `resultado`, `mensaje`, `fechaHora`, `idLog` (el registro del intento, para actualizarlo si recepción lo resuelve en el momento). |
 | Persona | `nombreSocio`, `idUsuario`, `fotoVersion` (si no tiene, recepción la puede sacar en ese momento), `dni`, `rol`, `plan`. |
 | Motivos | `faltas` (bloquean) y `avisos` (no bloquean). |
 | Semana | `diasSemanaPermitidos` (`null` = pase libre), `diasSemanaUsados`, `diasSemanaRestantes`. |
@@ -215,29 +217,30 @@ Un intento de ingreso para la "Actividad en vivo" del tablero: `idLog`, `fechaHo
 Contiene el usuario, la fecha, la configuración, la suscripción activa, el certificado que rige, el congelamiento de hoy, las vigencias de cuota y apto, los días de la semana con ingreso, si se excedió el límite y la lista de `motivos`. Métodos derivados: `permitido()` (sin motivos), `resultado()` (el primer motivo), `esPersonal()`, `diasSemanaPermitidos()`, `yaIngresoHoy()`, `diasParaVencerCuota()`, `diasParaVencerApto()`, `graciaRestanteCuota()` y `graciaRestanteApto()`.
 
 #### Métodos
-1. **`verificarAccesoMolinete(String dni)`**: DNI vacío → 400; no existe → 404. `if (usuario.getRol() != Rol.SOCIO)` → `asistenciaPersonalService.ficharEnRecepcion(usuario)`. Si es socio, `validarAccesoInterno(usuario, INGRESO_MOLINETE)`.
+1. **`verificarAccesoMolinete(String dni, Long idLogAnterior)`** (y la variante de un solo parámetro, para un intento nuevo): DNI vacío → 400; no existe → 404. `if (usuario.getRol() != Rol.SOCIO)` → `asistenciaPersonalService.ficharEnRecepcion(usuario)`. Si es socio, `validarAccesoInterno(usuario, idLogAnterior)`. `idLogAnterior` es opcional: el intento denegado de la ficha que recepción vuelve a verificar después de cobrar la cuota o terminar el congelamiento.
 2. **`evaluarAcceso(Usuario usuario)`** (`readOnly`): evalúa sin registrar:
    - Cuenta no `ACTIVO` → `DENEGADO_CUENTA_INACTIVA`. Para el personal termina ahí.
    - Congelamiento vigente hoy → `DENEGADO_MEMBRESIA_CONGELADA` (aunque el gimnasio no exija la cuota: los días se le suman al vencimiento).
    - `vigenciaCuota(...)` bloquea → `DENEGADO_CUOTA_VENCIDA`.
    - Límite semanal: `permitidos != null && config.isRequerirMembresiaActiva() && !diasConIngreso.contains(hoy) && diasConIngreso.size() >= permitidos` → `DENEGADO_LIMITE_SEMANAL`. Si ya entró hoy, volver no descuenta otro día.
    - `vigenciaApto(...)` bloquea → `DENEGADO_CERTIFICADO_MEDICO`.
-3. **`validarAccesoInterno(usuario, tipoEvento)`** (`private`): evalúa, arma la ficha y registra el log con el resultado.
+3. **`validarAccesoInterno(usuario, idLogAnterior)`** (`private`): evalúa, arma la ficha y guarda el resultado en el log: en el intento denegado que se está volviendo a verificar (`intentoDenegado`) o, si no hay, en uno nuevo de tipo `INGRESO_MOLINETE`. Devuelve en la ficha el `idLog`.
+   - **`intentoDenegado(usuario, idLog)`** (`private`): vacío si no llegó ningún id o si el id es de otro socio, de otro día o de un ingreso que ya se permitió.
 4. **`vigenciaCuota`**, **`vigenciaApto`** (`private static`): `NO_EXIGIDA` si la regla está apagada; `FALTA` si no hay membresía o certificado; `RECHAZADA` si el certificado que rige fue rechazado; si no, `vigenciaPorFecha`.
 5. **`vigenciaPorFecha(hoy, vencimiento, diasGracia, diasAviso)`** (`private static`): `dias < 0` → `VENCIDA` si ya pasaron los días de gracia (`diasGracia + dias < 0`), si no `EN_GRACIA`; `dias == 0` → `VENCE_HOY`; `dias <= diasAviso` → `POR_VENCER`; si no, `AL_DIA`.
 6. **`diasConIngresoEnLaSemana(idUsuario, hoy)`** (`private`): los días distintos (de lunes a hoy) con un ingreso permitido, en un `TreeSet`.
 7. **`fichaRecepcion(EvaluacionAcceso)`** (`private`): arma la ficha con textos para el recepcionista, en el orden de las reglas: cuenta, congelamiento ("si volvió antes, terminá el congelamiento", con el id para hacerlo desde la ficha), cuota (`fichaCuota`), límite semanal ("ya usó 3 de 3 (lun 28/09, mié 30/09, vie 02/10)"), apto (`fichaApto`) y semana (`fichaSemana`). El mensaje es "Acceso permitido" o las faltas unidas por " · ".
-8. **`fichaCuota`** / **`fichaApto`** (`private static`): `switch` sobre la vigencia: falta, vencida ("hace N días"), en gracia ("quedan N días" o "hoy es el último"), vence hoy o por vencer.
+8. **`fichaCuota`** / **`fichaApto`** (`private static`): `switch` sobre la vigencia: falta, vencida ("hace N días"), en gracia ("quedan N días" o "hoy es el último"), vence hoy o por vencer. Si el certificado que rige está `PENDIENTE_REVISION` y no bloquea, `fichaApto` agrega el aviso "Apto médico pendiente de revisión por un profesor (no impide el ingreso)".
 9. **`fichaSemana`** (`private static`): si el ingreso se permite y es el primero del día, el de hoy cuenta como usado; avisa "Hoy usa su último día disponible de la semana" o "Ya había ingresado hoy: no descuenta otro día".
-10. **`registrarIngresoExcepcion(dni, motivo, emailAutorizante)`** (`@Transactional`):
+10. **`registrarIngresoExcepcion(dni, motivo, emailAutorizante, idLog)`** (`@Transactional`):
     - Motivo de 5 a 200 caracteres.
     - Si el socio puede entrar normalmente → "no hace falta una excepción".
     - `if (!admiteExcepcion(...))`: explica por qué no (sin apto médico es una exigencia legal; cuenta no activa; membresía congelada; o el gimnasio no permite excepciones).
-    - Registra un `INGRESO_EXCEPCION` con resultado `PERMITIDO` (cuenta como visita y como día usado), quién autorizó y el motivo.
+    - Toma el intento denegado de la ficha (`intentoDenegado(socio, idLog)`) y lo convierte en un `INGRESO_EXCEPCION` con resultado `PERMITIDO` (cuenta como visita y como día usado), quién autorizó y el motivo. No se suma un registro: es el mismo, con la hora en que llegó. Sin ese intento (por ejemplo, si no se lo verificó antes) se registra uno nuevo.
     - La ficha pasa las faltas a avisos y el mensaje dice "Ingreso por excepción autorizado por <nombre>: <motivo>".
 11. **`admiteExcepcion(EvaluacionAcceso)`** (`private static`): no permitido, no es personal, el gimnasio lo habilitó y **todos** los motivos son cuota vencida o límite semanal.
 12. **`historial(Long idUsuario)`**: los pasos de una persona, del más nuevo al más viejo.
-13. Auxiliares: `textoDias`, `textoEstado` (en femenino: "activa", "dada de baja"...), `detalleDias`, `textoGracia`, `registrarLog` y `fichaBase` (con la versión de la foto).
+13. Auxiliares: `textoDias`, `textoEstado` (en femenino: "activa", "dada de baja"...), `detalleDias`, `textoGracia` y `fichaBase` (con la versión de la foto).
 
 ---
 
@@ -294,8 +297,8 @@ Contiene el usuario, la fecha, la configuración, la suscripción activa, el cer
 
 | Método y ruta | Roles | Lógica |
 | :--- | :--- | :--- |
-| `POST /api/asistencia/molinete/verificar` | ADMIN, RECEPCION | `{ dni }` → `CheckInResponse` con `200` si se permite o `403` si no. |
-| `POST /api/asistencia/molinete/excepcion` | ADMIN, RECEPCION | `{ dni, motivo }`; quién autoriza sale del token. |
+| `POST /api/asistencia/molinete/verificar` | ADMIN, RECEPCION | `{ dni, idLog }` (record `VerificarRequest`; `idLog` opcional: el intento denegado que se vuelve a verificar) → `CheckInResponse` con `200` si se permite o `403` si no. |
+| `POST /api/asistencia/molinete/excepcion` | ADMIN, RECEPCION | `{ dni, motivo, idLog }` (record `ExcepcionRequest`; `idLog`: el intento denegado que pasa a ser el ingreso por excepción); quién autoriza sale del token. |
 | `POST /api/asistencia/molinete/invertir-fichada` | ADMIN, RECEPCION | `{ idTurno, fichada }` (record `InvertirFichadaRequest`). |
 | `GET /api/asistencia/historial/{idUsuario}` | ADMIN, RECEPCION | Historial de pasos. |
 | `GET /api/asistencia/personal?desde=&hasta=&idUsuario=` | ADMIN | Reporte de horas. |

@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -60,9 +61,14 @@ public class SocioController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Map<String, String>> cancelarSocio(@PathVariable Long id) {
-        socioService.cancelarSocio(id);
-        return ResponseEntity.ok(Map.of("mensaje", "Socio cancelado correctamente (baja lógica)"));
+    public ResponseEntity<Map<String, String>> cancelarSocio(@PathVariable Long id, Authentication auth) {
+        String aviso = socioService.cancelarSocio(id, auth.getName());
+        Map<String, String> respuesta = new java.util.LinkedHashMap<>();
+        respuesta.put("mensaje", "Socio cancelado correctamente (baja lógica)");
+        if (aviso != null) {
+            respuesta.put("aviso", aviso);
+        }
+        return ResponseEntity.ok(respuesta);
     }
 
     @PatchMapping("/{id}/reactivar")

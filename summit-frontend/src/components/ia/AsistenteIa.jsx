@@ -38,17 +38,22 @@ const useCronometro = (activo) => {
   return segundos;
 };
 
+// Leer un certificado anda con la IA o, sin ella, solo con el OCR (que lee los certificados legibles).
+// Sugerir ejercicios necesita la IA.
+const puedeUsarse = (estado, leeCertificados) => (estado ? estado.disponible || (leeCertificados && estado.ocr) : undefined);
+
 /**
  * Botón violeta de la IA (el color violeta identifica en toda la app lo que hace el asistente).
  * - Deshabilitado si está analizando o si la IA no está disponible.
+ * - leeCertificados: el botón lee un certificado, así que alcanza con el OCR si la IA no está.
  * - El "title" (texto al pasar el mouse) explica por qué no está disponible (ej. "Ollama no está corriendo").
  * - Mientras analiza, muestra un ícono girando y el cronómetro.
  * "children" es el texto que pone cada pantalla (ej. "Leer el certificado con IA").
  */
-export const BotonIa = ({ onClick, cargando, estado, children, className = '' }) => {
+export const BotonIa = ({ onClick, cargando, estado, leeCertificados = false, children, className = '' }) => {
   const segundos = useCronometro(cargando);
   // "?." (encadenamiento opcional): si estado todavía es null, no falla, devuelve undefined.
-  const disponible = estado?.disponible;
+  const disponible = puedeUsarse(estado, leeCertificados);
   return (
     <button type="button" onClick={onClick} disabled={cargando || !disponible}
       title={disponible === false ? `Asistente de IA no disponible: ${estado.motivo}` : 'Lo analiza un modelo de IA que corre en este equipo'}
@@ -61,11 +66,13 @@ export const BotonIa = ({ onClick, cargando, estado, children, className = '' })
 };
 
 // Aviso cuando Ollama no está corriendo (en lugar de esconder la función sin explicar por qué)
-// Solo se muestra cuando ya se sabe que NO está disponible (estado existe y disponible es false).
-export const AvisoIaNoDisponible = ({ estado }) => (estado && !estado.disponible ? (
+// Solo se muestra cuando ya se sabe que NO está disponible (estado existe y disponible es false). Si la pantalla
+// lee certificados y el OCR anda, se aclara que igual se leen los certificados legibles.
+export const AvisoIaNoDisponible = ({ estado, leeCertificados = false }) => (estado && !estado.disponible ? (
   <p className="text-xs text-slate-500 flex items-start gap-1.5">
     <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
     Asistente de IA no disponible: {estado.motivo}.
+    {leeCertificados && estado.ocr && ' Los certificados legibles se leen igual, sin IA; revisá el médico y las patologías.'}
   </p>
 ) : null);
 
@@ -86,7 +93,11 @@ const Apto = ({ apto }) => {
  * 3) de quién es el certificado y quién lo firma; 4) apto y fecha; 5) patologías; 6) indicaciones; 7) resumen;
  * 8) el aviso de que la IA puede equivocarse; 9) los botones de la pantalla que la usa.
  */
-export const ResultadoAnalisis = ({ analisis, acciones }) => (
+export const ResultadoAnalisis = ({ analisis, acciones }) => {
+  // PARCIAL: ya están los datos críticos (los leyó el OCR); el médico, las patologías y las indicaciones
+  // llegan solos en unos segundos. Mientras tanto no se ofrecen las acciones (usar o guardar la lectura).
+  const parcial = analisis.estado === 'PARCIAL';
+  return (
   <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3 space-y-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="font-semibold text-violet-800 flex items-center gap-1.5"><Sparkles className="w-4 h-4" /> Lectura del asistente de IA</p>
@@ -135,7 +146,9 @@ export const ResultadoAnalisis = ({ analisis, acciones }) => (
     <div>
       <p className="text-xs text-slate-500 mb-1">Patologías</p>
       {/* "key" identifica cada elemento de una lista para que React actualice solo lo que cambia. */}
-      {analisis.patologias.length === 0
+      {parcial
+        ? <p className="text-violet-700 flex items-center gap-1.5"><Loader2 className="w-4 h-4 animate-spin" /> Leyendo el médico, las patologías y las indicaciones…</p>
+        : analisis.patologias.length === 0
         ? <p className="text-slate-600">No menciona ninguna</p>
         : <div className="flex flex-wrap gap-1.5">{analisis.patologias.map(p => (
           <span key={p} className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">{p}</span>))}</div>}
@@ -156,6 +169,7 @@ export const ResultadoAnalisis = ({ analisis, acciones }) => (
     <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
       Lo propone la IA y puede equivocarse: comparalo con el certificado antes de guardarlo.
     </p>
-    {acciones && <div className="flex flex-wrap justify-end gap-2">{acciones}</div>}
+    {acciones && !parcial && <div className="flex flex-wrap justify-end gap-2">{acciones}</div>}
   </div>
-);
+  );
+};

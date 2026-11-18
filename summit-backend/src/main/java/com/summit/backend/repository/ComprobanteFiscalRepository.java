@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
@@ -43,8 +44,14 @@ public interface ComprobanteFiscalRepository extends JpaRepository<ComprobanteFi
 
     List<ComprobanteFiscal> findByAsociado(ComprobanteFiscal factura);
 
+    // Las notas de crédito de varias facturas en una consulta (listado de comprobantes)
+    List<ComprobanteFiscal> findByAsociadoIdComprobanteIn(Collection<Long> idsFactura);
+
+    // Listado: con el cobro, su socio, la factura asociada y quién lo pidió en la misma consulta
+    @EntityGraph(attributePaths = {"pago", "pago.usuario", "asociado", "solicitadoPor"})
     Page<ComprobanteFiscal> findByAmbiente(AmbienteArca ambiente, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"pago", "pago.usuario", "asociado", "solicitadoPor"})
     Page<ComprobanteFiscal> findByAmbienteAndEstado(AmbienteArca ambiente, EstadoComprobante estado, Pageable pageable);
 
     long countByAmbienteAndEstado(AmbienteArca ambiente, EstadoComprobante estado);

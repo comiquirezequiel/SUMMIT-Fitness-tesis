@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 /**
  * Cierre de caja: lo que se contó en la caja, lo que se retira y, si hay diferencia, por qué.
@@ -16,6 +17,13 @@ public record CierreRequestDTO(
         BigDecimal retiro,
 
         @Size(max = 300, message = "La observación no puede superar los 300 caracteres")
-        String observacion
+        String observacion,
+
+        // Desde cuándo es el turno que vio quien cierra (opcional): si otra persona cerró la caja mientras tanto, el
+        // turno abierto ya es otro y este cierre no se hace
+        LocalDateTime desde
 ) {
+    public CierreRequestDTO(BigDecimal efectivoContado, BigDecimal retiro, String observacion) {
+        this(efectivoContado, retiro, observacion, null);
+    }
 }

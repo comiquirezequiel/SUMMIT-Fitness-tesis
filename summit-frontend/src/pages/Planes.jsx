@@ -3,9 +3,11 @@ import { useCarga } from '../hooks/useCarga';
 import { CreditCard, Tag, CalendarDays, Users, Plus, Search, Edit, Filter, Download, RefreshCw, Power, Save } from 'lucide-react';
 import StatCard from '../components/StatCard';
 import Modal from '../components/Modal';
-import Campo, { inputClass, botonPrimario, botonSecundario } from '../components/Campo';
+import Campo, { inputClass, botonPrimario, botonSecundario, sinSugerencias } from '../components/Campo';
 import { apiFetch } from '../services/api';
 import { formatMoneda, descargarCsv, usuarioActual } from '../utils/formato';
+import { confirmar, avisar } from '../utils/confirmar';
+import { notificar } from '../utils/notificar';
 
 const textoFrecuencia = (veces) => (veces ? `${veces} ${veces === 1 ? 'vez' : 'veces'} por semana` : 'Pase libre');
 
@@ -43,8 +45,13 @@ const PlanModal = ({ plan, onClose, onGuardado }) => {
         : await apiFetch('/planes', { method: 'POST', body: JSON.stringify(cuerpo) });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'No se pudo guardar el plan');
+        const detalle = err.detalles ? Object.values(err.detalles).join(' · ') : '';
+        throw new Error(detalle || err.error || 'No se pudo guardar el plan');
       }
+      // El precio se guardó, pero algún débito automático no lo tomó en Mercado Pago
+      const aviso = res.headers.get('X-Aviso');
+      if (aviso) avisar(decodeURIComponent(aviso), { titulo: 'Débitos automáticos sin actualizar' });
+      else notificar.exito(plan ? `Plan "${cuerpo.nombrePlan}" guardado.` : `Plan "${cuerpo.nombrePlan}" creado.`);
       onGuardado();
     } catch (err) {
       setError(err.message);
@@ -96,7 +103,7 @@ const Planes = () => {
   const [showInactive, setShowInactive] = useState(false);
   const [modal, setModal] = useState(null); // { plan } (plan null = nuevo)
 
-  const { datos, cargando, error, setError, cargar } = useCarga(async () => {
+  const { datos, cargando, error, cargar } = useCarga(async () => {
     const [resPlanes, resSocios] = await Promise.all([apiFetch('/planes'), apiFetch('/socios')]);
     if (!resPlanes.ok) throw new Error('No se pudieron cargar los planes');
     return { planes: await resPlanes.json(), socios: resSocios.ok ? await resSocios.json() : [] };
@@ -107,11 +114,12 @@ const Planes = () => {
 
   const cambiarEstado = async (plan) => {
     const accion = plan.activo ? 'desactivar' : 'reactivar';
-    if (!window.confirm(`¿Seguro que querés ${accion} el plan "${plan.nombrePlan}"?`)) return;
+    if (!await confirmar(`¿Seguro que querés ${accion} el plan "${plan.nombrePlan}"?`)) return;
     const res = plan.activo
       ? await apiFetch(`/planes/${plan.idPlan}`, { method: 'DELETE' })
       : await apiFetch(`/planes/${plan.idPlan}`, { method: 'PUT', body: JSON.stringify({ activo: true }) });
-    if (!res.ok) setError(`No se pudo ${accion} el plan`);
+    if (!res.ok) notificar.error(`No se pudo ${accion} el plan "${plan.nombrePlan}".`);
+    else notificar.exito(`Plan "${plan.nombrePlan}" ${plan.activo ? 'desactivado' : 'reactivado'}.`);
     cargar();
   };
 
@@ -158,6 +166,7 @@ const Planes = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
             <input
               type="text"
+              {...sinSugerencias}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar planes..."

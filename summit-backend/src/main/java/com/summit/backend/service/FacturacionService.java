@@ -155,8 +155,8 @@ public class FacturacionService {
         exigirHabilitada();
         PagoHistorial pago = pagos.findParaActualizar(idPago)
                 .orElseThrow(() -> new NoSuchElementException("No existe el cobro " + idPago));
-        if (pago.getEstadoPago() != EstadoPago.APROBADO) {
-            throw new IllegalStateException("Solo se factura un cobro aprobado");
+        if (pago.getEstadoPago() != EstadoPago.APROBADO || pago.isAnulado()) {
+            throw new IllegalStateException("Solo se factura un cobro aprobado y sin anular");
         }
         if (pago.getMontoAbonado().signum() <= 0) {
             throw new IllegalStateException("Un cobro sin monto no se factura");
@@ -209,6 +209,40 @@ public class FacturacionService {
         return aDto(nueva);
     }
 
+    /**
+     * Al anular un cobro: si tiene una factura autorizada, deja pedida su nota de crédito. Sin facturación o sin
+     * factura vigente no hace nada.
+     *
+     * @throws IllegalStateException si la factura todavía se está procesando (no se sabe si ARCA la autorizó)
+     */
+    @Transactional
+    public void anularFacturaDe(PagoHistorial pago, String motivo, String email) {
+        if (!config.habilitada()) {
+            return;
+        }
+        ComprobanteFiscal vigente = facturaVigente(comprobantes.findByPagoIdPagoOrderByIdComprobanteAsc(pago.getIdPago()), null);
+        if (vigente == null) {
+            return;
+        }
+        if (vigente.getEstado() == EstadoComprobante.PENDIENTE) {
+            // Todavía no fue a ARCA: no hay nada que anular allá, alcanza con sacarla de la cola
+            vigente = buscarParaActualizar(vigente.getIdComprobante());
+            if (vigente.getEstado() == EstadoComprobante.PENDIENTE) {
+                vigente.setEstado(EstadoComprobante.RECHAZADO);
+                vigente.setObservaciones("El cobro se anuló antes de facturarlo: " + motivo);
+                comprobantes.save(vigente);
+                return;
+            }
+        }
+        if (vigente.getEstado() != EstadoComprobante.AUTORIZADO) {
+            throw new IllegalStateException("La factura de ese cobro todavía se está procesando (está "
+                    + estadoTexto(vigente) + "): esperá a que termine y volvé a anular el cobro");
+        }
+        if (notaVigente(vigente, null) == null) {
+            anular(vigente.getIdComprobante(), motivo, email);
+        }
+    }
+
     /** Vuelve a mandar un comprobante rechazado (después de corregir el motivo, por ejemplo los datos fiscales). */
     @Transactional
     public ComprobanteFiscalDTO reintentar(Long id) {
@@ -218,6 +252,9 @@ public class FacturacionService {
             throw new IllegalStateException("Solo se reintenta un comprobante rechazado (este está " + estadoTexto(c) + ")");
         }
         exigirAmbienteActual(c);
+        if (!c.isNotaCredito() && c.getPago().isAnulado()) {
+            throw new IllegalStateException("Ese cobro se anuló: no se factura");
+        }
         if (c.isNotaCredito()) {
             ComprobanteFiscal otra = notaVigente(c.getAsociado(), c);
             if (otra != null) {
@@ -587,7 +624,14 @@ public class FacturacionService {
         exigirHabilitada();
         Page<ComprobanteFiscal> pagina = estado == null ? comprobantes.findByAmbiente(config.ambiente(), pageable)
                 : comprobantes.findByAmbienteAndEstado(config.ambiente(), estado, pageable);
-        return pagina.map(this::aDto);
+        // Las notas de crédito de las facturas de la página, en una sola consulta (antes era una por factura)
+        List<Long> facturas = pagina.getContent().stream().filter(c -> !c.isNotaCredito())
+                .map(ComprobanteFiscal::getIdComprobante).toList();
+        Map<Long, List<ComprobanteFiscal>> notas = facturas.isEmpty() ? Map.of()
+                : comprobantes.findByAsociadoIdComprobanteIn(facturas).stream()
+                .collect(Collectors.groupingBy(n -> n.getAsociado().getIdComprobante()));
+        return pagina.map(c -> aDto(c, c.isNotaCredito() ? null : notas.getOrDefault(c.getIdComprobante(), List.of()).stream()
+                .filter(n -> n.getEstado() != EstadoComprobante.RECHAZADO).findFirst().orElse(null)));
     }
 
     @Transactional(readOnly = true)
@@ -771,10 +815,14 @@ public class FacturacionService {
     }
 
     private ComprobanteFiscalDTO aDto(ComprobanteFiscal c) {
+        return aDto(c, c.isNotaCredito() ? null : notaVigente(c, null));
+    }
+
+    // nota: la nota de crédito vigente de la factura (null si no tiene, o si c es una nota de crédito)
+    private ComprobanteFiscalDTO aDto(ComprobanteFiscal c, ComprobanteFiscal nota) {
         PagoHistorial pago = c.getPago();
         Usuario socio = pago.getUsuario();
         TipoComprobante tipo = c.getTipo();
-        ComprobanteFiscal nota = c.isNotaCredito() ? null : notaVigente(c, null);
         return ComprobanteFiscalDTO.builder()
                 .idComprobante(c.getIdComprobante())
                 .idPago(pago.getIdPago())

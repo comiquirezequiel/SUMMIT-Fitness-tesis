@@ -22,8 +22,8 @@ export default defineConfig([
     },
   },
   {
-    // Archivos que corren en Node (configuración de Vite y de ESLint)
-    files: ['*.config.js'],
+    // Archivos que corren en Node (configuración de Vite y de ESLint, y los tests: npm test)
+    files: ['*.config.js', 'tests/**/*.{js,mjs}'],
     languageOptions: { globals: globals.node },
   },
 ])

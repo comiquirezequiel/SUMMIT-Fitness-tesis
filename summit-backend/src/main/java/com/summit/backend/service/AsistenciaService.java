@@ -19,6 +19,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -135,6 +136,15 @@ public class AsistenciaService {
      * RF-06: Ingreso por recepción. El resultado es la notificación del monitor del recepcionista.
      */
     public CheckInResponse verificarAccesoMolinete(String dni) {
+        return verificarAccesoMolinete(dni, null);
+    }
+
+    /**
+     * Ingreso por recepción. idLogAnterior (opcional) es el intento denegado de la ficha que recepción tiene en pantalla:
+     * si lo vuelve a verificar después de resolverlo en el momento (cobró la cuota o terminó el congelamiento), se
+     * actualiza ese registro en vez de sumar otro. El socio llegó una sola vez.
+     */
+    public CheckInResponse verificarAccesoMolinete(String dni, Long idLogAnterior) {
         if (dni == null || dni.isBlank()) {
             throw new IllegalArgumentException("Debe proporcionar un DNI");
         }
@@ -147,7 +157,7 @@ public class AsistenciaService {
             // Personal del gimnasio: cada paso por recepción es su entrada o su salida
             return asistenciaPersonalService.ficharEnRecepcion(usuario);
         }
-        return validarAccesoInterno(usuario, TipoEventoAsistencia.INGRESO_MOLINETE);
+        return validarAccesoInterno(usuario, idLogAnterior);
     }
 
     /**
@@ -207,13 +217,27 @@ public class AsistenciaService {
     }
 
     /**
-     * Evalúa las reglas, arma la ficha del monitor de recepción y registra el intento en el log.
+     * Evalúa las reglas, arma la ficha del monitor de recepción y registra el intento en el log (o actualiza el intento
+     * denegado que se está volviendo a verificar).
      */
-    private CheckInResponse validarAccesoInterno(Usuario usuario, TipoEventoAsistencia tipoEvento) {
+    private CheckInResponse validarAccesoInterno(Usuario usuario, Long idLogAnterior) {
         EvaluacionAcceso evaluacion = evaluarAcceso(usuario);
         CheckInResponse respuesta = fichaRecepcion(evaluacion);
-        registrarLog(usuario, tipoEvento, evaluacion.resultado());
+        LogAsistencia intento = intentoDenegado(usuario, idLogAnterior)
+                .orElseGet(() -> LogAsistencia.builder()
+                        .usuario(usuario)
+                        .tipoEvento(TipoEventoAsistencia.INGRESO_MOLINETE)
+                        .build());
+        intento.setResultado(evaluacion.resultado());
+        respuesta.setIdLog(logAsistenciaRepository.save(intento).getIdLog());
         return respuesta;
+    }
+
+    // El intento denegado de hoy de este socio que recepción tiene en pantalla. Vacío si no mandó ninguno o si el id es
+    // de otro socio, de otro día o de un ingreso que ya se permitió: entonces se registra uno nuevo
+    private Optional<LogAsistencia> intentoDenegado(Usuario usuario, Long idLog) {
+        return idLog == null ? Optional.empty()
+                : logAsistenciaRepository.intentoDenegado(idLog, usuario.getIdUsuario(), LocalDate.now().atStartOfDay());
     }
 
     private static Vigencia vigenciaCuota(Suscripcion suscripcion, ConfiguracionAcceso config, LocalDate hoy) {
@@ -346,6 +370,11 @@ public class AsistenciaService {
             case POR_VENCER -> respuesta.getAvisos().add("El apto médico vence en " + textoDias(dias) + " (" + vence + ")");
             default -> { } // vigente o no exigido: nada que avisar
         }
+        // Pendiente de que lo revise un profesor: entra igual (solo bloquea uno rechazado, vencido o faltante)
+        if (certificado != null && certificado.getEstadoLegal() == EstadoLegalCertificado.PENDIENTE_REVISION
+                && !ev.apto().bloquea() && ev.apto() != Vigencia.NO_EXIGIDA) {
+            respuesta.getAvisos().add("Apto médico pendiente de revisión por un profesor (no impide el ingreso)");
+        }
     }
 
     /**
@@ -379,9 +408,13 @@ public class AsistenciaService {
      * <p>Nunca se puede con el apto médico vencido o faltante (es una exigencia legal) ni con la cuenta inactiva,
      * suspendida o dada de baja. El registro queda como PERMITIDO: cuenta como visita y como día usado de la
      * semana, igual que cualquier ingreso.</p>
+     *
+     * <p>idLog es el intento denegado de la ficha que recepción tiene en pantalla: ese mismo registro pasa a ser el
+     * ingreso por excepción (conserva la hora en que llegó), así el socio no queda dos veces, denegado y permitido.
+     * Sin ese intento (por ejemplo, si no se lo verificó antes) se registra uno nuevo.</p>
      */
     @Transactional
-    public CheckInResponse registrarIngresoExcepcion(String dni, String motivo, String emailAutorizante) {
+    public CheckInResponse registrarIngresoExcepcion(String dni, String motivo, String emailAutorizante, Long idLog) {
         if (dni == null || dni.isBlank()) {
             throw new IllegalArgumentException("Debe proporcionar un DNI");
         }
@@ -414,15 +447,16 @@ public class AsistenciaService {
         }
 
         Usuario autorizante = usuarioRepository.findByEmail(emailAutorizante).orElse(null);
-        logAsistenciaRepository.save(LogAsistencia.builder()
-                .usuario(socio)
-                .tipoEvento(TipoEventoAsistencia.INGRESO_EXCEPCION)
-                .resultado(ResultadoAsistencia.PERMITIDO)
-                .autorizadoPor(autorizante)
-                .motivoExcepcion(motivoLimpio)
-                .build());
+        LogAsistencia ingreso = intentoDenegado(socio, idLog)
+                .orElseGet(() -> LogAsistencia.builder().usuario(socio).build());
+        ingreso.setTipoEvento(TipoEventoAsistencia.INGRESO_EXCEPCION);
+        ingreso.setResultado(ResultadoAsistencia.PERMITIDO);
+        ingreso.setAutorizadoPor(autorizante);
+        ingreso.setMotivoExcepcion(motivoLimpio);
+        logAsistenciaRepository.save(ingreso);
 
         CheckInResponse respuesta = fichaRecepcion(evaluacion);
+        respuesta.setIdLog(ingreso.getIdLog());
         // Lo que faltaba pasa a ser un aviso: el ingreso quedó permitido por excepción
         respuesta.getAvisos().addAll(0, respuesta.getFaltas());
         respuesta.getFaltas().clear();
@@ -447,7 +481,18 @@ public class AsistenciaService {
      * Historial de asistencia paginado por usuario.
      */
     public List<LogAsistencia> historial(Long idUsuario) {
-        return logAsistenciaRepository.findByUsuarioIdUsuarioOrderByFechaHoraDesc(idUsuario);
+        return historial(idUsuario, HISTORIAL_POR_DEFECTO);
+    }
+
+    // Un socio que viene todos los días junta unos 300 registros por año: la ficha muestra los más recientes
+    static final int HISTORIAL_POR_DEFECTO = 200;
+    static final int HISTORIAL_MAXIMO = 1000;
+
+    /** Los últimos {@code cantidad} registros del socio (entre 1 y {@link #HISTORIAL_MAXIMO}), del más nuevo al más viejo. */
+    public List<LogAsistencia> historial(Long idUsuario, int cantidad) {
+        int limite = Math.max(1, Math.min(cantidad, HISTORIAL_MAXIMO));
+        return logAsistenciaRepository.findByUsuarioIdUsuarioOrderByFechaHoraDesc(idUsuario,
+                org.springframework.data.domain.PageRequest.of(0, limite));
     }
 
     // ---- Métodos privados ----
@@ -475,14 +520,6 @@ public class AsistenciaService {
 
     private static String textoGracia(long graciaRestante) {
         return graciaRestante == 0 ? "hoy es el último" : "quedan " + textoDias(graciaRestante);
-    }
-
-    private void registrarLog(Usuario usuario, TipoEventoAsistencia tipoEvento, ResultadoAsistencia resultado) {
-        logAsistenciaRepository.save(LogAsistencia.builder()
-                .usuario(usuario)
-                .tipoEvento(tipoEvento)
-                .resultado(resultado)
-                .build());
     }
 
     private CheckInResponse fichaBase(Usuario usuario) {

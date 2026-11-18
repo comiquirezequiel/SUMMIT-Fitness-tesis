@@ -5,7 +5,9 @@ import {
   Search, Filter, ChevronDown, Download, RefreshCw, Layers,
   Eye, Edit2, Activity, Wallet, Repeat, Clock
 } from 'lucide-react';
+import { sinSugerencias } from '../components/Campo';
 import StatCard from '../components/StatCard';
+import Esqueleto from '../components/Esqueleto';
 import CobroModal from '../components/socios/CobroModal';
 import EditarSocioModal from '../components/socios/EditarSocioModal';
 import FichaSocioModal from '../components/socios/FichaSocioModal';
@@ -161,6 +163,7 @@ const Socios = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              {...sinSugerencias}
               value={busqueda}
               onChange={(e) => { setBusqueda(e.target.value); setPagina(0); }}
               placeholder="Buscar por nombre, DNI, email o teléfono..."
@@ -215,7 +218,7 @@ const Socios = () => {
             {error}
           </div>
         ) : loading && socios.length === 0 ? (
-          <div className="p-5 text-center text-slate-500">Cargando socios...</div>
+          <Esqueleto filas={8} etiqueta="Cargando socios…" />
         ) : sociosFiltrados.length === 0 ? (
           <div className="p-5 text-center text-slate-500">
             {socios.length === 0 ? 'No hay socios registrados.' : 'Ningún socio coincide con la búsqueda.'}

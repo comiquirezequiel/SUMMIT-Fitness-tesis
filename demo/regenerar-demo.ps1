@@ -1,5 +1,5 @@
 ﻿<#
-Regenera los datos de demostración de SUMMIT: 6 meses simulados de gimnasio que terminan hoy (80 socios, 7 empleados,
+Regenera los datos de demostración de SUMMIT: 6 meses simulados de gimnasio que terminan hoy (30 socios el primer mes y 15 a 30 por mes después, 7 empleados,
 cobros, ingresos, gastos y cierres de caja). Sirve para mostrar las métricas con fechas actuales, por ejemplo el día de
 la defensa. Es para una PC de prueba: BORRA a todos los socios.
 

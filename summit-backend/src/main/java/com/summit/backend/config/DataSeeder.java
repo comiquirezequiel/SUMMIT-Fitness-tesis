@@ -8,17 +8,32 @@ import com.summit.backend.model.Rol;
 import com.summit.backend.model.Usuario;
 import com.summit.backend.repository.EjercicioRepository;
 import com.summit.backend.repository.PlanRepository;
+import com.summit.backend.repository.RutinaEjercicioRepository;
 import com.summit.backend.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Carga los datos mínimos para que el sistema sea usable en una instalación nueva.
@@ -29,9 +44,21 @@ import java.util.List;
 @Slf4j
 public class DataSeeder implements ApplicationRunner {
 
+    // De donde salían los GIF del catálogo base. Los ejercicios visibles ahora traen su video en el frontend
+    // (/ejercicios/*.webm, servido por Caddy); los ocultos siguen con el GIF de fitcron.
+    private static final String URL_CATALOGO_BASE = "https://fitcron.com/";
+    private static final String VIDEOS_CATALOGO = "/ejercicios/";
+
+    // Nombres corregidos en ejercicios_catalogo.csv: nombre anterior → nombre nuevo
+    private static final Map<String, String> RENOMBRES = Map.of(
+            "Buenos días con barra", "Buenos días con barra (Good Morning)",
+            "Elevación de talones en máquina multipower o banca", "Elevación de talones en máquina Smith",
+            "Abdominales capullo (Cocoons)", "Abdominales en ovillo (Cocoons)");
+
     private final UsuarioRepository usuarioRepository;
     private final PlanRepository planRepository;
     private final EjercicioRepository ejercicioRepository;
+    private final RutinaEjercicioRepository rutinaEjercicioRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Value("${summit.seed.admin.email}")
@@ -87,9 +114,9 @@ public class DataSeeder implements ApplicationRunner {
      * Los precios son de referencia y se editan desde la gestión de planes.
      */
     private void crearPlanesBase() {
-        crearPlanSiNoExiste("Pase Libre", "Acceso libre todos los días.", "25000", null);
-        crearPlanSiNoExiste("3 veces por semana", "Hasta 3 días de acceso por semana.", "20000", 3);
-        crearPlanSiNoExiste("2 veces por semana", "Hasta 2 días de acceso por semana.", "16000", 2);
+        crearPlanSiNoExiste("Pase Libre", "Acceso libre todos los días.", "90000", null);
+        crearPlanSiNoExiste("3 veces por semana", "Hasta 3 días de acceso por semana.", "85000", 3);
+        crearPlanSiNoExiste("2 veces por semana", "Hasta 2 días de acceso por semana.", "80000", 2);
     }
 
     private void crearPlanSiNoExiste(String nombre, String descripcion, String precio, Integer vecesPorSemana) {
@@ -113,104 +140,271 @@ public class DataSeeder implements ApplicationRunner {
      * y completa urlMedia / svgTargetId en los existentes si estaban vacíos.
      * Las contraindicaciones se cruzan con las patologías del certificado médico del socio.
      */
-    private void crearEjerciciosBase() {
-        List<Ejercicio> catalogo = List.of(
-                ejercicio("Press de banca plano", GrupoMuscular.PECHO, "pecho-medio", "HOMBRO",
-                        "Acostado en el banco, bajar la barra hasta el pecho y empujar hasta extender los brazos.", null),
-                ejercicio("Press inclinado con mancuernas", GrupoMuscular.PECHO, "pecho-superior", "HOMBRO",
-                        "Banco a 30-45 grados; bajar las mancuernas a los costados del pecho y empujar.", null),
-                ejercicio("Dominadas", GrupoMuscular.ESPALDA, "dorsales-anchos", "HOMBRO",
-                        "Colgado de la barra con agarre prono, subir hasta pasar el mentón por encima.", null),
-                ejercicio("Jalón al pecho en polea", GrupoMuscular.ESPALDA, "dorsales-anchos", null,
-                        "Sentado, llevar la barra hacia el pecho juntando los omóplatos.", null),
-                ejercicio("Remo con barra", GrupoMuscular.ESPALDA, "espalda-alta", "HERNIA,LUMBAR",
-                        "Torso inclinado y espalda neutra; llevar la barra hacia el abdomen.", null),
-                ejercicio("Curl de bíceps con barra", GrupoMuscular.BICEPS, "cabeza-corta", null,
-                        "De pie, flexionar los codos sin balancear el torso.", null),
-                ejercicio("Curl martillo con mancuernas", GrupoMuscular.BICEPS, "antebrazo-braquiorradial", null,
-                        "Agarre neutro (palmas enfrentadas), flexionar alternando los brazos.", null),
-                ejercicio("Fondos en paralelas", GrupoMuscular.TRICEPS, "triceps-lateral", "HOMBRO",
-                        "Bajar flexionando los codos hasta 90 grados y empujar hasta extenderlos.", null),
-                ejercicio("Extensión de tríceps en polea", GrupoMuscular.TRICEPS, "triceps-lateral", null,
-                        "Codos pegados al cuerpo; extender los brazos hacia abajo.", null),
-                ejercicio("Press francés con barra", GrupoMuscular.TRICEPS, "triceps-larga", "HOMBRO",
-                        "Acostado en banco plano, bajar la barra hacia la frente flexionando los codos sin abrirlos y volver a extender.",
-                        "/gym-exercises/press_frances_con_barra_triceps.gif"),
-                ejercicio("Fondos en banco para tríceps", GrupoMuscular.TRICEPS, "triceps-medial", "HOMBRO",
-                        "Con las manos apoyadas en el borde de un banco detrás de la espalda, bajar flexionando los codos y empujar hasta extenderlos.",
-                        "/gym-exercises/fondos_en_banco_triceps.gif"),
-                ejercicio("Press militar con barra", GrupoMuscular.HOMBROS, "deltoide-frontal", "HOMBRO,CERVICAL,LUMBAR",
-                        "De pie, empujar la barra desde los hombros hasta arriba de la cabeza.", null),
-                ejercicio("Elevaciones laterales con mancuernas", GrupoMuscular.HOMBROS, "deltoide-lateral", null,
-                        "Elevar los brazos a los costados hasta la altura de los hombros.", null),
-                ejercicio("Sentadilla con barra", GrupoMuscular.CUADRICEPS, "cuadriceps", "RODILLA,HERNIA,LUMBAR",
-                        "Barra sobre la espalda alta; bajar hasta que los muslos queden paralelos al piso.", null),
-                ejercicio("Sentadilla con mancuernas", GrupoMuscular.CUADRICEPS, "cuadriceps", "RODILLA,HERNIA,LUMBAR",
-                        "De pie con una mancuerna en cada mano a los costados, bajar flexionando rodillas y cadera con la espalda recta.",
-                        "/gym-exercises/sentadilla_con_mancuernas.gif"),
-                ejercicio("Prensa de piernas", GrupoMuscular.CUADRICEPS, "cuadriceps", "RODILLA,HERNIA",
-                        "Empujar la plataforma sin bloquear las rodillas ni despegar la cadera del asiento.", null),
-                ejercicio("Extensión de cuádriceps en máquina", GrupoMuscular.CUADRICEPS, "cuadriceps", "RODILLA",
-                        "Sentado, extender las rodillas y bajar controlando el peso.",
-                        "/gym-exercises/extension_de_cuadriceps_en_maquina.gif"),
-                ejercicio("Aducción en máquina", GrupoMuscular.CUADRICEPS, "aductores", null,
-                        "En la máquina de aductores, llevar la pierna hacia adentro cruzando la línea media con movimiento controlado.",
-                        "/gym-exercises/aduccion_maquina.gif"),
-                ejercicio("Air Bike (Bicicleta de aire)", GrupoMuscular.CUADRICEPS, "cuadriceps", "RODILLA",
-                        "Pedalear y empujar los brazos de la bicicleta de aire en simultáneo manteniendo el torso erguido.",
-                        "/gym-exercises/air_bike.gif"),
-                ejercicio("Peso muerto rumano", GrupoMuscular.ISQUIOS, "isquiotibiales", "HERNIA,LUMBAR",
-                        "Rodillas apenas flexionadas; bajar la barra pegada a las piernas con la espalda neutra.", null),
-                ejercicio("Peso muerto con barra", GrupoMuscular.ISQUIOS, "isquiotibiales", "HERNIA,LUMBAR",
-                        "De pie frente a la barra, tomarla con agarre firme y levantarla extendiendo cadera y rodillas con la espalda neutra.",
-                        "/gym-exercises/peso_muerto_con_barra.gif"),
-                ejercicio("Curl femoral acostado", GrupoMuscular.ISQUIOS, "isquiotibiales", null,
-                        "Boca abajo en la máquina, flexionar las rodillas llevando los talones a los glúteos.", null),
-                ejercicio("Hip thrust con barra", GrupoMuscular.GLUTEOS, "gluteo", "LUMBAR",
-                        "Espalda apoyada en el banco; elevar la cadera apretando los glúteos.", null),
-                ejercicio("Abducción de cadera en polea", GrupoMuscular.GLUTEOS, "abductores", null,
-                        "De pie junto a la polea baja con tobillera, separar la pierna hacia el costado manteniendo el torso firme.",
-                        "/gym-exercises/abduccion_cable.gif"),
-                ejercicio("Elevación de talones de pie", GrupoMuscular.PANTORRILLAS, "gemelos", null,
-                        "Subir en puntas de pie y bajar lento hasta estirar los gemelos.", null),
-                ejercicio("Extensión de gemelos en prensa", GrupoMuscular.PANTORRILLAS, "gemelos", null,
-                        "En la prensa de piernas, apoyar la punta de los pies en el borde de la plataforma y empujar extendiendo los tobillos.",
-                        "/gym-exercises/extension_de_gemelos_en_prensa.gif"),
-                ejercicio("Crunch abdominal", GrupoMuscular.ABDOMINALES, "recto-abdominal", "HERNIA,CERVICAL",
-                        "Acostado boca arriba, despegar los hombros del piso sin tirar del cuello.", null),
-                ejercicio("Abdominales en V con mancuerna", GrupoMuscular.ABDOMINALES, "recto-abdominal", "HERNIA,LUMBAR",
-                        "Acostado boca arriba con una mancuerna en las manos, elevar al mismo tiempo el torso y las piernas extendidas formando una V.",
-                        "/gym-exercises/abdominales_en_v_con_mancuerna.gif"),
-                ejercicio("Plancha frontal", GrupoMuscular.CORE, "recto-abdominal", null,
-                        "Apoyado en antebrazos y puntas de pie, mantener el cuerpo recto (se indica en segundos).", null)
-        );
+    public void crearEjerciciosBase() {
+        List<Ejercicio> catalogo = cargarCatalogoDesdeCsv();
+        if (catalogo.isEmpty()) {
+            log.warn("No se encontraron ejercicios en ejercicios_catalogo.csv");
+            return;
+        }
+
+        Map<String, Ejercicio> existentesPorNombre = new HashMap<>();
+        for (Ejercicio e : ejercicioRepository.findAll()) {
+            if (e.getNombre() != null) {
+                existentesPorNombre.put(normalizarNombre(e.getNombre()), e);
+            }
+        }
+
+        List<Ejercicio> aGuardar = new ArrayList<>();
         int creados = 0;
         int actualizados = 0;
+
+        // Ejercicios del catálogo base que cambiaron de nombre: se renombran en la base (si no, quedaría el viejo y se
+        // crearía otro con el nombre nuevo). Las rutinas que los usan siguen apuntando al mismo ejercicio.
+        // También los que decían "tumbado" (de España): ahora "acostado", como se dice en Argentina
+        // (solo si el nombre nuevo es del catálogo base: los ejercicios que cargó el gimnasio no se tocan)
+        Set<String> nombresDelCatalogo = new HashSet<>();
+        catalogo.forEach(base -> nombresDelCatalogo.add(normalizarNombre(base.getNombre())));
+        Map<String, String> renombres = new HashMap<>(RENOMBRES);
+        for (Ejercicio e : existentesPorNombre.values()) {
+            String acostado = e.getNombre().replaceAll("\\btumbado\\b", "acostado").replaceAll("\\btumbada\\b", "acostada");
+            if (!acostado.equals(e.getNombre()) && nombresDelCatalogo.contains(normalizarNombre(acostado))) {
+                renombres.put(e.getNombre(), acostado);
+            }
+        }
+        for (Map.Entry<String, String> renombre : renombres.entrySet()) {
+            Ejercicio viejo = existentesPorNombre.get(normalizarNombre(renombre.getKey()));
+            String claveNueva = normalizarNombre(renombre.getValue());
+            if (viejo != null && !existentesPorNombre.containsKey(claveNueva)) {
+                existentesPorNombre.remove(normalizarNombre(renombre.getKey()));
+                viejo.setNombre(renombre.getValue());
+                existentesPorNombre.put(claveNueva, viejo);
+                aGuardar.add(viejo);
+                actualizados++;
+            }
+        }
+
         for (Ejercicio base : catalogo) {
-            var existenteOpt = ejercicioRepository.findByNombreIgnoreCase(base.getNombre());
-            if (existenteOpt.isEmpty()) {
-                ejercicioRepository.save(base);
+            String clave = normalizarNombre(base.getNombre());
+            Ejercicio existente = existentesPorNombre.get(clave);
+            if (existente == null) {
+                base.setContraindicacionesCatalogo(listaDeEtiquetas(base.getPatologiasContraindicadas()));
+                aGuardar.add(base);
+                existentesPorNombre.put(clave, base);
                 creados++;
             } else {
-                Ejercicio existente = existenteOpt.get();
                 boolean cambio = false;
-                if ((existente.getUrlMedia() == null || existente.getUrlMedia().isBlank()) && base.getUrlMedia() != null) {
-                    existente.setUrlMedia(base.getUrlMedia());
+                // Mismo ejercicio con otra escritura (mayúsculas o tildes): queda como en el catálogo base
+                if (!existente.getNombre().equals(base.getNombre())) {
+                    existente.setNombre(base.getNombre());
                     cambio = true;
                 }
-                if ((existente.getSvgTargetId() == null || existente.getSvgTargetId().isBlank()) && base.getSvgTargetId() != null) {
+                if (existente.getDescripcion() != null) {
+                    existente.setDescripcion(null);
+                    cambio = true;
+                }
+                if (!Objects.equals(existente.getGrupoMuscular(), base.getGrupoMuscular()) && base.getGrupoMuscular() != null) {
+                    existente.setGrupoMuscular(base.getGrupoMuscular());
+                    cambio = true;
+                }
+                if (!Objects.equals(existente.getSvgTargetId(), base.getSvgTargetId()) && base.getSvgTargetId() != null) {
                     existente.setSvgTargetId(base.getSvgTargetId());
                     cambio = true;
                 }
+                // La demostración la pone el catálogo base, salvo que el gimnasio haya subido o elegido otra
+                if (esMediaDelCatalogo(existente.getUrlMedia()) && base.getUrlMedia() != null) {
+                    if (!Objects.equals(existente.getUrlMedia(), base.getUrlMedia())) {
+                        existente.setUrlMedia(base.getUrlMedia());
+                        cambio = true;
+                    }
+                }
+                // Contraindicaciones: las decide el catálogo base (la revisión médica también QUITA etiquetas, por
+                // ejemplo HOMBRO del Face Pull), respetando lo que el gimnasio agregó o sacó a mano
+                String sincronizadas = sincronizarContraindicaciones(existente.getPatologiasContraindicadas(),
+                        existente.getContraindicacionesCatalogo(), base.getPatologiasContraindicadas());
+                if (!Objects.equals(sincronizadas, existente.getPatologiasContraindicadas())) {
+                    existente.setPatologiasContraindicadas(sincronizadas);
+                    cambio = true;
+                }
+                String delCatalogo = listaDeEtiquetas(base.getPatologiasContraindicadas());
+                if (!Objects.equals(delCatalogo, existente.getContraindicacionesCatalogo())) {
+                    existente.setContraindicacionesCatalogo(delCatalogo);
+                    cambio = true;
+                }
+                // Visible u oculto lo decide siempre el catálogo base
+                if (existente.isOculto() != base.isOculto()) {
+                    existente.setOculto(base.isOculto());
+                    cambio = true;
+                }
                 if (cambio) {
-                    ejercicioRepository.save(existente);
+                    aGuardar.add(existente);
                     actualizados++;
                 }
             }
         }
-        if (creados > 0 || actualizados > 0) {
-            log.info("Catálogo base de ejercicios sincronizado: {} nuevos, {} actualizados con media", creados, actualizados);
+
+        // Los que salieron del catálogo base (por ejemplo el cardio) se ocultan en lugar de borrarse: las rutinas
+        // que ya los usan siguen andando. Se reconocen porque traen el GIF del catálogo base (o el de la versión
+        // anterior, en /gym-exercises/) y ya no figuran en él. Los que cargó el gimnasio no se tocan.
+        Set<String> enCatalogo = new HashSet<>();
+        for (Ejercicio base : catalogo) {
+            enCatalogo.add(normalizarNombre(base.getNombre()));
         }
+        for (Ejercicio e : existentesPorNombre.values()) {
+            boolean delCatalogoAnterior = e.getUrlMedia() != null && !e.getUrlMedia().isBlank()
+                    && esMediaDelCatalogo(e.getUrlMedia());
+            if (!e.isOculto() && (delCatalogoAnterior || copiaConTildesRotas(e.getNombre(), enCatalogo))
+                    && !enCatalogo.contains(normalizarNombre(e.getNombre()))) {
+                e.setOculto(true);
+                aGuardar.add(e);
+                actualizados++;
+            }
+        }
+
+        if (!aGuardar.isEmpty()) {
+            try {
+                ejercicioRepository.saveAll(aGuardar);
+                log.info("Catálogo base de ejercicios sincronizado: {} nuevos, {} actualizados (total catálogo: {})",
+                        creados, actualizados, catalogo.size());
+            } catch (Exception ex) {
+                log.warn("Guardado por lote falló ({}), sincronizando ejercicios individualmente...", ex.getMessage());
+                int guardadosIndividuales = 0;
+                for (Ejercicio item : aGuardar) {
+                    try {
+                        ejercicioRepository.save(item);
+                        guardadosIndividuales++;
+                    } catch (Exception itemEx) {
+                        log.warn("No se pudo guardar el ejercicio '{}': {}", item.getNombre(), itemEx.getMessage());
+                    }
+                }
+                log.info("Catálogo sincronizado individualmente: {} ejercicios guardados.", guardadosIndividuales);
+            }
+        }
+    }
+
+    /**
+     * Una copia vieja de un ejercicio del catálogo guardada con mal juego de caracteres: las tildes quedaron como "?"
+     * ("Jal?n al pecho en polea", "Extensi?n de tr?ceps en polea"). Se reconoce porque, tomando cada "?" como una
+     * letra cualquiera, coincide con un ejercicio del catálogo.
+     */
+    static boolean copiaConTildesRotas(String nombre, Set<String> catalogoNormalizado) {
+        if (nombre == null || !nombre.contains("?")) {
+            return false;
+        }
+        String patron = Arrays.stream(normalizarNombre(nombre).split("\\?", -1))
+                .map(java.util.regex.Pattern::quote).collect(java.util.stream.Collectors.joining("."));
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile(patron);
+        return catalogoNormalizado.stream().anyMatch(c -> p.matcher(c).matches());
+    }
+
+    /**
+     * Las contraindicaciones de un ejercicio base después de sincronizar con el catálogo:
+     * las del catálogo actual, menos las que el gimnasio sacó a mano, más las que el gimnasio agregó a mano.
+     * Lo que hizo el gimnasio se reconoce comparando con lo que puso el catálogo la vez anterior
+     * ({@code previasDelCatalogo}). Si no se sabe (ejercicios de antes de esta columna), manda el catálogo: así se
+     * limpian etiquetas viejas que quedaron de versiones anteriores del catálogo.
+     *
+     * <p>Ejemplo: el catálogo pasa de "HOMBRO,CARDIACO" a "CARDIACO" y el gimnasio había agregado RODILLA →
+     * "CARDIACO,RODILLA". Devuelve null si no queda ninguna; si el contenido no cambió, devuelve {@code actuales}
+     * tal cual (para no guardar sin necesidad).</p>
+     */
+    static String sincronizarContraindicaciones(String actuales, String previasDelCatalogo, String delCatalogo) {
+        Set<String> resultado = new java.util.LinkedHashSet<>(etiquetas(delCatalogo));
+        if (previasDelCatalogo != null) {
+            Set<String> enLaBase = etiquetas(actuales);
+            Set<String> previas = etiquetas(previasDelCatalogo);
+            Set<String> sacadasPorElGimnasio = new java.util.HashSet<>(previas);
+            sacadasPorElGimnasio.removeAll(enLaBase);
+            resultado.removeAll(sacadasPorElGimnasio);
+            enLaBase.stream().filter(e -> !previas.contains(e)).forEach(resultado::add);
+        }
+        String nuevas = resultado.isEmpty() ? null : String.join(",", resultado);
+        return Objects.equals(listaDeEtiquetas(actuales), nuevas) ? actuales : nuevas;
+    }
+
+    // " hombro, CARDIACO" → {HOMBRO, CARDIACO} (en orden, sin repetir, en mayúsculas)
+    private static Set<String> etiquetas(String lista) {
+        Set<String> todas = new java.util.LinkedHashSet<>();
+        if (lista != null) {
+            for (String c : lista.split(",")) {
+                if (!c.isBlank()) {
+                    todas.add(c.strip().toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+        return todas;
+    }
+
+    // La lista en su forma guardada ("HOMBRO,CARDIACO"), o null si está vacía
+    private static String listaDeEtiquetas(String lista) {
+        Set<String> todas = etiquetas(lista);
+        return todas.isEmpty() ? null : String.join(",", todas);
+    }
+
+    private static String normalizarNombre(String texto) {
+        if (texto == null) return "";
+        return Normalizer.normalize(texto.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private List<Ejercicio> cargarCatalogoDesdeCsv() {
+        List<Ejercicio> lista = new ArrayList<>();
+        ClassPathResource resource = new ClassPathResource("ejercicios_catalogo.csv");
+        if (!resource.exists()) {
+            return lista;
+        }
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8))) {
+            String linea = br.readLine(); // encabezado
+            while ((linea = br.readLine()) != null) {
+                if (linea.isBlank()) continue;
+                List<String> cols = parseCsvLine(linea);
+                if (cols.size() < 5) continue;
+                String nombre = cols.get(0).trim();
+                GrupoMuscular grupo = GrupoMuscular.valueOf(cols.get(1).trim().toUpperCase(Locale.ROOT));
+                String svgTargetId = cols.get(2).trim().isEmpty() ? null : cols.get(2).trim();
+                String patologias = cols.get(3).trim().isEmpty() ? null : cols.get(3).trim();
+                String urlMedia = cols.get(4).trim().isEmpty() ? null : cols.get(4).trim();
+                Ejercicio e = ejercicio(nombre, grupo, svgTargetId, patologias, null, urlMedia);
+                // Columna "oculto": true = no se lista (quedan visibles los más usados de cada músculo)
+                e.setOculto(cols.size() > 5 && Boolean.parseBoolean(cols.get(5).trim()));
+                lista.add(e);
+            }
+        } catch (Exception ex) {
+            log.error("Error al leer ejercicios_catalogo.csv", ex);
+        }
+        return lista;
+    }
+
+    private static List<String> parseCsvLine(String line) {
+        List<String> result = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        cur.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    cur.append(c);
+                }
+            } else {
+                if (c == '"') {
+                    inQuotes = true;
+                } else if (c == ',') {
+                    result.add(cur.toString());
+                    cur.setLength(0);
+                } else {
+                    cur.append(c);
+                }
+            }
+        }
+        result.add(cur.toString());
+        return result;
     }
 
     private static Ejercicio ejercicio(String nombre, GrupoMuscular grupo, String svgTargetId,
@@ -223,5 +417,11 @@ public class DataSeeder implements ApplicationRunner {
                 .descripcion(descripcion)
                 .urlMedia(urlMedia)
                 .build();
+    }
+
+    // Sin demostración, o con una del catálogo base (actual o de una versión anterior): la puede reemplazar el catálogo
+    static boolean esMediaDelCatalogo(String url) {
+        return url == null || url.isBlank() || url.startsWith(URL_CATALOGO_BASE) || url.startsWith(VIDEOS_CATALOGO)
+                || url.startsWith("/gym-exercises/");
     }
 }

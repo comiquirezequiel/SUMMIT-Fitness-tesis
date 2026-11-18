@@ -73,7 +73,7 @@ class ControlAccesoTest extends PruebaIntegracion {
         membresia(socio, plan(10000, null), hoy().plusDays(10));
         apto(socio, hoy().minusDays(30), EstadoLegalCertificado.VIGENTE);
         assertThat(asistencia.evaluarAcceso(socio).resultado()).isEqualTo(ResultadoAsistencia.DENEGADO_CERTIFICADO_MEDICO);
-        assertThatThrownBy(() -> asistencia.registrarIngresoExcepcion(socio.getDni(), "Se olvidó el apto", null))
+        assertThatThrownBy(() -> asistencia.registrarIngresoExcepcion(socio.getDni(), "Se olvidó el apto", null, null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("apto médico");
     }
@@ -117,14 +117,52 @@ class ControlAccesoTest extends PruebaIntegracion {
         Usuario socio = socio();
         membresia(socio, plan(10000, null), hoy().minusDays(10));
         apto(socio, hoy().plusDays(100), EstadoLegalCertificado.VIGENTE);
-        assertThat(asistencia.verificarAccesoMolinete(socio.getDni()).isExcepcionPosible()).isTrue();
+        CheckInResponse denegado = asistencia.verificarAccesoMolinete(socio.getDni());
+        assertThat(denegado.isExcepcionPosible()).isTrue();
 
-        CheckInResponse ficha = asistencia.registrarIngresoExcepcion(socio.getDni(), "Pagó por transferencia", recepcion.getEmail());
+        CheckInResponse ficha = asistencia.registrarIngresoExcepcion(socio.getDni(), "Pagó por transferencia",
+                recepcion.getEmail(), denegado.getIdLog());
         assertThat(ficha.isPermitido()).isTrue();
         assertThat(ficha.getMensaje()).contains("Ingreso por excepción").contains(recepcion.getNombreCompleto());
+        // El intento denegado pasó a ser el ingreso por excepción: el socio queda una sola vez, no denegado y permitido
         assertThat(logAsistenciaRepository.findByUsuarioIdUsuarioOrderByFechaHoraDesc(socio.getIdUsuario()))
-                .anyMatch(l -> l.getTipoEvento() == TipoEventoAsistencia.INGRESO_EXCEPCION
-                        && l.getResultado() == ResultadoAsistencia.PERMITIDO);
+                .singleElement()
+                .satisfies(l -> {
+                    assertThat(l.getIdLog()).isEqualTo(denegado.getIdLog());
+                    assertThat(l.getTipoEvento()).isEqualTo(TipoEventoAsistencia.INGRESO_EXCEPCION);
+                    assertThat(l.getResultado()).isEqualTo(ResultadoAsistencia.PERMITIDO);
+                    assertThat(l.getMotivoExcepcion()).isEqualTo("Pagó por transferencia");
+                });
+    }
+
+    @Test
+    void siRecepcionCobraYVerificaDeNuevoQuedaUnSoloIngreso() {
+        Usuario socio = socio();
+        membresia(socio, plan(10000, null), hoy().minusDays(10));
+        apto(socio, hoy().plusDays(100), EstadoLegalCertificado.VIGENTE);
+        CheckInResponse denegado = asistencia.verificarAccesoMolinete(socio.getDni());
+        assertThat(denegado.isPermitido()).isFalse();
+
+        membresia(socio, plan(10000, null), hoy().plusDays(30)); // le cobraron la cuota desde la ficha
+        CheckInResponse ficha = asistencia.verificarAccesoMolinete(socio.getDni(), denegado.getIdLog());
+        assertThat(ficha.isPermitido()).isTrue();
+        assertThat(ficha.getIdLog()).isEqualTo(denegado.getIdLog());
+        assertThat(logAsistenciaRepository.findByUsuarioIdUsuarioOrderByFechaHoraDesc(socio.getIdUsuario()))
+                .singleElement()
+                .satisfies(l -> assertThat(l.getResultado()).isEqualTo(ResultadoAsistencia.PERMITIDO));
+    }
+
+    @Test
+    void elIntentoDeOtroSocioNoSeToca() {
+        Usuario deudor = socio();
+        membresia(deudor, plan(10000, null), hoy().minusDays(10));
+        apto(deudor, hoy().plusDays(100), EstadoLegalCertificado.VIGENTE);
+        Long idLogDelDeudor = asistencia.verificarAccesoMolinete(deudor.getDni()).getIdLog();
+
+        CheckInResponse ficha = asistencia.verificarAccesoMolinete(socioAlDia().getDni(), idLogDelDeudor);
+        assertThat(ficha.getIdLog()).isNotEqualTo(idLogDelDeudor);
+        assertThat(logAsistenciaRepository.findById(idLogDelDeudor)).get()
+                .satisfies(l -> assertThat(l.getResultado()).isEqualTo(ResultadoAsistencia.DENEGADO_CUOTA_VENCIDA));
     }
 
     @Test
@@ -132,7 +170,7 @@ class ControlAccesoTest extends PruebaIntegracion {
         Usuario socio = socio();
         membresia(socio, plan(10000, null), hoy().minusDays(10));
         apto(socio, hoy().plusDays(100), EstadoLegalCertificado.VIGENTE);
-        assertThatThrownBy(() -> asistencia.registrarIngresoExcepcion(socio.getDni(), "Pagó por transferencia", null))
+        assertThatThrownBy(() -> asistencia.registrarIngresoExcepcion(socio.getDni(), "Pagó por transferencia", null, null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("no permite ingresos por excepción");
     }

@@ -1,17 +1,18 @@
 import { NavLink, useLocation } from 'react-router';
 import {
   Users, Wallet, Tag, Dumbbell, ClipboardList, CalendarDays, SlidersHorizontal,
-  LogOut, LayoutDashboard, CheckSquare, UserX, Building2, IdCard
+  LogOut, LayoutDashboard, CheckSquare, UserX, Building2, IdCard, HeartPulse
 } from 'lucide-react';
 import { usuarioActual } from '../utils/formato';
 import { cerrarSesion } from '../services/auth';
 import { useTareasPendientes } from '../services/seguimiento';
+import { useAptosPendientes } from '../services/certificados';
 import { useAvisoFacturacion } from '../services/facturacion';
 import { useFunciones } from '../services/funciones';
 
 // Roles que ven cada opción (los mismos permisos que exige el backend).
 // contador: globito con un número (las tareas de seguimiento pendientes; las facturas rechazadas o sin confirmar, que
-// solo se cuentan con la factura electrónica prendida).
+// solo se cuentan con la factura electrónica prendida; los aptos médicos que esperan la revisión de un profesor).
 // Todas las opciones a la vista, sin grupos que haya que abrir: cada bloque es un tema (socios, caja y membresías,
 // entrenamiento y clases, ajustes) y una línea fina los separa. Datos del gimnasio va abajo de todo, con Cerrar sesión.
 const STAFF = ['ADMIN', 'RECEPCION'];
@@ -21,6 +22,7 @@ const BLOQUES = [
     { icon: Users, text: 'Socios', path: '/socios', roles: TODOS },
     { icon: CheckSquare, text: 'Tareas de seguimiento', path: '/socios/tareas', roles: STAFF, contador: 'tareas' },
     { icon: UserX, text: 'Estado de socios', path: '/socios/estado', roles: STAFF },
+    { icon: HeartPulse, text: 'Aptos a revisar', path: '/socios/aptos', roles: TODOS, contador: 'aptos' },
   ],
   [
     { icon: Wallet, text: 'Caja & Pagos', path: '/caja', roles: STAFF, contador: 'facturas' },
@@ -70,6 +72,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
   const contadores = {
     tareas: useTareasPendientes(STAFF.includes(rol)).pendientes,
     facturas: avisoFacturacion.rechazados + avisoFacturacion.inciertos,
+    aptos: useAptosPendientes(TODOS.includes(rol)),
   };
 
   // Los bloques con lo que ve el rol (sin los que quedan vacíos)

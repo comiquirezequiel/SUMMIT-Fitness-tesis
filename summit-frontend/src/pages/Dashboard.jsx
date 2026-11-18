@@ -4,6 +4,7 @@ import {
   LayoutDashboard, Users, UserPlus, UserCheck, UserX, CalendarClock, DollarSign, AlertTriangle, Calendar, Activity, Clock, CheckCircle, XCircle,
 } from 'lucide-react';
 import Encabezado from '../components/Encabezado';
+import Esqueleto from '../components/Esqueleto';
 import { Buscador } from '../components/Campo';
 import ControlAcceso from '../components/ControlAcceso';
 import PanelMetricas from '../components/metricas/PanelMetricas';
@@ -13,6 +14,7 @@ import FichaSocioModal from '../components/socios/FichaSocioModal';
 import EditarSocioModal from '../components/socios/EditarSocioModal';
 import { apiFetch } from '../services/api';
 import { formatHora, usuarioActual } from '../utils/formato';
+import { notificar } from '../utils/notificar';
 import { resultadoIngreso } from '../utils/constantes';
 
 const ROLES = { ADMIN: 'Administración', RECEPCION: 'Recepción' };
@@ -83,8 +85,14 @@ const Dashboard = () => {
 
   useEffect(() => {
     cargarDatos();
-    const intervalo = setInterval(cargarDatos, ACTUALIZAR_CADA_MS);
-    return () => clearInterval(intervalo);
+    // Con la pestaña oculta (otra pestaña o la ventana minimizada) no se consulta: al volver se actualiza enseguida
+    const intervalo = setInterval(() => { if (!document.hidden) cargarDatos(); }, ACTUALIZAR_CADA_MS);
+    const alVolver = () => { if (!document.hidden) cargarDatos(); };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
   }, [cargarDatos]);
 
   const leerSocio = async (idSocio) => {
@@ -98,7 +106,7 @@ const Dashboard = () => {
     const socio = await leerSocio(ingreso.idUsuario);
     setAbriendo(null);
     if (socio) setFicha(socio);
-    else setError(`No se pudo abrir la ficha de ${ingreso.nombre}.`);
+    else notificar.error(`No se pudo abrir la ficha de ${ingreso.nombre}.`);
   };
 
   // La ficha completa muestra el socio que recibe: después de un cambio (foto, apto, congelamiento) se lo vuelve a leer
@@ -179,7 +187,10 @@ const Dashboard = () => {
             <Cifra icon={Clock} valor={valor('ingresosUltimaHora')} texto="en la última hora" />
           </div>
 
-          {ingresosFiltrados.length === 0 ? (
+          {!resumen && !error ? (
+            // Todavía no llegaron los datos: filas grises (y no "Todavía no hubo ingresos hoy", que sería falso)
+            <Esqueleto filas={5} etiqueta="Cargando la actividad de hoy…" />
+          ) : ingresosFiltrados.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-3 py-8">
               <Calendar className="w-8 h-8 text-slate-300 mb-2" />
               <p className="text-slate-500 text-sm font-medium">

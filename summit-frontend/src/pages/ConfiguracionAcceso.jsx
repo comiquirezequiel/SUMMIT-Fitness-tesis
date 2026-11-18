@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Save, Settings, Info, AlertTriangle, CheckCircle, ShieldCheck, Lock } from 'lucide-react';
+import { Save, Settings, Info, ShieldCheck, Lock } from 'lucide-react';
 import { botonPrimario } from '../components/Campo';
 import Encabezado from '../components/Encabezado';
 import { apiFetch } from '../services/api';
+import { notificar } from '../utils/notificar';
 import { usuarioActual } from '../utils/formato';
 
 // Interruptor de las reglas (mismo estilo en toda la pantalla)
@@ -50,7 +51,6 @@ const ConfiguracionAcceso = () => {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState({ text: '', type: '' });
 
   useEffect(() => {
     fetchConfig();
@@ -70,14 +70,8 @@ const ConfiguracionAcceso = () => {
     }
   };
 
-  const mostrar = (text, type) => {
-    setMessage({ text, type });
-    if (type === 'success') setTimeout(() => setMessage({ text: '', type: '' }), 3000);
-  };
-
   const handleSave = async () => {
     setSaving(true);
-    setMessage({ text: '', type: '' });
     try {
       const response = await apiFetch('/configuracion/acceso', {
         method: 'PUT',
@@ -89,9 +83,9 @@ const ConfiguracionAcceso = () => {
       if (!response.ok) throw new Error(data.error || 'Error al guardar la configuración.');
 
       setConfig(data);
-      mostrar('Configuración guardada exitosamente.', 'success');
+      notificar.exito('Reglas de acceso guardadas.');
     } catch (err) {
-      mostrar(err.message, 'error');
+      notificar.error(err.message);
     } finally {
       setSaving(false);
     }
@@ -116,15 +110,6 @@ const ConfiguracionAcceso = () => {
         ) : (
           <span className="text-xs text-slate-500 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Solo el administrador las cambia</span>
         )} />
-
-      {message.text && (
-        <div className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 ${
-          message.type === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-        }`}>
-          {message.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-          {message.text}
-        </div>
-      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <Tarjeta icon={Settings} color="bg-blue-50 text-blue-600" titulo="Requisitos de acceso">

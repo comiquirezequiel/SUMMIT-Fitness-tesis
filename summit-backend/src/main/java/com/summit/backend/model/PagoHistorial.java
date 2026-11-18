@@ -10,7 +10,10 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
 @Entity
-@Table(name = "pago_historial")
+@Table(name = "pago_historial", indexes = {
+        @Index(name = "idx_pago_estado_fecha", columnList = "estado_pago, fecha_pago"),
+        @Index(name = "idx_pago_estado_acreditacion", columnList = "estado_pago, fecha_acreditacion"),
+        @Index(name = "idx_pago_usuario_fecha", columnList = "usuario_id, fecha_pago")})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -59,6 +62,11 @@ public class PagoHistorial {
     @Column(name = "mp_payment_id", length = 40, unique = true)
     private String mpPaymentId;
 
+    // Clave del intento de cobro que manda el panel (una por cada vez que se abre el cobro). Única: si el mismo pedido
+    // llega dos veces (se cortó la conexión y recepción reintentó), no se registra otro pago, se devuelve este
+    @Column(name = "clave_idempotencia", length = 64, unique = true)
+    private String claveIdempotencia;
+
     // Empleado que registró el cobro en recepción (null en los cobros automáticos)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "registrado_por_id")
@@ -93,10 +101,33 @@ public class PagoHistorial {
     @Column(name = "vence_membresia")
     private LocalDate venceMembresia;
 
+    // Cuándo pasó a APROBADO en el sistema (null mientras no lo está). La caja y el resumen del día miran esta fecha y
+    // no fechaPago: una transferencia cargada el lunes y confirmada el martes entra en la caja del martes, y un débito
+    // automático entra cuando el sistema lo registra, no en la fecha de Mercado Pago (que puede ser de un turno ya
+    // cerrado)
+    @Column(name = "fecha_acreditacion")
+    private LocalDateTime fechaAcreditacion;
+
+    // Un cobro aprobado que el admin anuló (cargado por error): sigue en el historial, tachado. Los días de membresía
+    // se devuelven y en la caja resta en el turno en que se anuló (fechaAnulacion), sin tocar cierres ya hechos
+    @Column(name = "anulado", nullable = false, columnDefinition = "bit not null default 0")
+    private boolean anulado;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "anulado_por_id")
+    private Usuario anuladoPor;
+
+    @Column(name = "fecha_anulacion")
+    private LocalDateTime fechaAnulacion;
+
+    @Column(name = "motivo_anulacion", length = 200)
+    private String motivoAnulacion;
+
     @PrePersist
     public void prePersist() {
         // Con la precisión que guarda la base (microsegundos): así no se redondea y queda exacto para los turnos de caja
         if (this.fechaPago == null) this.fechaPago = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
         if (this.estadoPago == null) this.estadoPago = EstadoPago.APROBADO;
+        if (this.estadoPago == EstadoPago.APROBADO && this.fechaAcreditacion == null) this.fechaAcreditacion = this.fechaPago;
     }
 }

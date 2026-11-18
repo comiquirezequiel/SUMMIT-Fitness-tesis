@@ -5,6 +5,7 @@ import { formatFecha, formatMoneda } from '../../utils/formato';
 import { ESTADOS_DEBITO, textoMedioPago, planAptoDebito } from '../../utils/constantes';
 import { inputClass } from '../Campo';
 import QrAutorizacion from './QrAutorizacion';
+import { confirmar } from '../../utils/confirmar';
 
 const Dato = ({ label, valor }) => (
   <div>
@@ -79,7 +80,7 @@ const DebitoSocio = ({ socio }) => {
     const pregunta = debito.estado === 'PENDIENTE_AUTORIZACION'
       ? '¿Cancelar esta adhesión? El link de autorización deja de servir.'
       : `¿Dar de baja el débito automático de ${socio.nombreCompleto}? Mercado Pago deja de cobrarle.`;
-    if (!window.confirm(pregunta)) return;
+    if (!await confirmar(pregunta)) return;
     const datos = await pedir(`/debitos/${debito.idDebito}/baja`, { method: 'POST' }, 'No se pudo dar de baja');
     if (datos) setEstado(e => ({ ...e, debito: datos }));
   };

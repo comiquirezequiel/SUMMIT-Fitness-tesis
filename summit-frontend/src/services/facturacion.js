@@ -86,7 +86,7 @@ const suscribir = (oyente) => {
   oyentes.add(oyente);
   if (!temporizador) {
     actualizarAvisoFacturacion();
-    temporizador = setInterval(actualizarAvisoFacturacion, CADA_MS);
+    temporizador = setInterval(() => { if (!document.hidden) actualizarAvisoFacturacion(); }, CADA_MS);
   }
   return () => {
     oyentes.delete(oyente);

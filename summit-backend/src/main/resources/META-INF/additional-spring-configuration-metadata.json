@@ -34,13 +34,37 @@
     {
       "name": "summit.ia.modelo",
       "type": "java.lang.String",
-      "description": "Modelo de Ollama que usa el asistente de IA."
+      "description": "Modelo de Ollama con visión: lee los certificados que el OCR no puede leer y sugiere ejercicios a evitar."
+    },
+    {
+      "name": "summit.ia.modelo-texto",
+      "type": "java.lang.String",
+      "description": "Modelo de Ollama solo de texto: completa médico y patologías a partir del texto del OCR.",
+      "defaultValue": "qwen2.5:1.5b"
+    },
+    {
+      "name": "summit.ia.penalizacion-repeticion",
+      "type": "java.lang.Double",
+      "description": "Penalización por repetir texto del modelo con visión (0 = no se envía).",
+      "defaultValue": 1.15
     },
     {
       "name": "summit.ia.timeout-segundos",
       "type": "java.lang.Long",
       "description": "Espera máxima de una respuesta de Ollama, en segundos.",
       "defaultValue": 180
+    },
+    {
+      "name": "summit.ia.espera-turno-segundos",
+      "type": "java.lang.Long",
+      "description": "Cuánto espera un pedido a la IA a que termine el anterior, en segundos.",
+      "defaultValue": 120
+    },
+    {
+      "name": "summit.ocr.habilitado",
+      "type": "java.lang.Boolean",
+      "description": "OCR de certificados (camino rápido, sin IA). false = todo lo lee el modelo con visión.",
+      "defaultValue": true
     },
     {
       "name": "summit.seed.admin.email",

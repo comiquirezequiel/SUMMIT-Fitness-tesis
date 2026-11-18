@@ -1,18 +1,20 @@
 import { useState } from 'react';
-import { Users, Tag, TrendingUp, ChartColumn } from 'lucide-react';
+import { Users, Tag, TrendingUp, ChartColumn, BadgePercent } from 'lucide-react';
 import Pestanas, { usePestana, usePanelPestanas } from '../Pestanas';
 import { botonHerramienta } from '../Campo';
 import { FiltroPeriodo, periodoInicial } from '../graficos/base';
 import MetricasSocios from './MetricasSocios';
 import MetricasMembresias from './MetricasMembresias';
 import MetricasGanancias from './MetricasGanancias';
+import MetricasDescuentos from './MetricasDescuentos';
 import { usuarioActual } from '../../utils/formato';
 
-// Ganancias usa /metricas/ingresos, que el backend solo le contesta al admin
+// Ganancias y Descuentos usan /metricas/ingresos y /metricas/descuentos, que el backend solo le contesta al admin
 const PESTANAS = [
   { id: 'socios', texto: 'Socios', icon: Users },
   { id: 'planes', texto: 'Planes / Membresías', icon: Tag },
   { id: 'ganancias', texto: 'Ganancias', icon: TrendingUp, soloAdmin: true },
+  { id: 'descuentos', texto: 'Descuentos', icon: BadgePercent, soloAdmin: true },
 ];
 
 // Preferencia de cada computadora: si los gráficos se ven abiertos o solo la fila de indicadores
@@ -68,6 +70,7 @@ const PanelMetricas = () => {
         {abierta('socios') && <div hidden={pestana !== 'socios'} className="entra-suave"><MetricasSocios periodo={periodo} graficos={graficos} /></div>}
         {abierta('planes') && <div hidden={pestana !== 'planes'} className="entra-suave"><MetricasMembresias graficos={graficos} /></div>}
         {abierta('ganancias') && <div hidden={pestana !== 'ganancias'} className="entra-suave"><MetricasGanancias periodo={periodo} graficos={graficos} /></div>}
+        {abierta('descuentos') && <div hidden={pestana !== 'descuentos'} className="entra-suave"><MetricasDescuentos periodo={periodo} /></div>}
       </div>
     </section>
   );

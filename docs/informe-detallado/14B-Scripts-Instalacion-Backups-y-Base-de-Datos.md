@@ -27,7 +27,7 @@ El ecosistema de instalación, operación en producción, respaldo cifrado y per
    - [`restaurar-copia.ps1`](../../instalacion/restaurar-copia.ps1) trabaja por defecto en **modo simulacro no destructivo**: extrae el `.7z`, comprueba el SHA-256 del `.sql` y el conteo/tamaño de `uploads`, restaura en una base aislada `summit_restauracion_AAAAMMDD_HHMMSS` y contrasta tabla por tabla filas y `CHECKSUM TABLE` contra `manifiesto.json`. En modo real (`-ReemplazarBaseReal`), exige tipear `REEMPLAZAR`, frena el backend, toma un backup previo (`antes-de-restaurar`), valida primero en una base temporal `summit_fitness_db_restaurando` antes de tocar producción, y recién entonces reemplaza la base real y los `uploads` (conservando la carpeta anterior renombrada).
    - [`doctor.ps1`](../../instalacion/doctor.ps1) audita de punta a punta MySQL (servicio, puerto TCP y que no escuche en `0.0.0.0`), Backend, ruta de `java.exe`, Caddy y proxy `/api`, antigüedad y estado de copias locales y externas, legibilidad de `secretos-copias.dat`, tarea programada en Windows Task Scheduler, espacio libre en discos y disponibilidad de RAM/Ollama.
 6. **Datos de Demostración ([`demo/regenerar-demo.ps1`](../../demo/regenerar-demo.ps1) y [`DatosDemo.java`](../../summit-backend/src/main/java/com/summit/backend/config/DatosDemo.java))**:
-   - Para una PC de prueba (por ejemplo, la de la defensa): respalda la base y los archivos en `demo\respaldos`, borra socios, personal y movimientos, y arranca el backend con `DEMO=true`, que simula **6 meses de gimnasio que terminan hoy** (80 socios, 7 empleados, cobros, ingresos, gastos y cierres de caja) en una sola transacción y solo si la base no tiene socios.
+   - Para una PC de prueba (por ejemplo, la de la defensa): respalda la base y los archivos en `demo\respaldos`, borra socios, personal y movimientos, y arranca el backend con `DEMO=true`, que simula **6 meses de gimnasio que terminan hoy** (30 socios el primer mes y entre 15 y 30 por mes después, 7 empleados, cobros, ingresos, gastos y cierres de caja) en una sola transacción y solo si la base no tiene socios.
 
 ### 1.2. Diagrama Mermaid del Flujo Integral
 
@@ -588,7 +588,7 @@ Es la plantilla del archivo de configuración general de los scripts de SUMMIT. 
 22. `UrlWeb = 'https://localhost'`: URL principal servida por Caddy, con HTTPS (el `Caddyfile` de siempre). Si se instaló sin HTTPS, va `'http://localhost'`: `instalar-servicios.ps1` mira el esquema para saber qué puertos controlar (443 y 80, o solo 80) y si tiene que instalar el certificado raíz.
 23. `TareaCopia = 'SUMMIT - Copia de seguridad'`: Nombre de la tarea programada en Windows Task Scheduler dentro de la carpeta `\SUMMIT\`.
 24. `UrlOllama = 'http://127.0.0.1:11434'`: URL local del servidor Ollama verificada por `doctor.ps1`.
-25. `ModeloIa = 'gemma4:12b'`: Nombre del modelo LLM que `doctor.ps1` comprueba en `/api/tags` de Ollama.
+25. `ModeloIa = 'qwen3-vl:2b-instruct'` y `ModeloIaTexto = 'qwen2.5:1.5b'`: los modelos que `doctor.ps1` comprueba en `/api/tags` de Ollama.
 
 ---
 
@@ -611,7 +611,7 @@ Es la plantilla de configuración privada de producción para Spring Boot. [`Ini
   - `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `APP_URL`: Para el envío de correos de "¿Olvidaste tu contraseña?" del personal.
   - `MP_ACCESS_TOKEN`: Token de Mercado Pago para el débito automático.
   - `MP_TARJETA=MERCADO_PAGO` y `MP_PUBLIC_KEY`: Cobro con tarjeta en recepción (con la clave pública de la misma cuenta; el panel tiene que abrirse con HTTPS).
-  - `summit.ia.habilitada=false`: Permite desactivar el asistente de IA si la PC no tiene Ollama o cuenta con menos de 16 GB de RAM.
+  - `summit.ia.habilitada=false`: Permite desactivar el asistente de IA si la PC no tiene Ollama o cuenta con menos de 8 GB de RAM.
   - La factura electrónica (`ARCA_HABILITADA`, `ARCA_AMBIENTE`, `ARCA_CERTIFICADO`, `ARCA_CERTIFICADO_PASSWORD`) se configura como explica [`FACTURACION.md`](../../FACTURACION.md).
 
 ---
@@ -1096,7 +1096,7 @@ Chequeo rápido que **no cambia nada**: mira el estado de SUMMIT y explica qué 
 | Claves | Que `secretos-copias.dat` tenga el usuario de MySQL y la clave de cifrado. |
 | Tarea | Que la copia automática esté programada, habilitada, su última ejecución y la próxima. |
 | Disco | Espacio libre de los discos usados (error o aviso según `EspacioMinimoGB`). |
-| IA y memoria | Si Ollama funciona y tiene el modelo `ModeloIa`; aviso si la PC tiene menos de 16 GB de RAM (el modelo usa unos 10 GB). La IA es opcional: SUMMIT anda igual sin ella. |
+| IA y memoria | Si Ollama funciona y tiene los modelos `ModeloIa` y `ModeloIaTexto`; aviso si la PC tiene menos de 8 GB de RAM (la IA usa unos 4 GB). La IA es opcional: sin ella, el OCR igual lee los certificados legibles. |
 
 - **Resumen y códigos de salida**: `0` todo bien; `2` hay avisos; `1` hay problemas.
 
@@ -1107,7 +1107,7 @@ Chequeo rápido que **no cambia nada**: mira el estado de SUMMIT y explica qué 
 ### 3.1. [`demo/regenerar-demo.ps1`](../../demo/regenerar-demo.ps1) y [`regenerar-demo.cmd`](../../demo/regenerar-demo.cmd)
 
 #### Propósito e Interacciones
-Regenera los datos de demostración: **6 meses simulados de gimnasio que terminan hoy** (80 socios, 7 empleados, cobros, ingresos, gastos y cierres de caja), para mostrar las métricas con fechas actuales (por ejemplo, el día de la defensa). Es para una PC de prueba: **borra a todos los socios**. Se usa desde la carpeta del proyecto (o con doble clic en `regenerar-demo.cmd`). Hace falta `DEMO_PASSWORD` en `application-local.properties`: es la contraseña de todos los usuarios de la demo.
+Regenera los datos de demostración: **6 meses simulados de gimnasio que terminan hoy** (30 socios el primer mes y entre 15 y 30 por mes después, 7 empleados, cobros, ingresos, gastos y cierres de caja), para mostrar las métricas con fechas actuales (por ejemplo, el día de la defensa). Es para una PC de prueba: **borra a todos los socios**. Se usa desde la carpeta del proyecto (o con doble clic en `regenerar-demo.cmd`). Hace falta `DEMO_PASSWORD` en `application-local.properties`: es la contraseña de todos los usuarios de la demo.
 
 #### Parámetros
 - `[int]$Semilla = 2026`: otros datos al azar (la misma semilla da siempre los mismos).
@@ -1132,7 +1132,7 @@ Simula que el gimnasio abrió hace 6 meses para ver funcionando con datos creíb
 #### Constantes
 | Nombre | Valor | Propósito |
 | :--- | :--- | :--- |
-| `SOCIOS_INICIALES`, `SOCIOS_TOTALES` | 30, 80 | Arranca con 30 socios la primera semana y llega a 80. |
+| `SOCIOS_PRIMER_MES`, `MINIMO_POR_MES`, `MAXIMO_POR_MES` | 30, 15, 30 | 30 socios el primer mes (en ascenso, no todos el mismo día) y entre 15 y 30 cada mes siguiente, hasta ayer. |
 | `MESES_ABIERTO`, `MESES_CRECIMIENTO` | 6, 5 | Seis meses de historia; el último mes no entran socios nuevos. |
 | `FONDO_DE_CAJA` | $20.000 | Fondo de cada turno de caja. |
 | `VERIFICABLES` | Transferencia y Mercado Pago | Medios que pueden quedar a verificar. |
@@ -1142,7 +1142,7 @@ Simula que el gimnasio abrió hace 6 meses para ver funcionando con datos creíb
 #### Método `cargar()` (`@EventListener(ApplicationReadyEvent.class)`)
 - Corre **después** de `DataSeeder` (ya están el admin, los planes y las reglas).
 - No hace nada si falta `DEMO_PASSWORD` o si **la base ya tiene socios**: nunca toca una base con datos.
-- Ejecuta la simulación **en una sola transacción** (`TransactionTemplate`): si algo falla, la base queda como estaba. Al terminar registra el resumen ("abrió el ..., 80 socios (N con la cuota al día), 7 empleados, N cobros, N ingresos...").
+- Ejecuta la simulación **en una sola transacción** (`TransactionTemplate`): si algo falla, la base queda como estaba. Al terminar registra el resumen ("abrió el ..., N socios (N con la cuota al día), 7 empleados, N cobros, N ingresos...").
 
 #### Clase interna `Simulacion`
 - `Random` con la semilla (los mismos datos para la misma semilla), el **horario del gimnasio** (`DatosGimnasioService.horarioSemanal()`: los días que no abre no hay movimiento), la fecha de apertura y un **aumento de precios** a los 3 meses (antes, un 10 % más baratos).

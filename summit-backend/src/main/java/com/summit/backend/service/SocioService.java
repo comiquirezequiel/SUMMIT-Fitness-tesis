@@ -7,6 +7,7 @@ import com.summit.backend.model.CertificadoMedico;
 import com.summit.backend.model.ConfiguracionAcceso;
 import com.summit.backend.model.Congelamiento;
 import com.summit.backend.model.Descuento;
+import com.summit.backend.model.EstadoLegalCertificado;
 import com.summit.backend.model.EstadoPago;
 import com.summit.backend.model.EstadoUsuario;
 import com.summit.backend.model.PerfilSocio;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -49,14 +51,34 @@ public class SocioService {
     private final DescuentoService descuentoService;
     private final CongelamientoService congelamientoService;
     private final PagoHistorialRepository pagoHistorialRepository;
+    private final DebitoAutomaticoService debitoAutomaticoService;
+    private final com.summit.backend.repository.CertificadoMedicoRepository certificadoMedicoRepository;
 
     public List<SocioResponseDTO> listarTodos() {
         ConfiguracionAcceso config = configService.obtenerConfiguracionGlobal();
         Map<Long, LocalDate> congelados = congelamientoService.congeladosHoy();
         Set<Long> conCobroAVerificar = pagoHistorialRepository.sociosConPagosDesde(EstadoPago.PENDIENTE, desdeCobrosAVerificar());
+        // Certificado, perfil y membresía de todos los socios en tres consultas (antes eran tres o más por socio: con
+        // 2.000 socios, miles de consultas cada vez que se abría la lista)
+        Map<Long, CertificadoMedico> certificados = new HashMap<>();
+        Map<Long, CertificadoMedico> rechazados = new HashMap<>();
+        for (CertificadoMedico c : certificadoMedicoRepository.findAllByOrderByFechaVencimientoDesc()) {
+            // El que rige: el de vencimiento más lejano que no fue rechazado; si todos lo fueron, el último
+            (c.getEstadoLegal() == EstadoLegalCertificado.RECHAZADO ? rechazados : certificados)
+                    .putIfAbsent(c.getUsuario().getIdUsuario(), c);
+        }
+        Map<Long, PerfilSocio> perfiles = new HashMap<>();
+        perfilSocioRepository.todosConDescuento().forEach(p -> perfiles.put(p.getUsuario().getIdUsuario(), p));
+        Map<Long, Suscripcion> membresias = new HashMap<>();
+        suscripcionRepository.activasConPlan().forEach(s -> membresias.putIfAbsent(s.getUsuario().getIdUsuario(), s));
+
         return usuarioRepository.findByRol(Rol.SOCIO).stream()
-                .map(usuario -> mapToDTO(usuario, config, congelados.get(usuario.getIdUsuario()),
-                        conCobroAVerificar.contains(usuario.getIdUsuario())))
+                .map(usuario -> {
+                    Long id = usuario.getIdUsuario();
+                    return mapToDTO(usuario, config, congelados.get(id), conCobroAVerificar.contains(id),
+                            Optional.ofNullable(certificados.getOrDefault(id, rechazados.get(id))), perfiles.get(id),
+                            membresias.get(id));
+                })
                 .collect(Collectors.toList());
     }
 
@@ -141,13 +163,32 @@ public class SocioService {
     }
 
     /**
-     * Baja lógica del socio (pasa a CANCELADO).
+     * Baja lógica del socio (pasa a CANCELADO). Si tiene un débito automático vigente, primero se da de baja en
+     * Mercado Pago: si no, le seguiría cobrando todos los meses. Si Mercado Pago no confirma, el socio no se da de baja.
+     *
+     * @param emailQuien quien lo da de baja (queda en la adhesión)
+     * @return un aviso para mostrar si el débito no se pudo cancelar en Mercado Pago por falta de credencial; null si no
+     * @throws MercadoPagoClient.MercadoPagoNoDisponibleException si Mercado Pago está configurado y no respondió
      */
     @Transactional
-    public void cancelarSocio(Long id) {
+    public String cancelarSocio(Long id, String emailQuien) {
         Usuario socio = buscarSocio(id);
+        DebitoAutomaticoService.BajaDelDebito debito;
+        try {
+            debito = debitoAutomaticoService.darDeBajaAlCancelarSocio(id, emailQuien);
+        } catch (MercadoPagoClient.MercadoPagoNoDisponibleException e) {
+            throw new MercadoPagoClient.MercadoPagoNoDisponibleException("El socio tiene débito automático y no se pudo "
+                    + "dar de baja en Mercado Pago, así que sigue activo (si no, le seguiría cobrando). Probá de nuevo "
+                    + "en un momento. Detalle: " + e.getMessage());
+        }
         socio.setEstado(EstadoUsuario.CANCELADO);
         usuarioRepository.save(socio);
+        // Sin la credencial de Mercado Pago el sistema no puede cancelar el débito allá: se avisa para hacerlo a mano
+        return debito != DebitoAutomaticoService.BajaDelDebito.SOLO_EN_EL_SISTEMA ? null
+                : socio.getNombreCompleto() + " quedó dado de baja y su débito automático también, pero solo en el "
+                + "sistema: esta instalación no tiene configurada la credencial de Mercado Pago (MP_ACCESS_TOKEN), así "
+                + "que no se pudo cancelar allá. Si la adhesión es real, cancelala desde la cuenta de Mercado Pago del "
+                + "gimnasio: si no, le sigue cobrando.";
     }
 
     /**
@@ -185,12 +226,17 @@ public class SocioService {
 
     private SocioResponseDTO mapToDTO(Usuario usuario, ConfiguracionAcceso config, LocalDate congeladaHasta,
                                       boolean cobroAVerificar) {
-        Optional<CertificadoMedico> certificado = certificadoMedicoService.obtenerCertificadoActual(usuario.getIdUsuario());
-        PerfilSocio perfil = perfilSocioRepository.findByUsuarioIdUsuario(usuario.getIdUsuario()).orElse(null);
-        Suscripcion sub = suscripcionRepository
-                .findFirstByUsuarioIdUsuarioAndActivaTrueOrderByFechaVencimientoDesc(usuario.getIdUsuario())
-                .orElse(null);
+        return mapToDTO(usuario, config, congeladaHasta, cobroAVerificar,
+                certificadoMedicoService.obtenerCertificadoActual(usuario.getIdUsuario()),
+                perfilSocioRepository.findByUsuarioIdUsuario(usuario.getIdUsuario()).orElse(null),
+                suscripcionRepository
+                        .findFirstByUsuarioIdUsuarioAndActivaTrueOrderByFechaVencimientoDesc(usuario.getIdUsuario())
+                        .orElse(null));
+    }
 
+    private SocioResponseDTO mapToDTO(Usuario usuario, ConfiguracionAcceso config, LocalDate congeladaHasta,
+                                      boolean cobroAVerificar, Optional<CertificadoMedico> certificado,
+                                      PerfilSocio perfil, Suscripcion sub) {
         boolean membresiaAlDia = false;
         if (!config.isRequerirMembresiaActiva()) {
             membresiaAlDia = true;

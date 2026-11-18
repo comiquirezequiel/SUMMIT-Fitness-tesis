@@ -1,6 +1,5 @@
 package com.summit.backend.config;
 
-import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -20,13 +19,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * - Login: máximo 5 peticiones por minuto por IP
  * - Contraseñas (cambiarla, "¿Olvidaste tu contraseña?" y su link): máximo 5 peticiones por minuto por IP
  * - Fotos de socios (GET .../foto): máximo 600 peticiones por minuto por IP
+ * - Cómo sigue la lectura de un certificado (GET /api/ia/lecturas/...): máximo 300 por minuto por IP
  * - General: máximo 120 peticiones por minuto por IP
  * Cada categoría cuenta por separado: navegar el panel no bloquea el login.
  *
- * Si se excede el límite, responde HTTP 429 Too Many Requests.
+ * Si se excede el límite, responde HTTP 429 Too Many Requests, con Retry-After.
+ *
+ * Corre dentro de la cadena de Spring Security (SecurityConfig), después de CORS y antes de leer el token: un pedido
+ * que pasa el límite no llega a consultar la base, y el 429 conserva los encabezados de CORS.
  */
 @Component
-@Order(1)
 public class RateLimitingFilter implements Filter {
 
     // Timestamps de peticiones por IP y categoría ("ip|login", "ip|password", "ip|fotos"...), del más viejo al más nuevo
@@ -39,6 +41,9 @@ public class RateLimitingFilter implements Filter {
     private static final int PASSWORD_MAX_REQUESTS_PER_MINUTE = 5;
     // Fotos de socios: el tablero y la lista de socios pueden pedir muchas juntas (una por fila que se ve)
     private static final int FOTOS_MAX_REQUESTS_PER_MINUTE = 600;
+    // La página pregunta cada pocos segundos cómo sigue la lectura de un certificado (puede tardar más de un
+    // minuto): con su propio contador no le quita lugar al resto del panel
+    private static final int LECTURAS_MAX_REQUESTS_PER_MINUTE = 300;
 
     // Ventana de tiempo en milisegundos (1 minuto)
     private static final long WINDOW_MS = 60_000L;
@@ -72,6 +77,9 @@ public class RateLimitingFilter implements Filter {
         } else if ("GET".equalsIgnoreCase(request.getMethod()) && uri.endsWith("/foto")) {
             maxRequests = FOTOS_MAX_REQUESTS_PER_MINUTE;
             categoria = "fotos";
+        } else if ("GET".equalsIgnoreCase(request.getMethod()) && uri.contains("/api/ia/lecturas/")) {
+            maxRequests = LECTURAS_MAX_REQUESTS_PER_MINUTE;
+            categoria = "lecturas";
         } else {
             maxRequests = MAX_REQUESTS_PER_MINUTE;
             categoria = "general";
@@ -95,6 +103,7 @@ public class RateLimitingFilter implements Filter {
 
         if (excedido) {
             response.setStatus(429);
+            response.setHeader("Retry-After", String.valueOf(WINDOW_MS / 1000));
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write(
                     "{\"error\": \"Demasiadas solicitudes. Intente de nuevo en un momento.\", \"codigo\": 429}"

@@ -7,6 +7,7 @@ import com.summit.backend.repository.ReservaClaseRepository;
 import com.summit.backend.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -25,12 +26,13 @@ public class ReservaService {
     private final ClaseHorarioRepository claseHorarioRepository;
     private final UsuarioRepository usuarioRepository;
     private final CertificadoMedicoService certificadoMedicoService;
+    private final AsistenciaService asistenciaService;
 
     /**
      * Reserva una plaza en una clase grupal.
      * Verifica fecha, cupo, que no esté reservada dos veces y el apto médico (Ley 5397).
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservaClase reservar(Long idUsuario, Long idHorario, LocalDate fechaClase) {
         Usuario socio = usuarioRepository.findById(idUsuario)
                 .filter(u -> u.getRol() == Rol.SOCIO)
@@ -39,7 +41,9 @@ public class ReservaService {
             throw new IllegalArgumentException("El socio no está activo");
         }
 
-        ClaseHorario horario = claseHorarioRepository.findById(idHorario)
+        // Lo primero es bloquear el horario: una reserva simultánea para la misma clase espera acá y después, con
+        // READ_COMMITTED, ve la que acaba de entrar (ni sobrecupo ni el mismo socio dos veces)
+        ClaseHorario horario = claseHorarioRepository.findParaReservar(idHorario)
                 .orElseThrow(() -> new NoSuchElementException("Horario no encontrado"));
         if (!Boolean.TRUE.equals(horario.getClase().getActiva())) {
             throw new IllegalArgumentException("La clase no está activa");
@@ -57,6 +61,15 @@ public class ReservaService {
         }
         if (!certificadoMedicoService.isAptoMedicoVigente(idUsuario)) {
             throw new IllegalArgumentException("El socio no tiene el apto médico vigente (Ley 5397)");
+        }
+        // Las mismas reglas que el ingreso: con la membresía congelada o la cuota vencida no ocupa un lugar
+        AsistenciaService.EvaluacionAcceso acceso = asistenciaService.evaluarAcceso(socio);
+        if (acceso.congelamiento() != null) {
+            throw new IllegalArgumentException("El socio tiene la membresía congelada: no puede reservar hasta que termine");
+        }
+        if (acceso.cuota() != null && acceso.cuota().bloquea()) {
+            throw new IllegalArgumentException(acceso.suscripcion() == null
+                    ? "El socio no tiene una membresía activa" : "El socio tiene la cuota vencida");
         }
 
         // Verificar cupo disponible (excluir canceladas)

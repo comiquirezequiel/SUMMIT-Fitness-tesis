@@ -7,6 +7,8 @@ import com.summit.backend.dto.PagoListadoDTO;
 import com.summit.backend.dto.PresupuestoDTO;
 import com.summit.backend.model.Descuento;
 import com.summit.backend.model.EstadoPago;
+import com.summit.backend.model.EstadoUsuario;
+import com.summit.backend.model.Rol;
 import com.summit.backend.model.MetodoPago;
 import com.summit.backend.model.PagoHistorial;
 import com.summit.backend.model.Plan;
@@ -18,6 +20,7 @@ import com.summit.backend.repository.PlanRepository;
 import com.summit.backend.repository.SuscripcionRepository;
 import com.summit.backend.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -27,12 +30,14 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.Set;
 
 import static com.summit.backend.service.TextoMontos.pesos;
@@ -54,12 +59,25 @@ public class PagoService {
     // que quedó olvidado en la caja)
     public static final int DIAS_COBRO_A_VERIFICAR = 30;
 
+    // Si al socio se le registró un cobro en estos últimos minutos, antes de registrarle otro se pide confirmación:
+    // lo más probable es que dos puestos de recepción le estén cobrando lo mismo
+    public static final int MINUTOS_COBRO_REPETIDO = 10;
+
+    /** Al socio ya se le registró un cobro hace instantes: recepción tiene que confirmar que este es otro. */
+    public static class CobroRepetidoException extends RuntimeException {
+        public CobroRepetidoException(String mensaje) {
+            super(mensaje);
+        }
+    }
+
     /** El total que vio recepción ya no es el que corresponde (cambió un precio, la matrícula o un descuento). */
     public static class TotalCambiadoException extends RuntimeException {
         public TotalCambiadoException(String mensaje) {
             super(mensaje);
         }
     }
+
+    private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm");
 
     private final PagoHistorialRepository pagoHistorialRepository;
     private final GastoRepository gastoRepository;
@@ -70,6 +88,12 @@ public class PagoService {
     private final DescuentoService descuentoService;
     private final ReglasMembresiaService reglasMembresiaService;
     private final FacturacionService facturacionService;
+    private final CandadoCajaService candadoCaja;
+
+    // Hasta qué porcentaje del precio del plan puede descontar recepción con un "descuento especial"; por encima lo
+    // tiene que cargar un administrador. 100 = sin tope
+    @Value("${summit.cobros.descuento-recepcion-max:20}")
+    private int descuentoMaximoRecepcion;
 
     /**
      * Detalle de un cobro antes de confirmarlo, con el mismo cálculo que registrarPago. Sin socio = socio nuevo
@@ -77,8 +101,14 @@ public class PagoService {
      */
     @Transactional(readOnly = true)
     public PresupuestoDTO presupuesto(CobroRequestDTO pedido) {
-        Usuario socio = pedido.idUsuario() == null ? null : buscarUsuario(pedido.idUsuario());
-        return calcular(socio, buscarPlan(pedido.idPlan()), pedido);
+        return presupuesto(pedido, null);
+    }
+
+    /** Como el anterior, con quién cobra: a recepción se le aplica el tope de descuento. */
+    @Transactional(readOnly = true)
+    public PresupuestoDTO presupuesto(CobroRequestDTO pedido, String emailQuien) {
+        Usuario socio = pedido.idUsuario() == null ? null : socioCobrable(pedido.idUsuario());
+        return calcular(socio, planCobrable(pedido.idPlan()), pedido, usuarioPorEmail(emailQuien));
     }
 
     /**
@@ -92,6 +122,25 @@ public class PagoService {
      */
     @Transactional
     public PagoListadoDTO registrarPago(CobroRequestDTO pedido, String emailRegistrador) {
+        return registrarPago(pedido, null, emailRegistrador);
+    }
+
+    /**
+     * Como {@link #registrarPago(CobroRequestDTO, String)}, con la clave del intento de cobro: si ese intento ya quedó
+     * registrado (se cortó la conexión antes de que el panel recibiera la respuesta y recepción reintentó), devuelve
+     * ese pago sin registrar otro.
+     */
+    @Transactional
+    public PagoListadoDTO registrarPago(CobroRequestDTO pedido, String clave, String emailRegistrador) {
+        bloquearSocio(pedido.idUsuario());
+        Optional<PagoListadoDTO> repetido = buscarPorClave(clave, pedido);
+        if (repetido.isPresent()) {
+            return repetido.get();
+        }
+        // Solo los cobros del panel (los que traen la clave del intento)
+        if (clave != null && !clave.isBlank()) {
+            controlarCobroRepetido(pedido);
+        }
         MetodoPago metodoPago = metodoPago(pedido.metodoPago());
         if (metodoPago == MetodoPago.DEBITO_AUTOMATICO) {
             throw new IllegalArgumentException("Los débitos automáticos se registran solos cuando Mercado Pago confirma el cobro");
@@ -104,12 +153,57 @@ public class PagoService {
         if (comprobante.length() > 50) {
             throw new IllegalArgumentException("El número de comprobante no puede superar los 50 caracteres");
         }
-        PresupuestoDTO detalle = prepararCobro(pedido);
+        PresupuestoDTO detalle = prepararCobro(pedido, emailRegistrador);
         if (aVerificar && detalle.total().signum() == 0) {
             throw new IllegalArgumentException("Un cobro sin monto no puede quedar a verificar");
         }
         return guardar(pedido, detalle, metodoPago, comprobante, aVerificar ? EstadoPago.PENDIENTE : EstadoPago.APROBADO,
-                null, emailRegistrador);
+                null, clave, emailRegistrador);
+    }
+
+    /**
+     * Avisa si al socio ya se le registró un cobro (aprobado o a verificar) en los últimos MINUTOS_COBRO_REPETIDO
+     * minutos, salvo que recepción ya haya confirmado que este es otro (confirmarRepetido). Se llama con el socio
+     * bloqueado: de dos puestos que cobran a la vez, el segundo ve el cobro del primero.
+     *
+     * @throws CobroRepetidoException con los datos del cobro anterior, para mostrarle a recepción
+     */
+    @Transactional(readOnly = true)
+    public void controlarCobroRepetido(CobroRequestDTO pedido) {
+        if (pedido.confirmarRepetido() || pedido.idUsuario() == null) {
+            return;
+        }
+        pagoHistorialRepository.findFirstByUsuarioIdUsuarioAndEstadoPagoNotAndFechaPagoAfterOrderByFechaPagoDesc(
+                pedido.idUsuario(), EstadoPago.RECHAZADO, LocalDateTime.now().minusMinutes(MINUTOS_COBRO_REPETIDO))
+                .ifPresent(anterior -> {
+                    throw new CobroRepetidoException("A este socio ya se le registró un cobro hace instantes: "
+                            + pesos(anterior.getMontoAbonado()) + " por " + anterior.getPlan().getNombrePlan() + ", a las "
+                            + anterior.getFechaPago().format(HORA)
+                            + (anterior.getRegistradoPor() != null ? " (lo cobró " + anterior.getRegistradoPor().getNombreCompleto() + ")" : "")
+                            + ". Si es otro cobro, confirmá de nuevo");
+                });
+    }
+
+    /**
+     * El cobro que ya dejó ese intento, si lo hay (clave null o vacía = sin clave: nunca hay). Se consulta antes de
+     * calcular nada: después de registrarlo el total puede ser otro (por ejemplo, ya no corresponde la matrícula) y un
+     * reintento parecería un cambio de precio.
+     *
+     * @throws IllegalArgumentException si la clave es de un cobro de otro socio, o es demasiado larga
+     */
+    @Transactional(readOnly = true)
+    public Optional<PagoListadoDTO> buscarPorClave(String clave, CobroRequestDTO pedido) {
+        if (clave == null || clave.isBlank()) {
+            return Optional.empty();
+        }
+        if (clave.length() > 64) {
+            throw new IllegalArgumentException("La clave del intento de cobro no es válida: volvé a abrir el cobro");
+        }
+        Optional<PagoHistorial> pago = pagoHistorialRepository.findByClaveIdempotencia(clave);
+        if (pago.isPresent() && pedido != null && !pago.get().getUsuario().getIdUsuario().equals(pedido.idUsuario())) {
+            throw new IllegalArgumentException("La clave del intento es de otro cobro: volvé a abrir el cobro");
+        }
+        return pago.map(this::aDtoConFactura);
     }
 
     /**
@@ -121,10 +215,17 @@ public class PagoService {
      */
     @Transactional(readOnly = true)
     public PresupuestoDTO prepararCobro(CobroRequestDTO pedido) {
+        return prepararCobro(pedido, null);
+    }
+
+    /** Como el anterior, con quién cobra: a recepción se le aplica el tope de descuento. */
+    @Transactional(readOnly = true)
+    public PresupuestoDTO prepararCobro(CobroRequestDTO pedido, String emailRegistrador) {
         if (pedido.idUsuario() == null) {
             throw new IllegalArgumentException("Falta el socio");
         }
-        PresupuestoDTO detalle = calcular(buscarUsuario(pedido.idUsuario()), buscarPlan(pedido.idPlan()), pedido);
+        PresupuestoDTO detalle = calcular(socioCobrable(pedido.idUsuario()), planCobrable(pedido.idPlan()), pedido,
+                usuarioPorEmail(emailRegistrador));
         if (pedido.totalMostrado() == null) {
             throw new IllegalArgumentException("Falta el total que se le mostró a recepción: volvé a calcular el cobro");
         }
@@ -142,16 +243,18 @@ public class PagoService {
      */
     @Transactional
     public PagoListadoDTO registrarCobroConTarjeta(CobroRequestDTO pedido, PresupuestoDTO detalle, MetodoPago metodo,
-                                                  String idMercadoPago, boolean aprobado, String emailRegistrador) {
+                                                  String idMercadoPago, boolean aprobado, String clave,
+                                                  String emailRegistrador) {
+        bloquearSocio(pedido.idUsuario());
         return pagoHistorialRepository.findByMpPaymentId(idMercadoPago)
                 .map(this::aDtoConFactura)
                 .orElseGet(() -> guardar(pedido, detalle, metodo, "MP " + idMercadoPago,
-                        aprobado ? EstadoPago.APROBADO : EstadoPago.PENDIENTE, idMercadoPago, emailRegistrador));
+                        aprobado ? EstadoPago.APROBADO : EstadoPago.PENDIENTE, idMercadoPago, clave, emailRegistrador));
     }
 
     // Guarda el cobro con su detalle; si entró aprobado, extiende la membresía. Siempre deja su factura en la cola
     private PagoListadoDTO guardar(CobroRequestDTO pedido, PresupuestoDTO detalle, MetodoPago metodoPago, String comprobante,
-                                   EstadoPago estado, String mpPaymentId, String emailRegistrador) {
+                                   EstadoPago estado, String mpPaymentId, String clave, String emailRegistrador) {
         Usuario usuario = buscarUsuario(pedido.idUsuario());
         Plan plan = buscarPlan(pedido.idPlan());
         PagoHistorial pago = PagoHistorial.builder()
@@ -162,6 +265,7 @@ public class PagoService {
                 .comprobanteNro(comprobante)
                 .estadoPago(estado)
                 .mpPaymentId(mpPaymentId)
+                .claveIdempotencia(clave == null || clave.isBlank() ? null : clave)
                 .registradoPor(usuarioPorEmail(emailRegistrador))
                 .precioLista(detalle.precioLista())
                 .descuentoNombre(detalle.descuentoNombre())
@@ -170,6 +274,10 @@ public class PagoService {
                         : detalle.matriculaBonificada() ? BigDecimal.ZERO : detalle.matriculaMonto())
                 .build();
         if (pago.getEstadoPago() == EstadoPago.APROBADO) {
+            // Con el candado de la caja: la hora del cobro es posterior a cualquier cierre que se esté haciendo
+            LocalDateTime ahora = candadoCaja.tomar();
+            pago.setFechaPago(ahora);
+            pago.setFechaAcreditacion(ahora);
             pago.setVenceMembresia(suscripcionService.extenderOcrearSuscripcion(usuario, plan).getFechaVencimiento());
         }
         PagoHistorial guardado = pagoHistorialRepository.save(pago);
@@ -193,6 +301,8 @@ public class PagoService {
         pago.setVerificadoPor(usuarioPorEmail(emailVerificador));
         pago.setFechaVerificacion(LocalDateTime.now());
         if (aprobado) {
+            // Entra en la caja ahora, que es cuando se confirmó, y no el día en que se cargó
+            pago.setFechaAcreditacion(candadoCaja.tomar());
             pago.setVenceMembresia(suscripcionService.extenderOcrearSuscripcion(pago.getUsuario(), pago.getPlan())
                     .getFechaVencimiento());
         }
@@ -212,7 +322,10 @@ public class PagoService {
         if (pagoHistorialRepository.existsByMpPaymentId(mpPaymentId)) {
             return false;
         }
+        // fechaPago es la del cobro en Mercado Pago; a la caja entra ahora, que es cuando el sistema se entera
+        LocalDateTime ahora = candadoCaja.tomar();
         facturacionService.encolarFactura(pagoHistorialRepository.save(PagoHistorial.builder()
+                .fechaAcreditacion(ahora)
                 .usuario(usuario)
                 .plan(plan)
                 .montoAbonado(monto)
@@ -224,6 +337,47 @@ public class PagoService {
                 .venceMembresia(suscripcionService.extenderOcrearSuscripcion(usuario, plan).getFechaVencimiento())
                 .build()));
         return true;
+    }
+
+    /** true si ese cobro de Mercado Pago está registrado, aprobado y sin anular. */
+    @Transactional(readOnly = true)
+    public boolean cobroAutomaticoSinAnular(String mpPaymentId) {
+        return pagoHistorialRepository.findByMpPaymentId(mpPaymentId)
+                .filter(p -> p.getEstadoPago() == EstadoPago.APROBADO && !p.isAnulado())
+                .isPresent();
+    }
+
+    /**
+     * El admin anula un cobro aprobado que se cargó por error (monto, socio o plan equivocado). El cobro queda en el
+     * historial, tachado, con quién lo anuló y por qué; se le devuelven a la membresía los días que había sumado; en
+     * la caja resta en el turno abierto (un cierre ya hecho no cambia) y, si tenía factura autorizada, se pide su nota
+     * de crédito. Un cobro "a verificar" no se anula: se rechaza.
+     */
+    @Transactional
+    public PagoListadoDTO anularPago(Long idPago, String motivo, String emailAdmin) {
+        String limpio = motivo == null ? "" : motivo.trim();
+        if (limpio.length() < 5 || limpio.length() > 200) {
+            throw new IllegalArgumentException("Escribí por qué se anula el cobro (entre 5 y 200 caracteres)");
+        }
+        PagoHistorial pago = pagoHistorialRepository.findParaActualizar(idPago)
+                .orElseThrow(() -> new NoSuchElementException("No existe el pago " + idPago));
+        if (pago.getEstadoPago() != EstadoPago.APROBADO) {
+            throw new IllegalStateException(pago.getEstadoPago() == EstadoPago.PENDIENTE
+                    ? "Ese cobro todavía está a verificar: no se anula, se rechaza" : "Ese cobro fue rechazado: no hay nada que anular");
+        }
+        if (pago.isAnulado()) {
+            throw new IllegalStateException("Ese cobro ya estaba anulado");
+        }
+        // Primero la factura: si todavía se está procesando, no se anula nada
+        facturacionService.anularFacturaDe(pago, limpio, emailAdmin);
+        LocalDateTime ahora = candadoCaja.tomar();
+        LocalDate vence = suscripcionService.quitarDias(pago.getUsuario(), pago.getPlan().getDuracionDias());
+        pago.setAnulado(true);
+        pago.setAnuladoPor(usuarioPorEmail(emailAdmin));
+        pago.setFechaAnulacion(ahora);
+        pago.setMotivoAnulacion(limpio);
+        pago.setVenceMembresia(vence);
+        return aDtoConFactura(pagoHistorialRepository.save(pago));
     }
 
     /**
@@ -264,17 +418,26 @@ public class PagoService {
         LocalDateTime inicioDia = hoy.atStartOfDay();
         LocalDateTime inicioMes = hoy.withDayOfMonth(1).atStartOfDay();
 
+        // Lo acreditado menos lo anulado, cada cosa en su fecha (igual que el turno de caja)
+        LocalDateTime sinFin = hoy.plusYears(100).atStartOfDay();
         Map<String, BigDecimal> porMetodo = new LinkedHashMap<>();
-        for (Object[] fila : pagoHistorialRepository.sumarPorMetodoDesde(inicioDia)) {
+        for (Object[] fila : pagoHistorialRepository.aprobadosPorMetodoEntre(inicioDia, sinFin)) {
             porMetodo.put(((MetodoPago) fila[0]).name(), (BigDecimal) fila[1]);
         }
+        BigDecimal anuladoHoy = BigDecimal.ZERO;
+        for (Object[] fila : pagoHistorialRepository.anuladosPorMetodoEntre(inicioDia, sinFin)) {
+            porMetodo.merge(((MetodoPago) fila[0]).name(), ((BigDecimal) fila[1]).negate(), BigDecimal::add);
+            anuladoHoy = anuladoHoy.add((BigDecimal) fila[1]);
+        }
+        BigDecimal anuladoMes = pagoHistorialRepository.anuladosPorMetodoEntre(inicioMes, sinFin).stream()
+                .map(fila -> (BigDecimal) fila[1]).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         return CajaResumenDTO.builder()
-                .ingresosHoy(pagoHistorialRepository.sumarDesde(inicioDia))
-                .cobrosHoy(pagoHistorialRepository.countByEstadoPagoAndFechaPagoGreaterThanEqual(EstadoPago.APROBADO, inicioDia))
+                .ingresosHoy(pagoHistorialRepository.sumarDesde(inicioDia).subtract(anuladoHoy))
+                .cobrosHoy(pagoHistorialRepository.countByEstadoPagoAndFechaAcreditacionGreaterThanEqual(EstadoPago.APROBADO, inicioDia))
                 .ingresosHoyPorMetodo(porMetodo)
-                .ingresosMes(pagoHistorialRepository.sumarDesde(inicioMes))
-                .cobrosMes(pagoHistorialRepository.countByEstadoPagoAndFechaPagoGreaterThanEqual(EstadoPago.APROBADO, inicioMes))
+                .ingresosMes(pagoHistorialRepository.sumarDesde(inicioMes).subtract(anuladoMes))
+                .cobrosMes(pagoHistorialRepository.countByEstadoPagoAndFechaAcreditacionGreaterThanEqual(EstadoPago.APROBADO, inicioMes))
                 .pendientesVerificar(pagoHistorialRepository.countByEstadoPago(EstadoPago.PENDIENTE))
                 .montoPendienteVerificar(pagoHistorialRepository.sumarPorEstado(EstadoPago.PENDIENTE))
                 .egresosHoy(gastoRepository.sumarDesde(inicioDia))
@@ -304,11 +467,15 @@ public class PagoService {
                 .descuentoMonto(p.getDescuentoMonto())
                 .matriculaMonto(p.getMatriculaMonto())
                 .venceMembresia(p.getVenceMembresia())
+                .anulado(p.isAnulado())
+                .anuladoPor(p.getAnuladoPor() != null ? p.getAnuladoPor().getNombreCompleto() : null)
+                .fechaAnulacion(p.getFechaAnulacion())
+                .motivoAnulacion(p.getMotivoAnulacion())
                 .build();
     }
 
     // Precio del plan - descuento (uno del catálogo o uno especial con motivo) + matrícula si corresponde
-    private PresupuestoDTO calcular(Usuario socio, Plan plan, CobroRequestDTO pedido) {
+    private PresupuestoDTO calcular(Usuario socio, Plan plan, CobroRequestDTO pedido, Usuario quien) {
         BigDecimal precio = plan.getPrecioBase().setScale(2, RoundingMode.HALF_UP);
         CobroRequestDTO.DescuentoEspecial especial = pedido.descuentoEspecial();
         if (pedido.idDescuento() != null && especial != null) {
@@ -336,6 +503,13 @@ public class PagoService {
             }
             if (monto.compareTo(precio) > 0) {
                 throw new IllegalArgumentException("El descuento no puede superar el precio del plan (" + pesos(precio) + ")");
+            }
+            // Un descuento grande (hasta el 100 %: un cobro de $0 que igual extiende la membresía) lo autoriza un admin
+            BigDecimal tope = precio.multiply(BigDecimal.valueOf(descuentoMaximoRecepcion))
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.DOWN);
+            if (quien != null && quien.getRol() != Rol.ADMIN && descuentoMaximoRecepcion < 100 && monto.compareTo(tope) > 0) {
+                throw new IllegalArgumentException("Recepción puede hacer un descuento especial de hasta el "
+                        + descuentoMaximoRecepcion + " % del plan (" + pesos(tope) + "). Uno mayor lo tiene que cargar un administrador");
             }
             descuentoNombre = "Especial: " + motivo;
             descuentoMonto = monto.setScale(2, RoundingMode.HALF_UP);
@@ -393,9 +567,38 @@ public class PagoService {
         return noCorresponde;
     }
 
+    // Lo primero de la transacción que registra un cobro: un pedido igual al mismo tiempo espera acá a que este termine
+    // y recién después busca si el cobro ya está (así lo encuentra, en lugar de registrar otro)
+    private void bloquearSocio(Long idUsuario) {
+        if (idUsuario != null) {
+            usuarioRepository.findParaActualizar(idUsuario);
+        }
+    }
+
     private Usuario buscarUsuario(Long idUsuario) {
         return usuarioRepository.findById(idUsuario)
                 .orElseThrow(() -> new NoSuchElementException("Usuario no encontrado"));
+    }
+
+    // Para un cobro nuevo: tiene que ser un socio que no esté dado de baja, y un plan que se siga vendiendo. (Un cobro
+    // que Mercado Pago ya hizo se registra igual: por eso guardar() no pasa por acá)
+    private Usuario socioCobrable(Long idUsuario) {
+        Usuario usuario = buscarUsuario(idUsuario);
+        if (usuario.getRol() != Rol.SOCIO) {
+            throw new IllegalArgumentException(usuario.getNombreCompleto() + " es del personal, no un socio: no se le cobra una membresía");
+        }
+        if (usuario.getEstado() == EstadoUsuario.CANCELADO) {
+            throw new IllegalArgumentException("El socio está dado de baja: reactivalo desde su ficha antes de cobrarle");
+        }
+        return usuario;
+    }
+
+    private Plan planCobrable(Long idPlan) {
+        Plan plan = buscarPlan(idPlan);
+        if (Boolean.FALSE.equals(plan.getActivo())) {
+            throw new IllegalArgumentException("El plan " + plan.getNombrePlan() + " está desactivado: elegí otro");
+        }
+        return plan;
     }
 
     private Plan buscarPlan(Long idPlan) {

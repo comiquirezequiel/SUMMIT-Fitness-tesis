@@ -2,6 +2,7 @@ package com.summit.backend.service;
 
 // Jackson: la librería de JSON que ya trae Spring Boot. JsonNode representa un JSON ya leído (un árbol de nodos)
 // y ObjectMapper convierte entre objetos Java y texto JSON. No hizo falta agregar ninguna dependencia nueva.
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 // Lombok: @Slf4j genera automáticamente el campo "log" para escribir mensajes en la consola del servidor.
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 // Semaphore: una "barrera" de concurrencia que limita cuántos hilos pueden entrar a la vez a una sección de código.
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /**
  * ADAPTADOR HACIA LA IA LOCAL (Ollama).
@@ -33,10 +35,17 @@ import java.util.concurrent.Semaphore;
  * <p>
  * <b>Qué es Ollama:</b> un programa que corre en la misma computadora del
  * gimnasio y "sirve" modelos de
- * lenguaje (en nuestro caso gemma4:12b) a través de una API HTTP en
+ * lenguaje a través de una API HTTP en
  * http://localhost:11434. El backend le
  * habla igual que un navegador le habla a un servidor web: le manda un pedido
  * JSON y recibe una respuesta JSON.
+ * </p>
+ *
+ * <p>
+ * <b>Dos modelos:</b> uno con visión (summit.ia.modelo, por defecto qwen3-vl:2b-instruct) que lee el
+ * certificado desde la imagen, y uno solo de texto, más liviano y rápido (summit.ia.modelo-texto, por defecto
+ * qwen2.5:1.5b), que completa el médico y las patologías a partir del texto del OCR. Los dos se eligieron
+ * midiendo con 120 aptos de prueba en una PC de 8 GB sin placa de video.
  * </p>
  *
  * <p>
@@ -73,9 +82,17 @@ public class OllamaClient {
     // Dirección del servidor de Ollama (summit.ia.url). Por defecto
     // http://localhost:11434.
     private final String url;
-    // Nombre del modelo a usar (summit.ia.modelo), por ejemplo "gemma4:12b". Se
+    // Nombre del modelo con visión (summit.ia.modelo), por ejemplo "qwen3-vl:2b-instruct". Se
     // puede cambiar sin tocar código.
     private final String modelo;
+    // Modelo solo de texto (summit.ia.modelo-texto), por ejemplo "qwen2.5:1.5b": lee el texto del OCR.
+    private final String modeloTexto;
+    // Penalización por repetir texto (summit.ia.penalizacion-repeticion) en el modelo con visión. Un modelo chico
+    // a veces repite la misma frase hasta llenar la respuesta (pasó con qwen3-vl:2b en "señales de alerta");
+    // 1.15 lo evita. 0 = no se envía.
+    private final double penalizacionRepeticion;
+    // Cuánto espera un pedido a que termine el anterior (summit.ia.espera-turno-segundos).
+    private final long esperaTurnoSegundos;
     // Tiempo máximo de espera de una respuesta (summit.ia.timeout-segundos). Un
     // análisis de imagen tarda 20-60 s,
     // por eso el límite es generoso (180 s): si se supera, se avisa en lugar de
@@ -89,12 +106,10 @@ public class OllamaClient {
     // (3 segundos) en lugar de esperar el timeout completo de la respuesta.
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
-    // Un pedido por vez: el modelo ocupa casi toda la memoria de la placa de video
-    // Semaphore(1) = un solo "permiso". Dos análisis simultáneos competirían por la
-    // misma GPU (8 GB) y
-    // podrían volverse muy lentos o fallar por falta de memoria. Con un permiso, el
-    // segundo pedido recibe un
-    // aviso inmediato ("está procesando otro pedido") en lugar de quedar trabado.
+    // Un pedido por vez: el modelo ocupa buena parte de la memoria (y, sin placa de video, todo el procesador).
+    // Semaphore(1) = un solo "permiso". Dos análisis simultáneos competirían por los mismos recursos y
+    // podrían volverse muy lentos o fallar por falta de memoria. Las lecturas se completan en segundo plano,
+    // así que un pedido espera su turno (hasta summit.ia.espera-turno-segundos) en lugar de fallar enseguida.
     private final Semaphore turno = new Semaphore(1);
 
     /**
@@ -106,14 +121,20 @@ public class OllamaClient {
     public OllamaClient(ObjectMapper mapper,
             @Value("${summit.ia.url}") String url,
             @Value("${summit.ia.modelo}") String modelo,
+            @Value("${summit.ia.modelo-texto:qwen2.5:1.5b}") String modeloTexto,
             @Value("${summit.ia.timeout-segundos:180}") long timeoutSegundos,
+            @Value("${summit.ia.penalizacion-repeticion:1.15}") double penalizacionRepeticion,
+            @Value("${summit.ia.espera-turno-segundos:120}") long esperaTurnoSegundos,
             @Value("${summit.ia.habilitada:true}") boolean habilitada) {
         this.mapper = mapper;
         // Se quita la barra final (si la hay) para que al concatenar "/api/generate" no
         // quede "//api/generate".
         this.url = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
         this.modelo = modelo;
+        this.modeloTexto = modeloTexto;
         this.timeout = Duration.ofSeconds(timeoutSegundos);
+        this.penalizacionRepeticion = penalizacionRepeticion;
+        this.esperaTurnoSegundos = esperaTurnoSegundos;
         this.habilitada = habilitada;
     }
 
@@ -123,7 +144,7 @@ public class OllamaClient {
      * Java genera solo
      * el constructor, los getters, equals y toString. Se envía tal cual al frontend
      * como JSON:
-     * {"disponible": true, "modelo": "gemma4:12b", "motivo": null}.
+     * {"disponible": true, "modelo": "qwen3-vl:2b-instruct", "motivo": null}.
      */
     public record Estado(boolean disponible, String modelo, String motivo) {
     }
@@ -148,6 +169,43 @@ public class OllamaClient {
         return modelo;
     }
 
+    public String getModeloTexto() {
+        return modeloTexto;
+    }
+
+    public boolean isHabilitada() {
+        return habilitada;
+    }
+
+    /** true si Ollama responde y tiene descargado el modelo de texto (si no, se usa el de visión). */
+    public boolean textoDisponible() {
+        if (!habilitada) {
+            return false;
+        }
+        try {
+            return tieneModelo(modeloTexto);
+        } catch (IOException | JacksonException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    // GET /api/tags lista los modelos descargados: {"models": [{"name": "qwen2.5:1.5b", "model": ...}, ...]}.
+    // Se compara "name" y "model" porque según la versión de Ollama viene en uno u otro campo.
+    private boolean tieneModelo(String nombre) throws IOException, InterruptedException {
+        HttpRequest pedido = HttpRequest.newBuilder(URI.create(url + "/api/tags"))
+                .timeout(Duration.ofSeconds(3)).GET().build();
+        JsonNode modelos = mapper.readTree(http.send(pedido, HttpResponse.BodyHandlers.ofString()).body()).path("models");
+        for (JsonNode m : modelos) {
+            if (nombre.equals(m.path("name").asText()) || nombre.equals(m.path("model").asText())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Si el asistente se puede usar: Ollama responde y tiene descargado el modelo
      * configurado.
@@ -164,26 +222,14 @@ public class OllamaClient {
             return new Estado(false, modelo, "El asistente de IA está deshabilitado en la configuración");
         }
         try {
-            // 2) GET /api/tags es el endpoint de Ollama que lista los modelos descargados.
-            // Timeout corto (3 s) porque es una consulta liviana.
-            HttpRequest pedido = HttpRequest.newBuilder(URI.create(url + "/api/tags"))
-                    .timeout(Duration.ofSeconds(3)).GET().build();
-            // La respuesta tiene la forma {"models": [{"name": "gemma4:12b", "model":
-            // "gemma4:12b", ...}, ...]}
-            JsonNode modelos = mapper.readTree(http.send(pedido, HttpResponse.BodyHandlers.ofString()).body())
-                    .path("models");
-            // 3) Se busca el modelo configurado en la lista (se compara "name" y "model"
-            // porque según la versión
-            // de Ollama puede venir en uno u otro campo).
-            for (JsonNode m : modelos) {
-                if (modelo.equals(m.path("name").asText()) || modelo.equals(m.path("model").asText())) {
-                    return new Estado(true, modelo, null);
-                }
+            // 2) Se busca el modelo configurado entre los descargados (consulta liviana, 3 s como máximo).
+            if (tieneModelo(modelo)) {
+                return new Estado(true, modelo, null);
             }
-            // 4) Ollama está, pero el modelo no: se indica el comando exacto para
+            // 3) Ollama está, pero el modelo no: se indica el comando exacto para
             // descargarlo.
             return new Estado(false, modelo, "Falta descargar el modelo " + modelo + " (ollama pull " + modelo + ")");
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             // No se pudo conectar: lo más común es que no se haya ejecutado "ollama serve".
             return new Estado(false, modelo, "Ollama no está corriendo en " + url);
         } catch (InterruptedException e) {
@@ -219,21 +265,48 @@ public class OllamaClient {
      *         leer
      */
     public JsonNode generarJson(String prompt, List<String> imagenes, Map<String, Object> esquema) {
+        Map<String, Object> opciones = new LinkedHashMap<>();
+        // temperature 0 = respuestas deterministas: ante el mismo certificado, la misma lectura.
+        // Para extraer datos se quiere precisión, no creatividad.
+        opciones.put("temperature", 0);
+        if (penalizacionRepeticion > 0) {
+            opciones.put("repeat_penalty", penalizacionRepeticion);
+            opciones.put("repeat_last_n", 256);
+        }
+        opciones.put("num_predict", 1200);   // tope de seguridad por si igual repite
+        return generar(modelo, prompt, imagenes, esquema, opciones);
+    }
+
+    /**
+     * Lo mismo con el modelo solo de texto (summit.ia.modelo-texto): para leer el texto que sacó el OCR.
+     * Mismas opciones con que se midió: contexto de 4096 y respuesta de hasta 400 tokens.
+     */
+    public JsonNode generarJsonTexto(String prompt, Map<String, Object> esquema) {
+        return generar(modeloTexto, prompt, List.of(), esquema,
+                Map.of("temperature", 0, "num_ctx", 4096, "num_predict", 400));
+    }
+
+    private JsonNode generar(String modeloUsado, String prompt, List<String> imagenes, Map<String, Object> esquema,
+                             Map<String, Object> opciones) {
         if (!habilitada) {
             throw new IaNoDisponibleException("El asistente de IA está deshabilitado en la configuración");
         }
-        // tryAcquire() (y no acquire()): si ya hay otro análisis en curso, NO se
-        // espera; se avisa enseguida.
-        // Esperar dejaría hilos del servidor bloqueados hasta 3 minutos.
-        if (!turno.tryAcquire()) {
-            throw new IaNoDisponibleException(
-                    "El asistente de IA está procesando otro pedido: probá de nuevo en unos segundos");
+        // Las lecturas corren en segundo plano: si hay otro pedido en curso, se espera el turno
+        // (con un límite, para no quedar trabado si algo falla).
+        try {
+            if (!turno.tryAcquire(esperaTurnoSegundos, TimeUnit.SECONDS)) {
+                throw new IaNoDisponibleException(
+                        "El asistente de IA está procesando otro pedido: probá de nuevo en unos segundos");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IaNoDisponibleException("Se interrumpió el pedido al asistente de IA");
         }
         try {
             // Cuerpo del pedido a Ollama. Se usa LinkedHashMap para conservar el orden de
             // las claves (solo legibilidad).
             Map<String, Object> cuerpo = new LinkedHashMap<>();
-            cuerpo.put("model", modelo); // qué modelo usar
+            cuerpo.put("model", modeloUsado); // qué modelo usar
             cuerpo.put("prompt", prompt); // las instrucciones
             if (!imagenes.isEmpty()) {
                 // Para modelos con visión (gemma4 lo es), las imágenes viajan en base64 en el
@@ -244,10 +317,7 @@ public class OllamaClient {
             cuerpo.put("stream", false); // la respuesta completa de una vez (no palabra por palabra)
             cuerpo.put("think", false); // sin razonamiento previo: responde mucho más rápido
             cuerpo.put("keep_alive", "10m"); // el modelo queda cargado para el próximo pedido
-            // temperature 0 = respuestas deterministas: ante el mismo certificado, la misma
-            // lectura.
-            // Para extraer datos se quiere precisión, no creatividad.
-            cuerpo.put("options", Map.of("temperature", 0));
+            cuerpo.put("options", opciones);
 
             // POST /api/generate: el endpoint de Ollama para generar una respuesta a partir
             // de un prompt.
@@ -273,6 +343,11 @@ public class OllamaClient {
             // se lo vuelve a leer para devolver un árbol de nodos que AsistenteIaService
             // puede recorrer.
             return mapper.readTree(datos.path("response").asText());
+        } catch (JacksonException e) {
+            // En Jackson 3 los errores de JSON no son IOException: una respuesta cortada (el modelo llegó al tope de
+            // largo) o que no es JSON llegaba al usuario como "error interno". Se informa como cualquier falla de la IA.
+            log.warn("La respuesta de Ollama no es un JSON válido", e);
+            throw new IaNoDisponibleException("La respuesta del asistente de IA no se pudo leer: probá de nuevo");
         } catch (HttpTimeoutException e) {
             // Se superó summit.ia.timeout-segundos.
             throw new IaNoDisponibleException("El asistente de IA tardó demasiado en responder");

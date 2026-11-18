@@ -38,6 +38,15 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
+		<!-- Migraciones del esquema: cada versión lleva sus cambios de base en db/migration y Hibernate solo valida -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-mysql</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>com.mysql</groupId>
 			<artifactId>mysql-connector-j</artifactId>
@@ -85,6 +94,20 @@
 			<groupId>org.bouncycastle</groupId>
 			<artifactId>bcpkix-jdk18on</artifactId>
 			<version>1.86</version>
+		</dependency>
+		<!-- OCR de certificados (camino rápido del asistente): los modelos PP-OCR de PaddleOCR (Apache 2.0) en
+		     formato ONNX, los mismos que usa RapidOCR. ONNX Runtime (Microsoft, MIT) los ejecuta en el procesador
+		     sin Python; OpenCV (Apache 2.0, empaquetado por OpenPnP con sus binarios nativos) prepara la imagen y
+		     ubica los renglones (contornos, rectángulos rotados, perspectiva). -->
+		<dependency>
+			<groupId>com.microsoft.onnxruntime</groupId>
+			<artifactId>onnxruntime</artifactId>
+			<version>1.31.1</version>
+		</dependency>
+		<dependency>
+			<groupId>org.openpnp</groupId>
+			<artifactId>opencv</artifactId>
+			<version>4.9.0-0</version>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

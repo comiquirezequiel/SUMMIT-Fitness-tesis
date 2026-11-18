@@ -186,7 +186,7 @@ flowchart TD
 | `/login` | `Login` | Pública |
 | `/cambiar-password`, `/olvide-password`, `/restablecer` | Pantallas de la cuenta | Públicas (la primera exige token en el backend) |
 | `/` (índice) | `Inicio` → `Dashboard` | `ProtectedRoute` |
-| `/socios`, `/socios/nuevo`, `/socios/importar`, `/socios/tareas`, `/socios/estado` | Socios, alta, importación, tareas de seguimiento, estado de socios | `ProtectedRoute` |
+| `/socios`, `/socios/nuevo`, `/socios/importar`, `/socios/tareas`, `/socios/estado`, `/socios/aptos` | Socios, alta, importación, tareas de seguimiento, estado de socios, aptos a revisar | `ProtectedRoute` |
 | `/caja` | Caja (cobros, gastos, cierres y facturas en pestañas) | `ProtectedRoute` |
 | `/planes` | Membresías | `ProtectedRoute` |
 | `/entrenamiento/rutinas`, `/entrenamiento/ejercicios` | Rutinas (con el constructor) y catálogo de ejercicios | `ProtectedRoute` |
@@ -231,13 +231,13 @@ flowchart TD
 ### 2.10. [`Sidebar.jsx`](../../summit-frontend/src/components/Sidebar.jsx)
 
 - **Propósito**: Menú lateral con las opciones que ve cada rol.
-- **Relaciones**: `usuarioActual`, `cerrarSesion`, `useTareasPendientes` (`services/seguimiento.js`), `useAvisoFacturacion` (`services/facturacion.js`) y `useFunciones`.
+- **Relaciones**: `usuarioActual`, `cerrarSesion`, `useTareasPendientes` (`services/seguimiento.js`), `useAptosPendientes` (`services/certificados.js`), `useAvisoFacturacion` (`services/facturacion.js`) y `useFunciones`.
 
 #### Constantes
 | Nombre | Contenido |
 | :--- | :--- |
 | `STAFF`, `TODOS` | `['ADMIN', 'RECEPCION']` y `['ADMIN', 'RECEPCION', 'PROFESOR']`. |
-| `BLOQUES` | Cuatro bloques separados por una línea fina: (1) Socios (todos), Tareas de seguimiento (staff, `contador: 'tareas'`), Estado de socios (staff); (2) Caja & Pagos (staff, `contador: 'facturas'`), Membresías (staff); (3) Rutinas (ADMIN y PROFESOR), Ejercicios (todos), Clases (todos); (4) Configuración y reglas (staff), Gestión de personal (ADMIN). Los roles son los mismos permisos que exige el backend. |
+| `BLOQUES` | Cuatro bloques separados por una línea fina: (1) Socios (todos), Tareas de seguimiento (staff, `contador: 'tareas'`), Estado de socios (staff), Aptos a revisar (todos, `contador: 'aptos'`); (2) Caja & Pagos (staff, `contador: 'facturas'`), Membresías (staff); (3) Rutinas (ADMIN y PROFESOR), Ejercicios (todos), Clases (todos); (4) Configuración y reglas (staff), Gestión de personal (ADMIN). Los roles son los mismos permisos que exige el backend. |
 | `DATOS_GIMNASIO` | Opción "Datos del gimnasio" (ADMIN), abajo de todo junto a Cerrar sesión. |
 
 #### Funciones y componentes internos
@@ -245,7 +245,7 @@ flowchart TD
 2. **`Globito({ cantidad })`**: número en un círculo; muestra `99+` si pasa de 99.
 3. **`Opcion({ opcion, activa, contadores, onNavigate })`**: `NavLink` con el ícono, el texto y, si la opción tiene contador mayor a 0, el globito. La activa lleva fondo bordó claro y un filete de cobre a la izquierda (`shadow-[inset_3px_0_0_#cd7f32]`).
 4. **Componente `Sidebar({ isOpen, setIsOpen })`**:
-   - `contadores.tareas` = tareas de seguimiento pendientes (solo se piden para el staff); `contadores.facturas` = comprobantes rechazados + inciertos (solo con la factura electrónica prendida).
+   - `contadores.tareas` = tareas de seguimiento pendientes (solo se piden para el staff); `contadores.facturas` = comprobantes rechazados + inciertos (solo con la factura electrónica prendida); `contadores.aptos` = certificados médicos que esperan la revisión de un profesor.
    - `bloques` = cada bloque filtrado por el rol, sin los que quedan vacíos.
    - Si el rol es staff, arriba aparece el acceso al **Dashboard**.
    - En el celular el menú se desliza (`-translate-x-full` / `translate-x-0`); `alNavegar` lo cierra al elegir una opción.

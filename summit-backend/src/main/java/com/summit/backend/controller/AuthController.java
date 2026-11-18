@@ -42,6 +42,15 @@ public class AuthController {
         return authService.cambiarPassword(auth.getName(), datos.get("actual"), datos.get("nueva"));
     }
 
+    /** Cierra la sesión: el token con el que se llama (y los anteriores de esa cuenta) deja de servir. */
+    @PostMapping("/logout")
+    public Map<String, String> logout(Authentication auth) {
+        if (auth != null) {
+            authService.cerrarSesion(auth.getName());
+        }
+        return Map.of("mensaje", "Sesión cerrada");
+    }
+
     /**
      * Qué funciones opcionales están activas, para que el frontend muestre solo esas: "¿Olvidaste tu contraseña?"
      * por email (hace falta un correo saliente configurado), la factura electrónica de ARCA (summit.arca.habilitada)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Search, MessageCircle, Plus, RefreshCw, X, Check } from 'lucide-react';
 import Modal from '../components/Modal';
-import Campo, { inputClass, botonPrimario, botonSecundario } from '../components/Campo';
+import Campo, { inputClass, botonPrimario, botonSecundario, sinSugerencias } from '../components/Campo';
 import {
   CANALES, TIPOS_TAREA, actualizarTareasPendientes, crearTarea, generarTareas, listarTareas, mensajeTarea, resolverTarea,
   textoCanal,
@@ -9,6 +9,7 @@ import {
 import { datosDelGimnasio } from '../components/pdf';
 import { apiFetch } from '../services/api';
 import { enlaceWhatsApp } from '../utils/whatsapp';
+import { notificar } from '../utils/notificar';
 import { diasHasta, formatFecha, formatFechaHora, hoyIso } from '../utils/formato';
 
 const ESTADOS_RESUELTA = {
@@ -70,7 +71,7 @@ const NuevaTareaModal = ({ onClose, onCreada }) => {
             </div>
           ) : (
             <>
-              <input autoFocus value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscá por nombre o DNI" className={inputClass} />
+              <input autoFocus {...sinSugerencias} value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscá por nombre o DNI" className={inputClass} />
               {resultados.length > 0 && (
                 <ul className="mt-1 border border-slate-200 rounded-lg divide-y divide-slate-100">
                   {resultados.map(s => (
@@ -99,7 +100,7 @@ const NuevaTareaModal = ({ onClose, onCreada }) => {
 };
 
 /**
- * Tareas de seguimiento: a quién hay que contactar y por qué (cuota por vencer o vencida, apto por vencer, socio que no
+ * Tareas de seguimiento: a quién hay que contactar y por qué (cuota vencida, apto por vencer, socio que no
  * viene, o lo que cargue el equipo). Las automáticas se generan solas y se resuelven solas cuando el socio renueva,
  * trae el apto o vuelve. Cada una tiene su mensaje de WhatsApp listo.
  */
@@ -143,7 +144,7 @@ const TareasCRM = () => {
       cargar();
     } catch (err) {
       if (estado === 'HECHA') setResolviendo(r => ({ ...r, enviando: false, error: err.message }));
-      else setError(err.message);
+      else notificar.error(err.message);
     }
   };
 
@@ -192,7 +193,7 @@ const TareasCRM = () => {
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setTipo(null)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${!tipo ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'}`}>Todas</button>
-            {Object.entries(TIPOS_TAREA).map(([clave, t]) => (
+            {Object.entries(TIPOS_TAREA).filter(([, t]) => !t.sinFiltro).map(([clave, t]) => (
               <button key={clave} onClick={() => setTipo(clave)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${tipo === clave ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'}`}>
                 {t.texto}
@@ -201,7 +202,7 @@ const TareasCRM = () => {
           </div>
           <div className="relative md:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar por socio o tarea..."
+            <input {...sinSugerencias} value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar por socio o tarea..."
               className="pl-8 pr-3 py-1.5 w-full border border-slate-200 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-100" />
           </div>
         </div>

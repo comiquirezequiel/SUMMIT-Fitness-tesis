@@ -38,25 +38,49 @@ export const estadoIa = () => {
   return estadoCacheado;
 };
 
+// La lectura de un certificado es en dos etapas: el backend responde enseguida y la completa en segundo plano.
+// - PARCIAL: el OCR ya leyó los datos críticos (paciente, DNI, matrícula, fecha y apto); falta el médico, las
+//   patologías y las indicaciones (las lee un modelo de texto en ~10 s).
+// - LEYENDO: el OCR no alcanzó (letra a mano, foto mala) y el modelo con visión lee todo (~1 minuto sin placa de video).
+// - COMPLETA o ERROR: terminó.
+// Se pregunta cada pocos segundos cómo sigue. alAvanzar(lectura) se llama con la lectura PARCIAL, para mostrar
+// los datos críticos sin esperar al resto. Se devuelve { ok, datos } con la lectura COMPLETA, o { ok: false, error }.
+// PARCIAL se completa en ~10 s: se pregunta seguido. LEYENDO tarda más de un minuto: se pregunta más espaciado.
+const ESPERA_PARCIAL = 1500;
+const ESPERA_LEYENDO = 3000;
+const ESPERA_MAXIMA = 10 * 60 * 1000;   // 10 minutos: después se da por perdida
+const seguirLectura = async (primera, alAvanzar) => {
+  let r = primera;
+  const limite = Date.now() + ESPERA_MAXIMA;
+  while (r.ok && (r.datos.estado === 'PARCIAL' || r.datos.estado === 'LEYENDO')) {
+    if (r.datos.estado === 'PARCIAL') alAvanzar?.(r.datos);
+    if (Date.now() > limite) return { ok: false, error: 'La lectura tardó demasiado: probá de nuevo' };
+    const espera = r.datos.estado === 'PARCIAL' ? ESPERA_PARCIAL : ESPERA_LEYENDO;
+    await new Promise(listo => setTimeout(listo, espera));
+    const id = r.datos.idLectura;
+    r = await llamar(() => apiFetch(`/ia/lecturas/${id}`), 'No se pudo seguir la lectura del certificado');
+  }
+  if (r.ok && r.datos.estado === 'ERROR') return { ok: false, error: r.datos.error || 'No se pudo leer el certificado' };
+  return r;
+};
+
 // Lee un certificado ANTES de subirlo: no guarda nada. Con el DNI del socio avisa si el certificado es de otra persona
 // FormData = el formato de los formularios con archivos (multipart/form-data). apiFetch detecta que el cuerpo
 // es FormData y NO le pone "Content-Type: application/json" (el navegador arma el encabezado correcto).
-export const analizarArchivo = (archivo, dni) => {
+export const analizarArchivo = async (archivo, dni, alAvanzar) => {
   const datos = new FormData();
   datos.append('archivo', archivo);
   if (dni) datos.append('dni', dni);
-  return llamar(() => apiFetch('/ia/certificados/analizar', { method: 'POST', body: datos }), 'No se pudo analizar el certificado');
+  const r = await llamar(() => apiFetch('/ia/certificados/analizar', { method: 'POST', body: datos }), 'No se pudo analizar el certificado');
+  return seguirLectura(r, alAvanzar);
 };
 
 // Lee un certificado que ya está guardado en la ficha del socio (el backend lo busca en el disco).
-export const analizarCertificado = (idSocio, idCertificado) =>
-  llamar(() => apiFetch(`/ia/socios/${idSocio}/certificados/${idCertificado}/analizar`, { method: 'POST' }),
+export const analizarCertificado = async (idSocio, idCertificado, alAvanzar) => {
+  const r = await llamar(() => apiFetch(`/ia/socios/${idSocio}/certificados/${idCertificado}/analizar`, { method: 'POST' }),
     'No se pudo analizar el certificado');
-
-// Ejercicios del catálogo que el socio debería evitar (regla firme + sugerencias de la IA).
-export const ejerciciosAEvitar = (idSocio) =>
-  llamar(() => apiFetch(`/ia/socios/${idSocio}/ejercicios-a-evitar`, { method: 'POST' }),
-    'No se pudieron obtener las sugerencias');
+  return seguirLectura(r, alAvanzar);
+};
 
 // Guarda en el certificado lo que confirmó el personal
 // Es el paso de "supervisión humana": la IA nunca guarda sola; esto se llama desde el botón "Guardar en la ficha".

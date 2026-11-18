@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useCarga } from '../hooks/useCarga';
-import { AlertTriangle, RefreshCw, Download, MessageCircle, Clock, Users, CheckCircle2, Phone } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Download, MessageCircle, Clock, Users, Phone } from 'lucide-react';
 import Encabezado from '../components/Encabezado';
 import { Buscador, botonHerramienta, selectorHerramienta } from '../components/Campo';
 import { CANALES, mensajeInactivo, obtenerInactividad, registrarContacto, textoCanal } from '../services/seguimiento';
 import { datosDelGimnasio } from '../components/pdf';
 import { enlaceWhatsApp } from '../utils/whatsapp';
+import { notificar } from '../utils/notificar';
 import { descargarCsv, formatFecha, formatFechaHora } from '../utils/formato';
 
 const NIVELES = {
@@ -36,7 +37,6 @@ const Inactividad = () => {
   const [busqueda, setBusqueda] = useState('');
   const [gimnasio, setGimnasio] = useState(null);
   const [contacto, setContacto] = useState(null); // { idSocio, canal, nota, enviando, error }
-  const [aviso, setAviso] = useState('');
   const { datos, error, cargando, cargar } = useCarga(() => obtenerInactividad(minDias), [minDias]);
 
   useEffect(() => { datosDelGimnasio().then(g => setGimnasio(g?.nombre || null)); }, []);
@@ -46,7 +46,7 @@ const Inactividad = () => {
     try {
       await registrarContacto({ idSocio: contacto.idSocio, canal: contacto.canal, nota: contacto.nota.trim() || null });
       const socio = datos.socios.find(s => s.idSocio === contacto.idSocio);
-      setAviso(`Contacto con ${socio?.nombreCompleto} registrado.`);
+      notificar.exito(`Contacto con ${socio?.nombreCompleto} registrado.`);
       setContacto(null);
       cargar();
     } catch (err) {
@@ -93,7 +93,6 @@ const Inactividad = () => {
       </div>
 
       {error && <div className="px-3 py-2 rounded-lg bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
-      {aviso && <div className="px-3 py-2 rounded-lg bg-emerald-50 text-emerald-700 text-sm font-medium flex items-center gap-2"><CheckCircle2 className="w-4 h-4" /> {aviso}</div>}
 
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         <div className="px-3 py-2 border-b border-slate-200 flex flex-col md:flex-row gap-2 md:items-center justify-between">

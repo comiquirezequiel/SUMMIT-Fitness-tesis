@@ -5,7 +5,8 @@ import jakarta.persistence.*;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "suscripciones")
+@Table(name = "suscripciones",
+        indexes = @Index(name = "idx_susc_usuario_activa", columnList = "usuario_id, activa, fecha_vencimiento"))
 @Getter
 @Setter
 @NoArgsConstructor

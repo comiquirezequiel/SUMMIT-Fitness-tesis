@@ -2,12 +2,12 @@
 @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Inter:wght@300;400;500&display=swap');
 
 /* ─────────────────────────────────────────────
-   CONTENEDOR CATÁLOGO (TEMA CLARO)
+   CONTENEDOR CATÁLOGO (colores de la app: con el modo oscuro, var(--color-*) cambia solo)
 ───────────────────────────────────────────── */
 .catalogo-humano-wrapper {
     font-family: 'Inter', system-ui, sans-serif;
-    background-color: #ffffff;
-    color: #1e293b;
+    background-color: var(--color-white, #fff);
+    color: var(--color-slate-800, #1e293b);
     border-radius: 1rem;
     overflow: hidden;
     position: relative;
@@ -15,7 +15,7 @@
     height: calc(100vh - 7.5rem);
     min-height: 650px;
     box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.07), 0 1px 2px -1px rgb(0 0 0 / 0.07);
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--color-slate-200, #e2e8f0);
     /* El modelo se acomoda al lugar que tiene (la pantalla o una ventana), no al ancho de la pantalla: ver el final */
     container: catalogo / inline-size;
 }
@@ -37,7 +37,7 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    background: #f8fafc;
+    background: var(--color-slate-50, #f8fafc);
     overflow: hidden;
     transition: flex 0.6s cubic-bezier(0.77, 0, 0.175, 1);
 }
@@ -112,9 +112,9 @@
 ───────────────────────────────────────────── */
 #tooltip-zona {
     position: fixed;
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
-    color: #1d4ed8;
+    background: var(--color-white, #fff);
+    border: 1px solid var(--color-slate-300, #cbd5e1);
+    color: var(--color-blue-700, #1d4ed8);
     font-family: 'Rajdhani', sans-serif;
     font-size: 0.85rem;
     font-weight: 700;
@@ -143,9 +143,9 @@
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%) translateY(12px);
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    color: #2563eb;
+    background: var(--color-blue-50, #eff6ff);
+    border: 1px solid var(--color-blue-200, #bfdbfe);
+    color: var(--color-blue-600, #2563eb);
     font-family: 'Rajdhani', sans-serif;
     font-size: 0.8rem;
     font-weight: 700;
@@ -172,9 +172,9 @@
     position: absolute;
     top: 20px;
     left: 20px;
-    background: #ffffff;
-    color: #334155;
-    border: 1px solid #cbd5e1;
+    background: var(--color-white, #fff);
+    color: var(--color-slate-700, #334155);
+    border: 1px solid var(--color-slate-300, #cbd5e1);
     padding: 8px 16px;
     border-radius: 8px;
     cursor: pointer;
@@ -195,9 +195,9 @@
 }
 
 .btn-volver:hover {
-    background: #2563eb;
+    background: var(--color-blue-600, #2563eb);
     color: #ffffff;
-    border-color: #2563eb;
+    border-color: var(--color-blue-600, #2563eb);
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
 }
 
@@ -315,14 +315,14 @@
 #abductores            { fill: #FCD34D; }
 
 /* ─────────────────────────────────────────────
-   COLUMNA DE INFORMACIÓN — DESKTOP (TEMA CLARO)
+   COLUMNA DE INFORMACIÓN — DESKTOP
 ───────────────────────────────────────────── */
 .columna-lista {
     width: 0;
     overflow: hidden;
     opacity: 0;
-    background: #ffffff;
-    border-left: 1px solid #e2e8f0;
+    background: var(--color-white, #fff);
+    border-left: 1px solid var(--color-slate-200, #e2e8f0);
     display: flex;
     flex-direction: column;
     padding: 0;
@@ -332,8 +332,9 @@
 }
 
 .columna-lista.visible {
-    /* Con poco lugar (tablet acostada) el panel y el modelo se reparten mitad y mitad */
-    width: min(420px, 50%);
+    /* Ancho para dos columnas de ejercicios; con poco lugar (tablet acostada) el panel se lleva un poco más de la
+       mitad, porque el dibujo del músculo se achica sin perder nada */
+    width: min(560px, 55%);
     min-width: 0;
     opacity: 1;
     padding: 36px 30px;
@@ -347,7 +348,7 @@
 ───────────────────────────────────────────── */
 .panel-header {
     margin-bottom: 24px;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--color-slate-200, #e2e8f0);
     padding-bottom: 18px;
 }
 
@@ -356,14 +357,14 @@
     font-family: 'Rajdhani', sans-serif;
     font-size: 1.7rem;
     font-weight: 700;
-    color: #1e293b;
+    color: var(--color-slate-800, #1e293b);
     letter-spacing: 0.02em;
     line-height: 1.2;
 }
 
 .panel-subtitulo {
     font-size: 0.75rem;
-    color: #64748b;
+    color: var(--color-slate-500, #64748b);
     text-transform: uppercase;
     letter-spacing: 0.12em;
     font-weight: 700;
@@ -373,7 +374,7 @@
     flex: 1;
     overflow-y: auto;
     scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
+    scrollbar-color: var(--color-slate-300, #cbd5e1) transparent;
 }
 
 /* Solo el texto del músculo y la instrucción: lo que se agrega al panel (contenidoExtra) usa sus propios estilos */
@@ -385,11 +386,11 @@
 .instruccion-inicial div {
     font-size: 0.95rem;
     line-height: 1.75;
-    color: #475569;
+    color: var(--color-slate-600, #475569);
 }
 
 .info-mecanica strong {
-    color: #0f172a;
+    color: var(--color-slate-900, #0f172a);
     font-weight: 700;
 }
 
@@ -402,7 +403,7 @@
     height: 100%;
     text-align: center;
     gap: 12px;
-    color: #94a3b8;
+    color: var(--color-slate-400, #94a3b8);
     font-size: 0.92rem;
     padding: 20px;
 }
@@ -410,7 +411,7 @@
 .instruccion-inicial .icono {
     font-size: 2.5rem;
     opacity: 0.6;
-    color: #64748b;
+    color: var(--color-slate-500, #64748b);
 }
 
 /* ─────────────────────────────────────────────
@@ -419,14 +420,14 @@
 .leyenda {
     margin-top: 24px;
     padding-top: 20px;
-    border-top: 1px solid #e2e8f0;
+    border-top: 1px solid var(--color-slate-200, #e2e8f0);
 }
 
 .leyenda-titulo {
     font-size: 0.75rem;
     text-transform: uppercase;
     letter-spacing: 0.12em;
-    color: #64748b;
+    color: var(--color-slate-500, #64748b);
     margin-bottom: 12px;
     font-weight: 700;
 }
@@ -437,15 +438,15 @@
     gap: 10px;
     padding: 7px 10px;
     font-size: 0.85rem;
-    color: #475569;
+    color: var(--color-slate-600, #475569);
     cursor: pointer;
     border-radius: 6px;
     transition: all 0.2s ease;
 }
 
 .leyenda-item:hover { 
-    color: #0f172a;
-    background: #f1f5f9;
+    color: var(--color-slate-900, #0f172a);
+    background: var(--color-slate-100, #f1f5f9);
 }
 
 .leyenda-dot {
@@ -469,7 +470,7 @@
         min-width: 100% !important;
         flex: 1;
         border-left: none;
-        border-top: 1px solid #e2e8f0;
+        border-top: 1px solid var(--color-slate-200, #e2e8f0);
         padding: 20px 15px;
     }
     .btn-volver {
@@ -501,7 +502,7 @@
         flex: 1;
         min-height: 0;
         border-left: none;
-        border-top: 1px solid #e2e8f0;
+        border-top: 1px solid var(--color-slate-200, #e2e8f0);
         padding: 16px 15px;
     }
     .panel-header {

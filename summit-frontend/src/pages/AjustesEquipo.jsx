@@ -7,6 +7,8 @@ import RestablecerPasswordModal from '../components/RestablecerPasswordModal';
 import { apiFetch } from '../services/api';
 import { usuarioActual } from '../utils/formato';
 import { ESTADOS_USUARIO } from '../utils/constantes';
+import { confirmar } from '../utils/confirmar';
+import { notificar } from '../utils/notificar';
 
 const ROLES = {
   ADMIN: { texto: 'Administrador', clase: 'bg-violet-50 text-violet-700 border-violet-200' },
@@ -35,6 +37,7 @@ const NuevoMiembroModal = ({ onClose, onGuardado }) => {
         const detalle = err.detalles ? Object.values(err.detalles).join(' · ') : '';
         throw new Error(detalle || err.error || 'No se pudo crear el usuario');
       }
+      notificar.exito(`Usuario de ${datos.nombreCompleto || datos.email} creado.`);
       onGuardado();
     } catch (err) {
       setError(err.message);
@@ -69,8 +72,8 @@ const NuevoMiembroModal = ({ onClose, onGuardado }) => {
         <Campo label="Teléfono">
           <input value={datos.telefono} onChange={e => set('telefono', e.target.value)} className={inputClass} />
         </Campo>
-        <Campo label="Contraseña inicial" required ayuda="Mínimo 6 caracteres. Al entrar por primera vez, elige una propia." className="md:col-span-2">
-          <input type="text" required minLength={6} value={datos.password} onChange={e => set('password', e.target.value)} className={`${inputClass} font-mono`} />
+        <Campo label="Contraseña inicial" required ayuda="Mínimo 8 caracteres, con letras y números. Al entrar por primera vez, elige una propia." className="md:col-span-2">
+          <input type="text" required minLength={8} value={datos.password} onChange={e => set('password', e.target.value)} className={`${inputClass} font-mono`} />
         </Campo>
         {error && <p className="md:col-span-2 text-sm text-rose-700 font-medium">{error}</p>}
       </form>
@@ -105,12 +108,15 @@ const AjustesEquipo = () => {
 
   const cambiarEstado = async (m) => {
     const activo = m.estado === 'ACTIVO';
-    if (activo && !window.confirm(`¿Desactivar a ${m.nombreCompleto}? No podrá iniciar sesión.`)) return;
+    if (activo && !await confirmar(`¿Desactivar a ${m.nombreCompleto}? No podrá iniciar sesión.`)) return;
     const res = activo
       ? await apiFetch(`/usuarios/${m.idUsuario}`, { method: 'DELETE' })
       : await apiFetch(`/usuarios/${m.idUsuario}/activar`, { method: 'PATCH' });
-    if (!res.ok) setError('No se pudo cambiar el estado del usuario.');
-    cargar();
+    // El backend explica por qué no (por ejemplo, es el único administrador activo)
+    const motivo = res.ok ? '' : ((await res.json().catch(() => ({}))).error || 'No se pudo cambiar el estado del usuario.');
+    await cargar();
+    if (motivo) notificar.error(motivo);
+    else notificar.exito(`${m.nombreCompleto} ${activo ? 'desactivado' : 'activado'}.`);
   };
 
   const esAdmin = usuario?.rol === 'ADMIN';

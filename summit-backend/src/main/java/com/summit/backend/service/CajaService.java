@@ -19,6 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -54,6 +55,7 @@ public class CajaService {
     private final CierreCajaRepository cierreCajaRepository;
     private final PagoHistorialRepository pagoHistorialRepository;
     private final UsuarioRepository usuarioRepository;
+    private final CandadoCajaService candadoCaja;
 
     // ---- Turno y cierre ----
 
@@ -122,8 +124,10 @@ public class CajaService {
      *
      * @throws IllegalStateException si otra persona cerró la caja al mismo tiempo
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CierreCajaDTO cerrar(CierreRequestDTO pedido, String emailCajero) {
+        // Lo primero: mientras se cierra no se acredita ni se anula ningún cobro, ni entra un gasto
+        candadoCaja.tomar();
         BigDecimal contado = montoValido(pedido.efectivoContado(), "El efectivo contado", true);
         BigDecimal retiro = pedido.retiro() == null ? BigDecimal.ZERO : montoValido(pedido.retiro(), "El retiro", true);
         if (retiro.compareTo(contado) > 0) {
@@ -133,6 +137,10 @@ public class CajaService {
                 ? null : pedido.observacion().trim();
 
         Turno turno = calcularTurno(ahora());
+        if (pedido.desde() != null && !pedido.desde().truncatedTo(ChronoUnit.SECONDS)
+                .equals(turno.desde().truncatedTo(ChronoUnit.SECONDS))) {
+            throw new IllegalStateException("Otra persona acaba de cerrar la caja: actualizá para ver el turno nuevo");
+        }
         BigDecimal diferencia = contado.subtract(turno.efectivoEsperado());
         if (diferencia.signum() != 0 && (observacion == null || observacion.length() < 5)) {
             throw new IllegalArgumentException("Hay " + (diferencia.signum() < 0 ? "un faltante" : "un sobrante") + " de "
@@ -183,7 +191,7 @@ public class CajaService {
 
     private Turno calcularTurno(LocalDateTime hasta) {
         CierreCaja anterior = cierreCajaRepository.findFirstByOrderByHastaDesc().orElse(null);
-        LocalDateTime desde = anterior != null ? anterior.getHasta() : hasta.toLocalDate().atStartOfDay();
+        LocalDateTime desde = anterior != null ? anterior.getHasta() : inicioDelPrimerTurno(hasta);
         BigDecimal fondoInicial = anterior != null ? anterior.getFondoSiguiente() : BigDecimal.ZERO;
 
         Map<MetodoPago, BigDecimal> ingresos = new EnumMap<>(MetodoPago.class);
@@ -191,6 +199,10 @@ public class CajaService {
         for (Object[] fila : pagoHistorialRepository.aprobadosPorMetodoEntre(desde, hasta)) {
             ingresos.put((MetodoPago) fila[0], (BigDecimal) fila[1]);
             cobros += ((Long) fila[2]).intValue();
+        }
+        // Los cobros anulados en este turno restan acá (el contraasiento), aunque se hayan cobrado en un turno anterior
+        for (Object[] fila : pagoHistorialRepository.anuladosPorMetodoEntre(desde, hasta)) {
+            ingresos.merge((MetodoPago) fila[0], ((BigDecimal) fila[1]).negate(), BigDecimal::add);
         }
         Map<MetodoPago, BigDecimal> egresos = new EnumMap<>(MetodoPago.class);
         int gastos = 0;
@@ -201,10 +213,25 @@ public class CajaService {
         return new Turno(desde, hasta, fondoInicial, ingresos, egresos, cobros, gastos, anterior);
     }
 
+    // Una caja que nunca se cerró: el primer turno arranca en su primer movimiento (si no, lo cobrado en días
+    // anteriores no entraría en ningún arqueo). Sin movimientos, hoy a las 00:00
+    private LocalDateTime inicioDelPrimerTurno(LocalDateTime hasta) {
+        LocalDateTime inicio = hasta.toLocalDate().atStartOfDay();
+        for (LocalDateTime primero : new LocalDateTime[]{pagoHistorialRepository.primeraAcreditacion(), gastoRepository.primerGasto()}) {
+            if (primero != null && primero.isBefore(inicio)) {
+                inicio = primero;
+            }
+        }
+        return inicio;
+    }
+
     // ---- Gastos ----
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public GastoDTO registrarGasto(GastoRequestDTO pedido, String emailCajero) {
+        // Con el candado: dos gastos en efectivo a la vez pasan de a uno (el segundo ve el saldo que dejó el primero), y
+        // la hora del gasto es posterior a cualquier cierre que se esté haciendo
+        LocalDateTime fecha = candadoCaja.tomar();
         if (pedido.metodoPago() == MetodoPago.DEBITO_AUTOMATICO) {
             throw new IllegalArgumentException("Elegí cómo se pagó el gasto: efectivo, transferencia, tarjeta o Mercado Pago");
         }
@@ -222,6 +249,7 @@ public class CajaService {
         String comprobante = pedido.comprobante() == null || pedido.comprobante().isBlank()
                 ? null : pedido.comprobante().trim();
         Gasto gasto = gastoRepository.save(Gasto.builder()
+                .fecha(fecha)
                 .monto(monto)
                 .categoria(pedido.categoria())
                 .descripcion(pedido.descripcion().trim())
@@ -243,8 +271,9 @@ public class CajaService {
      * Anula un gasto cargado por error (queda en el listado, tachado, con quién lo anuló y por qué). Solo los del turno
      * abierto: uno que ya entró en un cierre de caja cambiaría un arqueo que ya se hizo.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public GastoDTO anularGasto(Long idGasto, String motivo, String emailCajero) {
+        candadoCaja.tomar();
         Gasto gasto = gastoRepository.findById(idGasto)
                 .orElseThrow(() -> new NoSuchElementException("No existe el gasto " + idGasto));
         if (gasto.isAnulado()) {

@@ -30,8 +30,8 @@ las contraseñas, las sesiones ni los datos de los socios.
 
 ## Antes de empezar
 
-- **La PC.** Windows 10 u 11 de 64 bits, con disco SSD y 50 GB libres. 8 GB de RAM alcanzan sin el asistente de IA;
-  con IA hacen falta 16 GB. Ideal: una PC dedicada que quede prendida todo el día, con una UPS para los cortes de luz.
+- **La PC.** Windows 10 u 11 de 64 bits, con disco SSD y 50 GB libres. 8 GB de RAM alcanzan, también con el
+  asistente de IA (no hace falta placa de video); con 16 GB se puede usar un modelo de IA más preciso. Ideal: una PC dedicada que quede prendida todo el día, con una UPS para los cortes de luz.
 - **Una IP fija en la red.** Las otras PC van a entrar escribiendo la dirección de esta (por ejemplo
   `https://192.168.1.50`), así que no tiene que cambiar (el certificado de https se hace para esa IP). Se configura en el router como "reserva de DHCP" (o "IP
   estática"): si no sabés hacerlo, pedíselo a quien instaló internet. Para ver la IP actual: `ipconfig`, línea
@@ -130,7 +130,7 @@ Lo indispensable ya está completo. Si querés activar algo opcional, abrí con 
 
 - el mail de "¿Olvidaste tu contraseña?" (`MAIL_...` y `APP_URL`);
 - el débito automático de Mercado Pago (`MP_ACCESS_TOKEN`);
-- apagar el asistente de IA si la PC tiene menos de 16 GB de RAM (`summit.ia.habilitada=false`).
+- apagar el asistente de IA si la PC tiene menos de 8 GB de RAM (`summit.ia.habilitada=false`).
 
 ## Paso 6: compilar SUMMIT
 
@@ -251,19 +251,26 @@ con lo que hay que hacer. Conviene mirarlo **una vez por semana**.
 
 ## El asistente de IA (opcional)
 
-El asistente lee los certificados médicos con el modelo `gemma4:12b`, que ocupa unos 10 GB de RAM mientras trabaja.
-Con menos de 16 GB de RAM, mejor no instalarlo y apagarlo en la configuración (paso 5). Para instalarlo, en una
-ventana de PowerShell **normal** (no como administrador):
+El asistente lee los certificados médicos en cascada: un OCR que viene dentro de SUMMIT lee los datos críticos
+(paciente, DNI, matrícula, fecha y apto) en 1 o 2 segundos, sin IA; después la IA completa el médico y las
+patologías (`qwen2.5:1.5b`, ~1,2 GB) y, si el certificado es difícil (letra a mano, foto mala), lo lee entero
+desde la imagen (`qwen3-vl:2b-instruct`, ~3 GB). Entra en una PC de 8 GB sin placa de video. Para instalarlo, en
+una ventana de PowerShell **normal** (no como administrador):
 
 ```powershell
 winget install --id Ollama.Ollama -e
-ollama pull gemma4:12b
+ollama pull qwen3-vl:2b-instruct
+ollama pull qwen2.5:1.5b
 ```
+
+Sin Ollama, el OCR igual lee los certificados legibles (el médico y las patologías hay que revisarlos a mano).
+En una PC con 16 GB o más se puede usar `gemma4:12b` como modelo con visión (`summit.ia.modelo`), un poco más
+preciso.
 
 Ollama se instala para el usuario de Windows que lo instaló y arranca cuando ese usuario inicia sesión (ícono de la
 llama en la bandeja). SUMMIT funciona igual sin él: solo se desactivan los botones de IA. Para que esté siempre
 disponible, configurá esa PC para que inicie sesión sola con ese usuario. El primer análisis después de prender la PC
-tarda más (carga el modelo). Ollama atiende solo a esta PC (`127.0.0.1:11434`): no lo abras a la red.
+tarda más (carga los modelos). Ollama atiende solo a esta PC (`127.0.0.1:11434`): no lo abras a la red.
 
 ## Uso de todos los días
 

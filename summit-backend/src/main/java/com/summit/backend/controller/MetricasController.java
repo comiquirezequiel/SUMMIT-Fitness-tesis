@@ -1,6 +1,7 @@
 package com.summit.backend.controller;
 
 import com.summit.backend.service.MetricasService;
+import com.summit.backend.service.ReporteDescuentosService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,12 +21,21 @@ import java.time.LocalDate;
 public class MetricasController {
 
     private final MetricasService metricasService;
+    private final ReporteDescuentosService reporteDescuentos;
 
     @GetMapping("/socios")
     public MetricasService.AnaliticaSocios socios(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
         return metricasService.socios(desde, hasta);
+    }
+
+    /** Descuentos y matrículas bonificadas del período, por empleado (solo ADMIN). */
+    @GetMapping("/descuentos")
+    public ReporteDescuentosService.Reporte descuentos(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
+        return reporteDescuentos.reporte(desde, hasta);
     }
 
     @GetMapping("/ingresos")

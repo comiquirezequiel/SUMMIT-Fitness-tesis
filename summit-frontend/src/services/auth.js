@@ -1,4 +1,5 @@
 // Manejo de la sesión guardada en localStorage (token JWT + datos del usuario).
+import { API_URL } from './config';
 
 // Guarda lo que devuelve el login (y el cambio de contraseña, que da un token nuevo)
 export const guardarSesion = (datos) => {
@@ -50,8 +51,26 @@ export const sesionVigente = () => {
   }
 };
 
+// Segundos que le quedan a la sesión (null si no hay token o no se puede leer su vencimiento)
+export const segundosDeSesion = () => {
+  try {
+    const token = localStorage.getItem('token');
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return payload.exp ? Math.round(payload.exp - Date.now() / 1000) : null;
+  } catch {
+    return null;
+  }
+};
+
 // Borra la sesión y vuelve al login; con motivo 'expirada' el login muestra un aviso.
 export const cerrarSesion = (motivo) => {
+  // Al salir a propósito, se le avisa al backend: el token deja de servir aunque alguien lo haya copiado
+  // (keepalive: el pedido termina aunque la página ya esté yendo al login)
+  const token = localStorage.getItem('token');
+  if (!motivo && token) {
+    fetch(`${API_URL}/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, keepalive: true })
+      .catch(() => {});
+  }
   limpiarSesion();
   window.location.href = motivo ? `/login?sesion=${motivo}` : '/login';
 };

@@ -11,6 +11,8 @@ Este documento detalla los componentes y pantallas del frontend de **SUMMIT** de
 1. **Control de acceso** ([`ControlAcceso.jsx`](../../summit-frontend/src/components/ControlAcceso.jsx), dentro del tablero): recepción escanea o escribe el DNI y se llama a `POST /api/asistencia/molinete/verificar`.
    - Si es un **socio**, muestra la ficha: foto (o el botón para sacarla ahí mismo), "Acceso permitido/denegado", lo que le falta ([`FichaIngreso.jsx`](../../summit-frontend/src/components/FichaIngreso.jsx): `FaltasIngreso`), los avisos (`AvisosIngreso`) y los datos de la semana, la cuota y el apto (`DatosFicha`).
    - Desde la misma ficha se puede **cobrar la cuota** (si está vencida o por vencer), **terminar un congelamiento** (si volvió antes) o **dejarlo pasar por excepción** escribiendo el motivo.
+   - Esas tres acciones resuelven el intento que está en pantalla: el frontend manda el `idLog` de la ficha y el backend actualiza ese registro. En la actividad en vivo la fila del socio cambia de "Cuota vencida" a "Permitido"; no aparece una segunda fila.
+   - Si el apto médico del socio está pendiente de revisión, la ficha lo dice en un aviso y el ingreso se permite igual.
    - Si es alguien del **equipo**, muestra [`FichaPersonal.jsx`](../../summit-frontend/src/components/asistencia/FichaPersonal.jsx): "Entrada registrada" o "Salida registrada" con la hora en grande y, si el sistema lo tomó al revés, el botón para corregirlo en el momento.
 
 2. **Reglas de acceso** ([`ConfiguracionAcceso.jsx`](../../summit-frontend/src/pages/ConfiguracionAcceso.jsx), dentro de *Configuración y reglas*): interruptores para exigir la cuota y el apto médico, permitir excepciones y los días de gracia. Recepción las ve; solo el ADMIN las cambia.
@@ -75,12 +77,12 @@ flowchart TD
 `dni`, `loading`, `resultado` (la ficha del backend), `error`, `excepcion` (`{ motivo, enviando, error }`), `terminando`, `cobrando`, `cobrado`, `sacandoFoto`, `invirtiendo`; `inputRef` mantiene el foco en el campo del DNI.
 
 #### Funciones
-1. **`verificar(dniLimpio)`**: limpia el estado anterior, `POST /asistencia/molinete/verificar`. Un `200` (permitido) o `403` con ficha (denegado) se muestran como ficha; cualquier otra cosa es un error ("Tu usuario no tiene permiso para registrar ingresos" o "No se pudo verificar el ingreso"). Siempre vacía el campo y le devuelve el foco, para el siguiente.
+1. **`verificar(dniLimpio, idLog = null)`**: limpia el estado anterior, `POST /asistencia/molinete/verificar` con `{ dni, idLog }`. `idLog` solo va cuando se vuelve a verificar el intento denegado de la ficha (después de cobrar o de terminar el congelamiento), para que se actualice ese registro; al escanear un DNI va en `null` (intento nuevo). Un `200` (permitido) o `403` con ficha (denegado) se muestran como ficha; cualquier otra cosa es un error ("Tu usuario no tiene permiso para registrar ingresos" o "No se pudo verificar el ingreso"). Siempre vacía el campo y le devuelve el foco, para el siguiente.
 2. **`invertirFichada()`**: `POST /asistencia/molinete/invertir-fichada` con el turno y lo que dice la ficha; muestra la ficha corregida.
 3. **`guardarFoto(foto)`**: socio sin foto: se la saca ahí mismo y el tablero recarga la actividad (la fila ya muestra la foto).
-4. **`confirmarExcepcion()`**: `POST /asistencia/molinete/excepcion` con el DNI y el motivo; la ficha pasa a "permitido".
-5. **`terminarYVerificar()`**: con confirmación, termina el congelamiento (`terminarCongelamiento`) y vuelve a verificar el ingreso.
-6. **`alCobrar(pago)`**: si no lo dejaba pasar, vuelve a verificar (con la cuota al día, ahora puede entrar) y muestra el cobro.
+4. **`confirmarExcepcion()`**: `POST /asistencia/molinete/excepcion` con el DNI, el motivo y el `idLog` de la ficha; la ficha pasa a "permitido" y el intento denegado pasa a ser el ingreso por excepción.
+5. **`terminarYVerificar()`**: con confirmación, termina el congelamiento (`terminarCongelamiento`) y vuelve a verificar el ingreso con el `idLog` de la ficha.
+6. **`alCobrar(pago)`**: si no lo dejaba pasar, vuelve a verificar con el `idLog` de la ficha (con la cuota al día, ahora puede entrar) y muestra el cobro.
 7. **`limpiar()`**: vuelve a "esperando" para que la ficha del anterior no quede a la vista del que sigue.
 
 #### JSX

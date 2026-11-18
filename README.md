@@ -8,14 +8,15 @@ asistente de IA local que lee certificados médicos.
 | Backend (`summit-backend`) | Java 21 + Spring Boot 4.1 | 8080 |
 | Frontend (`summit-frontend`) | React 19 + Vite 8 + Tailwind CSS 4 | 5173 |
 | Base de datos | MySQL 8 (`summit_fitness_db`, la crea el backend sola) | 3306 |
-| Asistente de IA (opcional) | Ollama con el modelo `gemma4:12b` | 11434 |
+| Asistente de IA (opcional) | OCR propio (dentro del backend) + Ollama con `qwen3-vl:2b-instruct` y `qwen2.5:1.5b` | 11434 |
 
 ## Requisitos
 
 - **JDK 21** (por ejemplo Eclipse Temurin), con `JAVA_HOME` configurado: lo necesita `mvnw.cmd`.
 - **MySQL 8** corriendo en `localhost:3306` (el usuario y la contraseña se cargan en el paso 2).
 - **Node.js** 22.22 o superior.
-- **Ollama** con `ollama pull gemma4:12b` (opcional: sin Ollama todo funciona menos los botones de IA).
+- **Ollama** con `ollama pull qwen3-vl:2b-instruct` y `ollama pull qwen2.5:1.5b` (opcional: sin Ollama el OCR igual lee
+  los certificados legibles; solo se desactivan la lectura de los difíciles y las sugerencias de ejercicios).
 
 ## Levantar el proyecto
 
@@ -120,7 +121,7 @@ Para revisar si todo el backend compila sin arrancarlo: `.\mvnw.cmd compile` den
 ## Datos de demostración
 
 Para mostrar las métricas con datos creíbles hay una demo: 6 meses de gimnasio que terminan el día en que se carga
-(80 socios con sus planes, pagos, certificados y horarios; 7 empleados con sus turnos; gastos y cierres de caja). Respeta
+(30 socios el primer mes y entre 15 y 30 por mes después, con sus planes, pagos, certificados y horarios; 7 empleados con sus turnos; gastos y cierres de caja). Respeta
 el horario de *Ajustes > Datos del gimnasio*. **Borra a todos los socios**: es para una PC de prueba.
 
 1. Completá `DEMO_PASSWORD` en `application-local.properties`: es la contraseña de todos los usuarios de la demo.

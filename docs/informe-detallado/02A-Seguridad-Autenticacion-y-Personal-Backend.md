@@ -131,7 +131,7 @@ flowchart TD
 | :--- | :--- |
 | `ADMIN` | Dueño o administración: acceso total (planes, personal, métricas de ingresos, configuración). |
 | `RECEPCION` | Recepción: socios, cobros, caja, control de acceso, seguimiento. |
-| `PROFESOR` | Rutinas, ejercicios, clases; consulta socios y certificados. |
+| `PROFESOR` | Rutinas, ejercicios, clases; consulta socios y certificados, y revisa los aptos médicos (aprueba, rechaza y corrige las patologías). |
 | `SOCIO` | Ficha de un cliente. No inicia sesión. |
 
 #### Constantes de `EstadoUsuario`
@@ -239,6 +239,8 @@ flowchart TD
 | `/api/usuarios/**` (resto) | ADMIN |
 | `POST /api/socios/importar` | ADMIN |
 | `GET /api/socios/**` | ADMIN, RECEPCION, PROFESOR |
+| `PATCH /api/socios/*/certificados/*` y `.../estado` (revisión del apto médico) | ADMIN, RECEPCION, PROFESOR |
+| `GET /api/certificados/pendientes/**` (aptos a revisar) | ADMIN, RECEPCION, PROFESOR |
 | `/api/socios/**` (resto) | ADMIN, RECEPCION |
 | `GET /api/configuracion/gimnasio/**` | ADMIN, RECEPCION, PROFESOR (van en el PDF de las rutinas) |
 | `GET /api/configuracion/**` | ADMIN, RECEPCION |

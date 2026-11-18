@@ -10,7 +10,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "certificados_medicos")
+@Table(name = "certificados_medicos", indexes = {
+        @Index(name = "idx_cert_usuario_venc", columnList = "usuario_id, fecha_vencimiento"),
+        @Index(name = "idx_cert_estado_venc", columnList = "estado_legal, fecha_vencimiento")})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -45,6 +47,12 @@ public class CertificadoMedico {
 
     @Column(name = "observaciones_patologias", length = 500)
     private String observacionesPatologias;
+
+    // Lo que dice el certificado, según confirmó quien lo cargó: true = el médico autoriza la actividad física,
+    // false = NO APTO, null = no se registró (los certificados anteriores a este dato). Con false no puede quedar
+    // vigente ni pendiente (los dos habilitan el ingreso): se guarda rechazado
+    @Column(name = "apto_declarado")
+    private Boolean aptoDeclarado;
 
     // Resumen de la condición del socio que propuso el asistente de IA y confirmó el personal
     // Columna nueva resumen_ia (VARCHAR(1000), puede ser NULL): Hibernate la creó sola al arrancar

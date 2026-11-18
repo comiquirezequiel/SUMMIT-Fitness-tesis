@@ -1,0 +1,5 @@
+# Modelos del OCR de certificados: binarios, Git no debe tocarlos.
+summit-backend/src/main/resources/ocr/*.onnx binary
+# Alfabeto del modelo de reconocimiento: un carácter por renglón, siempre con saltos de línea LF
+# (con CRLF el OCR leería mal el texto).
+summit-backend/src/main/resources/ocr/alfabeto-latino.txt text eol=lf

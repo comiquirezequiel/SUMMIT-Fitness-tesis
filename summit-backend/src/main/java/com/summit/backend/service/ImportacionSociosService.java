@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -104,6 +105,15 @@ public class ImportacionSociosService {
                 aviso = "No existe el plan \"" + fila.plan().trim() + "\": quedó sin membresía";
             } else if (fila.vence() == null) {
                 aviso = "Falta la fecha de vencimiento: quedó sin membresía";
+                plan = null;
+            } else if (fila.vence().isAfter(LocalDate.now().plusDays(plan.getDuracionDias() + 31L))) {
+                // Un año mal tipeado (2062 por 2026) dejaría una membresía de décadas
+                aviso = "El vencimiento (" + TextoFechas.completa(fila.vence()) + ") es posterior a lo que cubre el plan "
+                        + plan.getNombrePlan() + ": quedó sin membresía, revisá la fecha";
+                plan = null;
+            } else if (fila.vence().isBefore(LocalDate.now().minusYears(5))) {
+                aviso = "El vencimiento (" + TextoFechas.completa(fila.vence()) + ") es de hace más de 5 años: quedó "
+                        + "sin membresía, revisá la fecha";
                 plan = null;
             }
         } else if (fila.vence() != null) {

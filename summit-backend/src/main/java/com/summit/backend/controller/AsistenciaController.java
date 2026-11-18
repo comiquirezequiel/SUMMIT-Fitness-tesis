@@ -8,8 +8,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
-
 /**
  * Controller del control de acceso en recepción (ingreso por DNI) y del historial de asistencia.
  */
@@ -21,21 +19,30 @@ public class AsistenciaController {
     private final AsistenciaService asistenciaService;
     private final AsistenciaPersonalService asistenciaPersonalService;
 
+    /**
+     * Body: {"dni": "...", "idLog": 123}. idLog (opcional): el intento denegado de la ficha en pantalla, cuando recepción
+     * lo vuelve a verificar después de cobrar la cuota o terminar el congelamiento (se actualiza ese registro).
+     */
     @PostMapping("/molinete/verificar")
-    public ResponseEntity<?> verificarMolinete(@RequestBody Map<String, String> request) {
-        CheckInResponse response = asistenciaService.verificarAccesoMolinete(request.get("dni"));
+    public ResponseEntity<?> verificarMolinete(@RequestBody VerificarRequest request) {
+        CheckInResponse response = asistenciaService.verificarAccesoMolinete(request.dni(), request.idLog());
         return ResponseEntity.status(response.isPermitido() ? 200 : 403).body(response);
     }
 
+    public record VerificarRequest(String dni, Long idLog) {}
+
     /**
      * Dejar pasar por excepción (cuota vencida o sin días del plan; nunca sin apto médico).
-     * Body: {"dni": "...", "motivo": "..."}. Quién autoriza sale del token.
+     * Body: {"dni": "...", "motivo": "...", "idLog": 123}. idLog: el intento denegado de la ficha en pantalla, que pasa a
+     * ser el ingreso por excepción. Quién autoriza sale del token.
      */
     @PostMapping("/molinete/excepcion")
-    public ResponseEntity<?> ingresoPorExcepcion(@RequestBody Map<String, String> request, Authentication auth) {
+    public ResponseEntity<?> ingresoPorExcepcion(@RequestBody ExcepcionRequest request, Authentication auth) {
         return ResponseEntity.ok(asistenciaService.registrarIngresoExcepcion(
-                request.get("dni"), request.get("motivo"), auth.getName()));
+                request.dni(), request.motivo(), auth.getName(), request.idLog()));
     }
+
+    public record ExcepcionRequest(String dni, String motivo, Long idLog) {}
 
     /**
      * Personal del gimnasio: recepción corrige en el momento un paso que el sistema tomó al revés ("Es una entrada" /
@@ -49,7 +56,9 @@ public class AsistenciaController {
     public record InvertirFichadaRequest(Long idTurno, String fichada) {}
 
     @GetMapping("/historial/{idUsuario}")
-    public ResponseEntity<?> historial(@PathVariable Long idUsuario) {
-        return ResponseEntity.ok(asistenciaService.historial(idUsuario));
+    public ResponseEntity<?> historial(@PathVariable Long idUsuario,
+                                       @RequestParam(required = false, defaultValue = "200") int cantidad) {
+        // Los más recientes (por defecto 200, como máximo 1000): sin tope, un socio de años devolvía todo
+        return ResponseEntity.ok(asistenciaService.historial(idUsuario, cantidad));
     }
 }

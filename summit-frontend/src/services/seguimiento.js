@@ -14,8 +14,10 @@ export const resolverTarea = (idTarea, resolucion) =>
 export const registrarContacto = (contacto) =>
   pedirJson('/seguimiento/contactos', conJson('POST', contacto), 'No se pudo registrar el contacto');
 
+// sinFiltro: ya no se genera (la cuota por vencer era ruido: todos vencen cada mes), así que no tiene botón para
+// filtrar; queda el texto para mostrar bien las tareas viejas de ese tipo
 export const TIPOS_TAREA = {
-  CUOTA_POR_VENCER: { texto: 'Cuota por vencer', clase: 'bg-amber-50 text-amber-700 border-amber-200' },
+  CUOTA_POR_VENCER: { texto: 'Cuota por vencer', clase: 'bg-amber-50 text-amber-700 border-amber-200', sinFiltro: true },
   CUOTA_VENCIDA: { texto: 'Cuota vencida', clase: 'bg-rose-50 text-rose-700 border-rose-200' },
   APTO_POR_VENCER: { texto: 'Apto por vencer', clase: 'bg-violet-50 text-violet-700 border-violet-200' },
   INACTIVO: { texto: 'No viene', clase: 'bg-orange-50 text-orange-700 border-orange-200' },
@@ -80,7 +82,7 @@ const suscribir = (oyente) => {
   oyentes.add(oyente);
   if (!temporizador) {
     actualizarTareasPendientes();
-    temporizador = setInterval(actualizarTareasPendientes, CADA_MS);
+    temporizador = setInterval(() => { if (!document.hidden) actualizarTareasPendientes(); }, CADA_MS);
   }
   return () => {
     oyentes.delete(oyente);

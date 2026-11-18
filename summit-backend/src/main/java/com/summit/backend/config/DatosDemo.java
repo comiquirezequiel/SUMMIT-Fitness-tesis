@@ -96,7 +96,7 @@ import java.util.UUID;
  * Datos de demostración: simula que el gimnasio abrió hace 6 meses, para ver funcionando las métricas, la caja, los
  * cobros, el seguimiento y el control de acceso con datos creíbles.
  *
- * <p>Arranca con 30 socios la primera semana y llega a 80 al cumplir 5 meses; el último mes no entran socios nuevos.
+ * <p>El primer mes se anotan 30 socios, cada vez más hacia fin de mes; después, entre 15 y 30 por mes hasta ayer.
  * Cada socio tiene su plan, su medio de pago, sus horarios y su certificado médico, elegidos al azar con pesos
  * realistas (no en partes iguales): algunos pagan tarde, otros se van y algunos vuelven. También simula 7 empleados con
  * sus turnos, los gastos del local y los cierres de caja de recepción.</p>
@@ -110,11 +110,10 @@ import java.util.UUID;
 @Slf4j
 public class DatosDemo {
 
-    private static final int SOCIOS_INICIALES = 30;
-    private static final int SOCIOS_TOTALES = 80;
+    private static final int SOCIOS_PRIMER_MES = 30;
+    private static final int MINIMO_POR_MES = 15;
+    private static final int MAXIMO_POR_MES = 30;
     private static final int MESES_ABIERTO = 6;
-    // A los 5 meses ya están los 80: el último mes no se inscribe nadie nuevo
-    private static final int MESES_CRECIMIENTO = 5;
     private static final BigDecimal FONDO_DE_CAJA = new BigDecimal("20000.00");
     private static final Set<MetodoPago> VERIFICABLES = EnumSet.of(MetodoPago.TRANSFERENCIA, MetodoPago.MERCADO_PAGO);
     // Los feriados abre con el horario del sábado (no cierra: las métricas no conocen los feriados y lo mostrarían como
@@ -579,7 +578,7 @@ public class DatosDemo {
         private void crearSocios() {
             List<LocalDate> altas = diasDeAlta();
             Socio anterior = null;
-            for (int i = 0; i < SOCIOS_TOTALES; i++) {
+            for (int i = 0; i < altas.size(); i++) {
                 Socio s = nuevoSocio(i, altas.get(i), anterior);
                 socios.add(s);
                 anterior = s;
@@ -598,42 +597,26 @@ public class DatosDemo {
             conFalso.renovacionApto = conFalso.diaAlta().plusDays(entre(2, 4));
         }
 
-        // 30 la primera semana (la inauguración) y los otros 50 repartidos sin parejo en los meses siguientes
+        // El primer mes entran 30, cada vez más a medida que el gimnasio se hace conocido (no todos el mismo día); cada
+        // mes siguiente, entre 15 y 30, hasta ayer (hoy todavía no se anotó nadie)
         private List<LocalDate> diasDeAlta() {
             List<LocalDate> dias = new ArrayList<>();
-            for (int i = 0; i < 11; i++) {
-                dias.add(apertura);
-            }
-            List<LocalDate> primeraSemana = diasAbiertos(apertura.plusDays(1), apertura.plusDays(7));
-            for (int i = dias.size(); i < SOCIOS_INICIALES; i++) {
-                // Más al principio: el entusiasmo de la inauguración se va apagando en la semana
-                dias.add(primeraSemana.get((int) (Math.pow(azar.nextDouble(), 1.6) * primeraSemana.size())));
-            }
-            double[] pesos = {1.3, 0.95, 0.65, 1.25, 1.0};
-            double suma = 0;
-            for (int k = 0; k < pesos.length; k++) {
-                pesos[k] *= 0.7 + azar.nextDouble() * 0.6;
-                suma += pesos[k];
-            }
-            int restantes = SOCIOS_TOTALES - SOCIOS_INICIALES;
-            int[] cantidades = new int[MESES_CRECIMIENTO];
-            int asignados = 0;
-            for (int k = 0; k < MESES_CRECIMIENTO; k++) {
-                cantidades[k] = (int) Math.floor(restantes * pesos[k] / suma);
-                asignados += cantidades[k];
-            }
-            for (int k = 0; asignados < restantes; k = (k + 1) % MESES_CRECIMIENTO) {
-                cantidades[k]++;
-                asignados++;
-            }
-            for (int k = 0; k < MESES_CRECIMIENTO; k++) {
-                LocalDate desde = k == 0 ? apertura.plusDays(8) : apertura.plusMonths(k);
-                List<LocalDate> candidatos = diasAbiertos(desde, apertura.plusMonths(k + 1).minusDays(1));
-                double[] pesoDia = candidatos.stream()
-                        .mapToDouble(d -> d.getDayOfWeek() == DayOfWeek.MONDAY ? 1.5
-                                : d.getDayOfWeek() == DayOfWeek.SATURDAY ? 0.6 : 1.0)
-                        .toArray();
-                for (int i = 0; i < cantidades[k]; i++) {
+            for (int k = 0; k < MESES_ABIERTO; k++) {
+                LocalDate hasta = apertura.plusMonths(k + 1).minusDays(1);
+                List<LocalDate> candidatos = diasAbiertos(apertura.plusMonths(k), hasta.isBefore(hoy) ? hasta : hoy.minusDays(1));
+                if (candidatos.isEmpty()) {
+                    continue;
+                }
+                int cantidad = k == 0 ? SOCIOS_PRIMER_MES : entre(MINIMO_POR_MES, MAXIMO_POR_MES);
+                int n = candidatos.size();
+                double[] pesoDia = new double[n];
+                for (int i = 0; i < n; i++) {
+                    DayOfWeek dia = candidatos.get(i).getDayOfWeek();
+                    double base = dia == DayOfWeek.MONDAY ? 1.5 : dia == DayOfWeek.SATURDAY ? 0.6 : 1.0;
+                    // El primer mes, en ascenso: hacia fin de mes se anota el triple que al principio
+                    pesoDia[i] = k == 0 ? base * (0.5 + 1.5 * i / Math.max(1, n - 1)) : base;
+                }
+                for (int i = 0; i < cantidad; i++) {
                     dias.add(candidatos.get(ponderado(pesoDia)));
                 }
             }
@@ -682,7 +665,7 @@ public class DatosDemo {
                 } else if (indice == 3) {
                     s.especialMotivo = "socio fundador";
                     s.especialMonto = new BigDecimal("2500.00");
-                } else if (indice > SOCIOS_INICIALES && probabilidad(0.025)) {
+                } else if (indice > SOCIOS_PRIMER_MES && probabilidad(0.025)) {
                     s.especialMotivo = "canje con el local de suplementos";
                     s.especialMonto = new BigDecimal("5000.00");
                 }
@@ -714,7 +697,7 @@ public class DatosDemo {
                     .domicilio(familia ? anterior.perfil.getDomicilio() : domicilio())
                     .ciudad(ciudad)
                     .objetivo(probabilidad(0.85) ? OBJETIVOS[azar.nextInt(OBJETIVOS.length)] : null)
-                    .observaciones(indice < 11 && probabilidad(0.5) ? "Socio fundador: se anotó el día de la inauguración."
+                    .observaciones(diaAlta.equals(apertura) && probabilidad(0.5) ? "Socio fundador: se anotó el día de la inauguración."
                             : probabilidad(0.12) ? OBSERVACIONES[azar.nextInt(OBSERVACIONES.length)] : null)
                     .descuento(s.descuento)
                     .build());
@@ -963,22 +946,23 @@ public class DatosDemo {
                 }
                 entrar(s, t, extra);
             } else if (debePagar) {
+                LogAsistencia rechazo = null;
                 if (probabilidad(0.4)) {
-                    log(s.usuario, t, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.DENEGADO_CUOTA_VENCIDA);
+                    rechazo = log(s.usuario, t, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.DENEGADO_CUOTA_VENCIDA);
                     t = t.plusMinutes(1);
                 }
                 pagar(s, t, false);
-                entrar(s, t.plusMinutes(entre(2, 5)), extra);
+                entrar(s, t.plusMinutes(entre(2, 5)), extra, rechazo);
             } else if (probabilidad(0.3)) {
                 // Viene sin haber pagado: el molinete no lo deja pasar
-                log(s.usuario, t, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.DENEGADO_CUOTA_VENCIDA);
+                LogAsistencia rechazo = log(s.usuario, t, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.DENEGADO_CUOTA_VENCIDA);
                 double r = azar.nextDouble();
                 if (r < 0.5) {
                     pagar(s, t.plusMinutes(2), false);
-                    entrar(s, t.plusMinutes(entre(3, 5)), extra);
+                    entrar(s, t.plusMinutes(entre(3, 5)), extra, rechazo);
                 } else if (r < 0.75 && s.excepciones < 2) {
                     s.excepciones++;
-                    excepcion(s, t.plusMinutes(1), elegir("Paga mañana: se olvidó la billetera",
+                    excepcion(s, rechazo, elegir("Paga mañana: se olvidó la billetera",
                             "Hizo la transferencia y todavía no se ve acreditada", "Viene a pagar a la salida",
                             "Socio de siempre: paga el lunes", "No le funciona la app del banco"));
                     // Paga en la próxima visita
@@ -989,6 +973,12 @@ public class DatosDemo {
 
         // Registra el ingreso si el plan todavía tiene días esta semana
         private void entrar(Socio s, LocalDateTime t, boolean extra) {
+            entrar(s, t, extra, null);
+        }
+
+        // rechazo: el intento denegado que recepción resolvió en el momento (cobró la cuota). Como en recepción
+        // (AsistenciaService), se actualiza ese mismo registro: el socio llegó una sola vez
+        private void entrar(Socio s, LocalDateTime t, boolean extra, LogAsistencia rechazo) {
             if (t.isAfter(ahora)) {
                 return;
             }
@@ -997,22 +987,33 @@ public class DatosDemo {
             LocalDate lunes = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
             long usados = s.diasConIngreso.subSet(lunes, d).size();
             if (limite != null && acceso.isRequerirMembresiaActiva() && !s.diasConIngreso.contains(d) && usados >= limite) {
-                log(s.usuario, t, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.DENEGADO_LIMITE_SEMANAL);
+                LogAsistencia sinDias = intento(s.usuario, t, rechazo, ResultadoAsistencia.DENEGADO_LIMITE_SEMANAL);
                 if (probabilidad(extra ? 0.18 : 0.1)) {
-                    excepcion(s, t.plusMinutes(1), elegir("Recupera el día que faltó la semana pasada",
+                    excepcion(s, sinDias, elegir("Recupera el día que faltó la semana pasada",
                             "Cambia el día del viernes: no va a poder venir", "Viene a una evaluación con el profesor"));
                 }
                 return;
             }
-            log(s.usuario, t, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.PERMITIDO);
+            intento(s.usuario, t, rechazo, ResultadoAsistencia.PERMITIDO);
             s.diasConIngreso.add(d);
         }
 
-        private void excepcion(Socio s, LocalDateTime t, String motivo) {
-            LogAsistencia excepcion = log(s.usuario, t, TipoEventoAsistencia.INGRESO_EXCEPCION, ResultadoAsistencia.PERMITIDO);
-            excepcion.setAutorizadoPor(recepcionEn(t));
-            excepcion.setMotivoExcepcion(motivo);
-            s.diasConIngreso.add(t.toLocalDate());
+        // Un intento en recepción: nuevo, o el rechazo anterior de la misma visita con el resultado nuevo
+        private LogAsistencia intento(Usuario usuario, LocalDateTime t, LogAsistencia rechazo, ResultadoAsistencia resultado) {
+            if (rechazo == null) {
+                return log(usuario, t, TipoEventoAsistencia.INGRESO_MOLINETE, resultado);
+            }
+            rechazo.setResultado(resultado);
+            return rechazo;
+        }
+
+        // Recepción lo deja pasar: el intento denegado pasa a ser el ingreso por excepción (como en AsistenciaService)
+        private void excepcion(Socio s, LogAsistencia rechazo, String motivo) {
+            rechazo.setTipoEvento(TipoEventoAsistencia.INGRESO_EXCEPCION);
+            rechazo.setResultado(ResultadoAsistencia.PERMITIDO);
+            rechazo.setAutorizadoPor(recepcionEn(rechazo.getFechaHora()));
+            rechazo.setMotivoExcepcion(motivo);
+            s.diasConIngreso.add(rechazo.getFechaHora().toLocalDate());
         }
 
         private void rechazoPorApto(Socio s, LocalDate d, LocalDateTime t) {

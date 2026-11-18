@@ -15,7 +15,7 @@ import java.time.temporal.ChronoUnit;
  * borra: si se cargó mal, se anula con motivo (solo mientras el turno sigue abierto).
  */
 @Entity
-@Table(name = "gastos")
+@Table(name = "gastos", indexes = @Index(name = "idx_gastos_fecha", columnList = "fecha"))
 @Getter
 @Setter
 @NoArgsConstructor

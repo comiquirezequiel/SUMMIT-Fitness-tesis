@@ -3,17 +3,74 @@ import { cerrarSesion, marcarCambioDePasswordPendiente } from './auth';
 
 const PANTALLA_CAMBIAR_PASSWORD = '/cambiar-password';
 
+// jwt es un estandar que se utiliza para transportar informacion de manera segura entre el cliente y servidor
+// el token JWT es la llave de la sesion del personal que mantiene la sesion abierta, sin necesidad de guardar el estado en el servidor:
+// el token se crea cuando el usuario y contrasena es correcta, encapsulando su correo, su rol y dandole 24hs de sesion maximas.
+// esta portegido con una firma de seguridad utilizando el algoritmo criptografico HS512 mediante una clave secreta con al menod 48 caracteres
+// esta se guarda en la memoria local del  navegador y lo adjunta en el encabezado Authorization: Bearer de cada solicitud enviada al backend.
+// Cuánto se espera una respuesta antes de darla por perdida. Leer un certificado (OCR e IA), subir un archivo o cobrar
+// con tarjeta (Mercado Pago) tardan más que el resto
+const ESPERA_COMUN = 30_000;
+const ESPERA_AL_GUARDAR = 60_000;   // un guardado puede hablar con Mercado Pago (baja de un débito, precio de un plan)
+const ESPERA_LARGA = 120_000;
+const esLargo = (path, options) => options.body instanceof FormData || path.startsWith('/ia/') || path.startsWith('/pagos/tarjeta')
+  || path.startsWith('/debitos') || path.startsWith('/facturacion');
+// Pedidos que registran plata: si se cortan, no se sabe si llegaron
+const registraUnCobro = (path, options) => (options.method || 'GET').toUpperCase() === 'POST'
+  && (path === '/pagos' || path.startsWith('/pagos/tarjeta'));
+
+/**
+ * No hubo respuesta del servidor: se cortó la conexión o tardó demasiado. Es un TypeError, como el de fetch, para que
+ * esErrorDeConexion (utils/conexion.js) lo siga reconociendo; su mensaje ya está escrito para mostrarlo en pantalla.
+ */
+export class ErrorDeRed extends TypeError {
+  constructor(mensaje, tardoDemasiado) {
+    super(mensaje);
+    this.name = 'ErrorDeRed';
+    this.tardoDemasiado = tardoDemasiado;
+  }
+}
+
+// fetch con tiempo máximo. Si no hay respuesta, lanza un ErrorDeRed con un mensaje claro en lugar de "Failed to fetch"
+// (y el botón de la pantalla deja de decir "Procesando…" para siempre)
+const pedir = async (path, options) => {
+  const lectura = (options.method || 'GET').toUpperCase() === 'GET';
+  const espera = options.tiempoMaximo || (esLargo(path, options) ? ESPERA_LARGA : lectura ? ESPERA_COMUN : ESPERA_AL_GUARDAR);
+  const control = new AbortController();
+  const reloj = setTimeout(() => control.abort(), espera);
+  // Si quien llama trae su propia señal para cancelar, se respeta
+  options.signal?.addEventListener('abort', () => control.abort(), { once: true });
+  try {
+    const { tiempoMaximo: _sinUso, ...resto } = options;
+    return await fetch(`${API_URL}${path}`, { ...resto, signal: control.signal });
+  } catch (error) {
+    if (options.signal?.aborted) throw error;   // lo canceló la pantalla: no es un problema de red
+    const tardo = error?.name === 'AbortError';
+    if (!tardo && !(error instanceof TypeError)) throw error;
+    const incierto = registraUnCobro(path, options)
+      ? ' No se sabe si el cobro quedó registrado: revisá los cobros del socio antes de volver a intentar.'
+      : '';
+    throw new ErrorDeRed((tardo
+      ? 'El servidor tardó demasiado en responder.'
+      : 'No se pudo conectar con el servidor: revisá la conexión.')
+      + (incierto || ' Volvé a intentar en un momento.'), tardo);
+  } finally {
+    clearTimeout(reloj);
+  }
+};
+
 /**
  * fetch hacia el backend de Spring Boot.
  * - Agrega el token JWT (salvo en /auth/*) y el Content-Type JSON cuando hay body.
  *   Con FormData (subida de archivos) el navegador arma el Content-Type multipart.
  * - Si el backend responde 401 (sesión vencida o inválida), vuelve al login.
  * - Si responde 403 CAMBIAR_PASSWORD (entró con una contraseña temporal), lleva a la pantalla para cambiarla.
+ * - Si no hay respuesta (sin conexión, o pasó el tiempo máximo), lanza un ErrorDeRed con el mensaje para mostrar.
  * Devuelve la Response igual que fetch: cada pantalla sigue usando response.ok y response.json().
  */
 export const apiFetch = async (path, options = {}) => {
   // Cambiar la propia contraseña es el único /auth que va con el token: para él, un 401 es una sesión vencida
-  const esAuth = path.startsWith('/auth/') && path !== '/auth/password';
+  const esAuth = path.startsWith('/auth/') && path !== '/auth/password' && path !== '/auth/logout';
 
   const headers = { ...(options.headers || {}) };
   const token = localStorage.getItem('token');
@@ -21,7 +78,7 @@ export const apiFetch = async (path, options = {}) => {
   if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  const response = await fetch(`${API_URL}${path}`, { ...options, headers });
+  const response = await pedir(path, { ...options, headers });
 
   // En /auth/login un 401 significa "credenciales inválidas", no "sesión vencida"
   if (response.status === 401 && !esAuth) {
@@ -50,6 +107,7 @@ export const pedirJson = async (ruta, opciones = {}, mensajeError = 'No se pudo 
     const detalle = datos.detalles ? Object.values(datos.detalles).join(' · ') : '';
     const error = new Error(detalle || datos.error || (res.status === 403 ? 'No tenés permiso para hacer esto' : mensajeError));
     error.status = res.status;
+    error.codigo = datos.codigo;
     throw error;
   }
   return datos;

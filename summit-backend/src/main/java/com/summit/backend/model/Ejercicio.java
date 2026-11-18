@@ -2,6 +2,7 @@ package com.summit.backend.model;
 
 import lombok.*;
 import jakarta.persistence.*;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -37,5 +38,19 @@ public class Ejercicio {
     private String svgTargetId;
 
     @Column(name = "patologias_contraindicadas", length = 500)
-    private String patologiasContraindicadas; // Separadas por comas (ej. "HERNIA,ASMA,RODILLA")
+    private String patologiasContraindicadas; // Separadas por comas (ej. "HERNIA,CARDIACO,RODILLA")
+
+    // Las contraindicaciones que puso el catálogo base la última vez que se sincronizó. Sirve para distinguir lo que
+    // cambió el gimnasio a mano (se respeta) de lo que cambió el catálogo (se actualiza). null en los ejercicios que
+    // cargó el gimnasio. No se manda al frontend.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "contraindicaciones_catalogo", length = 500)
+    private String contraindicacionesCatalogo;
+
+    // Oculto: no aparece en el catálogo ni en el constructor de rutinas, pero las rutinas que ya lo usan
+    // lo siguen mostrando. El catálogo base deja visibles los más usados de cada músculo del modelo 2D
+    // (columna "oculto" de ejercicios_catalogo.csv). ColumnDefault: las filas que ya existían quedan visibles.
+    @Column(name = "oculto", nullable = false)
+    @ColumnDefault("false")
+    private boolean oculto;
 }

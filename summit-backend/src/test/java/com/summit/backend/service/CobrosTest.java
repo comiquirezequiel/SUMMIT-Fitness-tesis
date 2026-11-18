@@ -192,6 +192,66 @@ class CobrosTest extends PruebaIntegracion {
     }
 
     @Test
+    void elMismoIntentoRepetidoDevuelveElCobroYaRegistrado() {
+        matricula(5000, 30);
+        Usuario socio = socio();
+        Plan plan = plan(10000, null);
+        // Con matrícula: después del primer cobro el total ya sería otro (10000), pero el reintento no se recalcula
+        CobroRequestDTO pedido = cobro(socio, plan, 15000);
+        PagoListadoDTO primero = pagos.registrarPago(pedido, "intento-1", null);
+        PagoListadoDTO repetido = pagos.registrarPago(pedido, "intento-1", null);
+
+        assertThat(repetido.idPago()).isEqualTo(primero.idPago());
+        assertThat(pagos.historialPorSocio(socio.getIdUsuario())).hasSize(1);
+        assertThat(vencimiento(socio)).isEqualTo(hoy().plusDays(30));
+    }
+
+    @Test
+    void otroIntentoEsOtroCobro() {
+        Usuario socio = socio();
+        Plan plan = plan(10000, null);
+        pagos.registrarPago(cobro(socio, plan, 10000), "intento-1", null);
+
+        // Otro puesto le cobra lo mismo enseguida: no se registra hasta que recepción confirme que es otro cobro
+        assertThatThrownBy(() -> pagos.registrarPago(cobro(socio, plan, 10000), "intento-2", null))
+                .isInstanceOf(PagoService.CobroRepetidoException.class)
+                .hasMessageContaining("hace instantes");
+        assertThat(pagos.historialPorSocio(socio.getIdUsuario())).hasSize(1);
+        assertThat(vencimiento(socio)).isEqualTo(hoy().plusDays(30));
+
+        pagos.registrarPago(cobro(socio, plan, 10000).toBuilder().confirmarRepetido(true).build(), "intento-2", null);
+        assertThat(pagos.historialPorSocio(socio.getIdUsuario())).hasSize(2);
+        assertThat(vencimiento(socio)).isEqualTo(hoy().plusDays(60));
+    }
+
+    @Test
+    void unCobroViejoORechazadoNoPideConfirmacion() {
+        Usuario socio = socio();
+        Plan plan = plan(10000, null);
+        CobroRequestDTO transferencia = cobro(socio, plan, 10000).toBuilder().metodoPago("TRANSFERENCIA").aVerificar(true).build();
+        PagoListadoDTO rechazado = pagos.verificarPago(pagos.registrarPago(transferencia, "intento-1", null).idPago(), false, null);
+        assertThat(rechazado.estado()).isEqualTo("RECHAZADO");
+        PagoListadoDTO viejo = pagos.registrarPago(cobro(socio, plan, 10000), "intento-2", null);
+        PagoHistorial guardado = pagoHistorialRepository.findById(viejo.idPago()).orElseThrow();
+        guardado.setFechaPago(LocalDateTime.now().minusMinutes(PagoService.MINUTOS_COBRO_REPETIDO + 1));
+        pagoHistorialRepository.saveAndFlush(guardado);
+
+        pagos.registrarPago(cobro(socio, plan, 10000), "intento-3", null);
+        assertThat(pagos.historialPorSocio(socio.getIdUsuario())).hasSize(3);
+    }
+
+    @Test
+    void laClaveDeUnIntentoNoSirveParaOtroSocio() {
+        Plan plan = plan(10000, null);
+        pagos.registrarPago(cobro(socio(), plan, 10000), "intento-1", null);
+        Usuario otro = socio();
+
+        assertThatThrownBy(() -> pagos.registrarPago(cobro(otro, plan, 10000), "intento-1", null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(pagos.historialPorSocio(otro.getIdUsuario())).isEmpty();
+    }
+
+    @Test
     void unDebitoAutomaticoNoSeCargaAMano() {
         CobroRequestDTO pedido = cobro(socio(), plan(10000, null), 10000).toBuilder().metodoPago("DEBITO_AUTOMATICO").build();
         assertThatThrownBy(() -> pagos.registrarPago(pedido, null)).isInstanceOf(IllegalArgumentException.class);

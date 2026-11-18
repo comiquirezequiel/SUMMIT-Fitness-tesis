@@ -62,6 +62,11 @@ public class Usuario {
     @Column(name = "password_cambiada")
     private LocalDateTime passwordCambiada;
 
+    // Último cierre de sesión: los tokens emitidos antes dejan de servir (igual que con el cambio de contraseña)
+    @JsonIgnore
+    @Column(name = "sesiones_desde")
+    private LocalDateTime sesionesDesde;
+
     @PrePersist
     public void prePersist() {
         this.fechaCreacion = LocalDateTime.now();

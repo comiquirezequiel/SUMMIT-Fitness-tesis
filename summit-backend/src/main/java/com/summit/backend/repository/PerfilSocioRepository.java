@@ -22,6 +22,10 @@ public interface PerfilSocioRepository extends JpaRepository<PerfilSocio, Long> 
     @EntityGraph(attributePaths = "descuento")
     Optional<PerfilSocio> findByUsuarioIdUsuario(Long idUsuario);
 
+    // Todos los perfiles con su descuento habitual, en una consulta (listado de socios)
+    @Query("SELECT p FROM PerfilSocio p JOIN FETCH p.usuario LEFT JOIN FETCH p.descuento")
+    List<PerfilSocio> todosConDescuento();
+
     long countByDescuentoIdDescuento(Long idDescuento);
 
     // Cuántos socios tienen cada descuento como habitual, como filas [idDescuento, cantidad]

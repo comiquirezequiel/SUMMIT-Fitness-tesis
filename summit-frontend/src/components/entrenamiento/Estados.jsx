@@ -1,4 +1,5 @@
-import { Loader2, Inbox, AlertTriangle, CheckCircle2, Info, X, RefreshCw } from 'lucide-react';
+import { Loader2, Inbox, AlertTriangle, X, RefreshCw } from 'lucide-react';
+import { AVISOS } from '../avisos';
 
 // Estados de carga, vacío, error y avisos de las pantallas de entrenamiento
 
@@ -28,13 +29,6 @@ export const ErrorCaja = ({ mensaje, onReintentar }) => (
     )}
   </div>
 );
-
-const AVISOS = {
-  exito: { clase: 'bg-emerald-50 text-emerald-800 border-emerald-200', Icono: CheckCircle2 },
-  error: { clase: 'bg-rose-50 text-rose-700 border-rose-200', Icono: AlertTriangle },
-  alerta: { clase: 'bg-amber-50 text-amber-900 border-amber-200', Icono: AlertTriangle },
-  info: { clase: 'bg-blue-50 text-blue-800 border-blue-200', Icono: Info },
-};
 
 export const Aviso = ({ tipo = 'info', children, onCerrar, className = '' }) => {
   const { clase, Icono } = AVISOS[tipo] || AVISOS.info;

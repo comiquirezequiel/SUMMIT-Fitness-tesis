@@ -10,9 +10,13 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface LogAsistenciaRepository extends JpaRepository<LogAsistencia, Long> {
     List<LogAsistencia> findByUsuarioIdUsuarioOrderByFechaHoraDesc(Long idUsuario);
+
+    // Los últimos N ingresos del socio (la ficha no necesita años de historial)
+    List<LogAsistencia> findByUsuarioIdUsuarioOrderByFechaHoraDesc(Long idUsuario, org.springframework.data.domain.Pageable pagina);
 
     // Tablero de recepción: los ingresos sin las salidas del personal (tipo CHECKOUT, ver AsistenciaPersonalService)
     @EntityGraph(attributePaths = "usuario")
@@ -26,6 +30,16 @@ public interface LogAsistenciaRepository extends JpaRepository<LogAsistencia, Lo
     // Ingresos de un socio con un resultado dado en un rango (se usa para el límite semanal)
     List<LogAsistencia> findByUsuarioIdUsuarioAndResultadoAndFechaHoraBetween(
             Long idUsuario, ResultadoAsistencia resultado, LocalDateTime desde, LocalDateTime hasta);
+
+    // Recepción: un intento de ingreso denegado de un socio desde una fecha (el de su ficha en pantalla). Si recepción
+    // lo resuelve en el momento (cobra la cuota, termina el congelamiento o lo deja pasar por excepción), se actualiza
+    // ese mismo registro: el socio llegó una sola vez
+    @Query("SELECT l FROM LogAsistencia l WHERE l.idLog = :idLog AND l.usuario.idUsuario = :idUsuario "
+            + "AND l.tipoEvento = com.summit.backend.model.TipoEventoAsistencia.INGRESO_MOLINETE "
+            + "AND l.resultado <> com.summit.backend.model.ResultadoAsistencia.PERMITIDO "
+            + "AND l.fechaHora >= :desde")
+    Optional<LogAsistencia> intentoDenegado(@Param("idLog") Long idLog, @Param("idUsuario") Long idUsuario,
+                                            @Param("desde") LocalDateTime desde);
 
     // Métricas: ingresos efectivos de socios (permitidos, sin contar las salidas ni el presentismo del personal) de un
     // rango, como filas [fechaHora, idUsuario, tipoEvento]

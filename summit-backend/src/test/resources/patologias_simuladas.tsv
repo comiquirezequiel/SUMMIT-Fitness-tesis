@@ -1,0 +1,186 @@
+# Patologías como aparecen en los aptos → etiquetas del catálogo que deben salir (vacío: ninguna).
+# Columnas: patología o indicación, etiquetas esperadas, nota. Lo usa ZonasDelCuerpoTest.
+Condromalacia rotuliana bilateral	RODILLA
+Gonartrosis grado II	RODILLA
+Rotura de menisco interno	RODILLA
+Post operatorio de ligamento cruzado anterior	RODILLA
+Plástica de LCA hace 8 meses	RODILLA
+Tendinitis rotuliana	RODILLA
+Síndrome de dolor patelofemoral	RODILLA
+Enfermedad de Osgood-Schlatter	RODILLA
+Bursitis prerrotuliana	RODILLA
+Artroscopia de rodilla derecha	RODILLA
+Prótesis total de rodilla	RODILLA
+Esguince de ligamento colateral medial de rodilla	RODILLA
+Inestabilidad femoropatelar	RODILLA
+Síndrome de la cintilla iliotibial	RODILLA
+Lumbalgia crónica	LUMBAR
+Lumbociatalgia derecha	LUMBAR
+Ciatalgia izquierda	LUMBAR
+Hernia de disco L5-S1	LUMBAR
+Hernia discal lumbar	LUMBAR
+Protrusión discal L4-L5	LUMBAR
+Discopatía degenerativa lumbar	LUMBAR
+Espondilolistesis L5	LUMBAR
+Espondilolisis	LUMBAR
+Espondiloartrosis lumbar	LUMBAR
+Escoliosis idiopática leve	LUMBAR,DORSAL	puede afectar toda la columna
+Dolor de espalda baja	LUMBAR
+Contractura paravertebral lumbar	LUMBAR
+Artrodesis lumbar	LUMBAR
+Sacroileítis	LUMBAR
+Hernia inguinal operada	HERNIA
+Hernia umbilical	HERNIA
+Eventración abdominal	HERNIA	equivale a una hernia de la pared abdominal
+Diástasis de rectos	HERNIA	esfuerzo abdominal
+Cervicalgia	CERVICAL
+Hernia de disco cervical C5-C6	CERVICAL
+Rectificación de la columna cervical	CERVICAL
+Artrosis cervical	CERVICAL
+Síndrome del latigazo cervical	CERVICAL
+Tortícolis	CERVICAL
+Contractura de trapecio	CERVICAL
+Tendinitis del manguito rotador	HOMBRO
+Síndrome de pinzamiento subacromial	HOMBRO
+Rotura del supraespinoso	HOMBRO
+Luxación recidivante de hombro	HOMBRO
+Hombro congelado	HOMBRO
+Capsulitis adhesiva	HOMBRO
+Bursitis subacromial	HOMBRO
+Tendinitis del bíceps	HOMBRO	tendón largo del bíceps en el hombro
+Fractura de clavícula consolidada	HOMBRO
+Luxación acromioclavicular	HOMBRO
+Lesión del labrum (SLAP)	HOMBRO
+Asma bronquial	ASMA
+Asma inducida por el ejercicio	ASMA
+Broncoespasmo	ASMA
+EPOC	ASMA
+Bronquitis crónica	ASMA
+Hiperreactividad bronquial	ASMA
+Hipertensión arterial	CARDIACO
+HTA en tratamiento	CARDIACO
+Hipertensión arterial no controlada (170/105 mmHg)	CARDIACO
+Cardiopatía isquémica	CARDIACO
+Infarto agudo de miocardio hace 2 años	CARDIACO
+Angioplastia con stent	CARDIACO
+Insuficiencia cardíaca	CARDIACO
+Miocardiopatía hipertrófica	CARDIACO
+Fibrilación auricular	CARDIACO
+Arritmia	CARDIACO
+Taquicardia supraventricular	CARDIACO
+Extrasístoles ventriculares	CARDIACO
+Marcapasos	CARDIACO
+Valvulopatía aórtica	CARDIACO
+Estenosis aórtica	CARDIACO
+Aneurisma de aorta	CARDIACO
+Síndrome de Wolff-Parkinson-White	CARDIACO
+Bloqueo de rama derecha	CARDIACO
+Soplo cardíaco	CARDIACO	salvo que diga funcional
+Soplo funcional		benigno
+Embarazo de 20 semanas	EMBARAZO
+Cursa embarazo de 3 meses	EMBARAZO
+Gestación de 28 semanas	EMBARAZO
+Puerperio	EMBARAZO
+Post parto reciente	EMBARAZO
+Cesárea hace 2 meses	EMBARAZO	posparto
+Artrosis de cadera	CADERA
+Prótesis de cadera	CADERA,CADERA_PROTESIS
+Esguince de tobillo	TOBILLO
+Fascitis plantar	TOBILLO
+Tendinitis aquiliana	TOBILLO
+Epicondilitis lateral	CODO
+Epitrocleítis	CODO
+Síndrome del túnel carpiano	MUNECA
+Fractura de radio distal	MUNECA
+Osteoporosis	OSTEOPOROSIS	evitar flexión de columna con carga
+Osteopenia	OSTEOPOROSIS
+Epilepsia	EPILEPSIA	cargas libres sobre la cabeza
+Glaucoma	OJOS	Valsalva y cabeza abajo
+Retinopatía diabética proliferativa	OJOS,DIABETES	Valsalva
+Desprendimiento de retina operado	OJOS	Valsalva
+Diabetes mellitus tipo 1	DIABETES	no contraindica ejercicios: solo el aviso de cuidados
+Diabetes tipo 2	DIABETES
+Obesidad
+Hipotiroidismo
+Anemia ferropénica
+Dislipidemia
+Migraña
+Celiaquía
+Dermatitis atópica
+Rinitis alérgica
+Hipoacusia
+Sin patologías
+Examen cardiovascular normal
+Auscultación pulmonar sin alteraciones
+Hombre de 45 años sano
+Varones con buen estado general
+Monorreno
+Hemofilia
+Mononucleosis
+Asma persistente leve	ASMA
+Lumbalgia mecánica, hipertensión arterial	LUMBAR,CARDIACO	dos patologías en una
+Hernia de disco L4-L5 e hipertensión	LUMBAR,CARDIACO
+Gonalgia derecha	RODILLA	gonalgia = dolor de rodilla
+Coxalgia	CADERA
+Dorsalgia	DORSAL	columna dorsal
+Cifosis dorsal	DORSAL
+Talalgia	TOBILLO
+Hernia hiatal		no es de la pared abdominal ni de la columna
+Hernia de disco dorsal D7	DORSAL
+Discopatía cervical	CERVICAL
+Hipertensión ocular	OJOS	no es hipertensión arterial
+Fractura de cuello femoral	CADERA	no es el cuello
+Bursitis trocantérea	CADERA
+Pubalgia	CADERA
+Tendinitis del bíceps distal	CODO	el bíceps distal es del codo
+Fractura de escafoides	MUNECA
+Déficit de vitamina D3		no es la vértebra D3
+Verruga plantar
+Rodilla sin alteraciones		dice que no hay nada
+Síndrome convulsivo	EPILEPSIA
+ACV isquémico hace 1 año	CARDIACO
+Hernia	HERNIA	sin aclarar: se toma la abdominal
+# Negaciones (auditoría clínica): una parte que dice que NO hay algo no marca nada
+Sin antecedentes cardíacos		negación
+Hipertensión descartada		negación
+No refiere asma		negación
+Niega hipertensión		negación
+Extrasístoles ventriculares aisladas - sin cardiopatía estructural	CARDIACO	la segunda parte es una negación
+Lumbalgia sin irradiación	LUMBAR	"sin irradiación" no niega la lumbalgia
+# Síntomas cardíacos en estudio: los de mayor riesgo
+Dolor precordial de esfuerzo en estudio	CARDIACO	posible angina
+Angina de pecho estable	CARDIACO
+Síncope de esfuerzo	CARDIACO
+Palpitaciones en estudio	CARDIACO
+Diabetes mellitus tipo 2 en tratamiento con metformina	DIABETES
+Hipotiroidismo en tratamiento con levotiroxina		no contraindica ejercicios
+# Indicaciones del médico: marcan movimientos, no zonas
+Evitar peso muerto y cargas axiales	CARGA_AXIAL
+No realizar flexión de tronco con carga	FLEXION_TRONCO
+Evitar ejercicios con carga por encima de la cabeza	SOBRE_CABEZA
+Evitar press tras nuca y cargas sobre los hombros	SOBRE_CABEZA,CARGA_HOMBROS	no es un hombro lesionado: es dónde va la carga
+Evitar ejercicios de agarre intenso y tracciones pesadas	AGARRE
+Evitar apoyo prolongado sobre las muñecas	APOYO_MUNECA
+Evitar esfuerzos máximos y maniobra de Valsalva	VALSALVA
+Evitar sentadillas profundas y saltos	SENTADILLA_PROFUNDA,IMPACTO
+Evitar extensión de rodilla con carga y sentadillas profundas	EXTENSION_RODILLA,SENTADILLA_PROFUNDA
+Evitar ejercicios de alto impacto	IMPACTO
+Sin impacto	IMPACTO	"sin" acá es una indicación, no una negación
+Síndrome de impacto subacromial	HOMBRO	el impacto del hombro no es saltar
+Hernia de disco L4-L5 - evitar cargas axiales	LUMBAR,CARGA_AXIAL
+Sin restricciones		negación
+Controlar la glucemia antes y después del ejercicio		indicación sin movimiento
+Control cardiológico cada 6 meses		indicación: no es una patología cardíaca
+Realizar entrada en calor prolongada	
+Reposo deportivo por 60 días	
+Artroplastia total de cadera derecha	CADERA,CADERA_PROTESIS
+Artrosis de cadera izquierda grado I	CADERA	sin prótesis: la aducción es solo precaución
+# La negación alcanza a lo suyo, no a toda la frase (auditoría integral, F-07)
+Escoliosis con ECG normal	LUMBAR,DORSAL	lo normal es el ECG
+Hernia de disco L4-L5 con Lasègue negativo	LUMBAR	lo negativo es la maniobra
+Hipertensión arterial y diabetes descartada	CARDIACO	lo descartado es la diabetes
+Hipertensión y diabetes descartadas		las dos descartadas
+ECG normal pero con escoliosis	LUMBAR,DORSAL	después del pero ya no niega
+Rodilla derecha con movilidad normal		una parte del cuerpo sana
+Examen cardiovascular con resultado normal		un examen
+Condromalacia rotuliana y sin alteraciones		niega todo: no tiene sujeto propio

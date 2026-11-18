@@ -2,7 +2,6 @@
 // (Ejercicios, Rutinas y Constructor).
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../../services/api';
-import { usuarioActual } from '../../utils/formato';
 import { EJERCICIOS_CON_GIF, resolverUrlMedia } from './musculos';
 
 export { resolverUrlMedia };
@@ -11,12 +10,14 @@ export const DIAS_MAXIMOS = 7;
 
 // Arman y modifican rutinas (RECEPCION solo consulta)
 export const puedeEditarEntrenamiento = (usuario) => ['ADMIN', 'PROFESOR'].includes(usuario?.rol);
+export const esAdministrador = (usuario) => usuario?.rol === 'ADMIN';
 
 const GRUPOS = {
   PECHO: 'Pecho', ESPALDA: 'Espalda', BICEPS: 'Bíceps', TRICEPS: 'Tríceps', HOMBROS: 'Hombros',
   CUADRICEPS: 'Cuádriceps', ISQUIOS: 'Isquiotibiales', GLUTEOS: 'Glúteos', PANTORRILLAS: 'Pantorrillas',
   ABDOMINALES: 'Abdominales', CORE: 'Core',
 };
+export const GRUPOS_MUSCULARES = Object.keys(GRUPOS);
 export const nombreGrupo = (grupo) => GRUPOS[grupo] || grupo || 'Sin grupo';
 
 const SIN_CONEXION = 'No se pudo conectar con el servidor. Revisá tu conexión e intentá de nuevo.';
@@ -55,25 +56,24 @@ export const enviarJson = async (ruta, method, body) => {
   }
 };
 
-// Catálogo completo de ejercicios por nombre (el backend pagina de a 50 como máximo).
-// Sincroniza los ejercicios con GIF de gym-exercises/ (creándolos si no existen o vinculando su urlMedia).
+// Catálogo completo de ejercicios por nombre.
+// Sincroniza los ejercicios del catálogo base (vinculando su urlMedia y svgTargetId).
 let sincronizacionEnCurso = null;
 
 export const cargarCatalogo = async () => {
   if (sincronizacionEnCurso) return sincronizacionEnCurso;
   sincronizacionEnCurso = (async () => {
     try {
-      const todos = [];
-      for (let pagina = 0; pagina < 20; pagina++) {
-        const data = await obtenerJson(`/ejercicios?size=50&sort=nombre&page=${pagina}`,
+      const listaLimpia = [];
+      for (let pagina = 0; pagina < 25; pagina++) {
+        const data = await obtenerJson(`/ejercicios?size=1000&sort=nombre&page=${pagina}`,
           'No se pudo cargar el catálogo de ejercicios.');
         const contenido = Array.isArray(data) ? data : (data.content || []);
-        todos.push(...contenido);
+        listaLimpia.push(...contenido);
         if (Array.isArray(data) || data.last !== false || contenido.length === 0) break;
       }
 
-      const puedeEditar = puedeEditarEntrenamiento(usuarioActual());
-      const porNombre = new Map(todos.map((e) => [normalizar(e.nombre), e]));
+      const porNombre = new Map(listaLimpia.map((e) => [normalizar(e.nombre), e]));
 
       for (let i = 0; i < EJERCICIOS_CON_GIF.length; i++) {
         const def = EJERCICIOS_CON_GIF[i];
@@ -85,35 +85,23 @@ export const cargarCatalogo = async () => {
           const faltaSvg = !existente.svgTargetId && def.svgTargetId;
           if (faltaMedia) existente.urlMedia = def.urlMedia;
           if (faltaSvg) existente.svgTargetId = def.svgTargetId;
-          if ((faltaMedia || faltaSvg) && puedeEditar && existente.idEjercicio > 0) {
-            await enviarJson(`/ejercicios/${existente.idEjercicio}`, 'PUT', {
-              urlMedia: existente.urlMedia,
-              svgTargetId: existente.svgTargetId,
-            });
+          if (existente.descripcion !== null && def.descripcion === null) {
+            existente.descripcion = null;
           }
-        } else if (puedeEditar) {
-          const r = await enviarJson('/ejercicios', 'POST', def);
-          if (r.ok && r.data) {
-            todos.push(r.data);
-            porNombre.set(clave, r.data);
-          } else {
-            const local = { idEjercicio: -(i + 1), ...def };
-            todos.push(local);
-            porNombre.set(clave, local);
-          }
-        } else {
+        } else if (!def.oculto) {
+          // Los ocultos del catálogo base no se agregan (el backend tampoco los lista)
           const local = { idEjercicio: -(i + 1), ...def };
-          todos.push(local);
+          listaLimpia.push(local);
           porNombre.set(clave, local);
         }
       }
 
-      for (const e of todos) {
+      for (const e of listaLimpia) {
         const resuelta = resolverUrlMedia(e);
         if (resuelta && !e.urlMedia) e.urlMedia = resuelta;
       }
 
-      return todos.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+      return listaLimpia.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
     } finally {
       sincronizacionEnCurso = null;
     }
@@ -144,7 +132,9 @@ export const cargarPatologias = async (idSocio) => {
     const patologias = (cert?.observacionesPatologias || '').split(',').map((p) => p.trim()).filter(Boolean);
     // resumenIa: el resumen de la condición del socio que leyó la IA y confirmó recepción.
     // El Constructor lo muestra en la tarjeta "Ficha médica" para que el profe lo tenga a la vista.
-    return { estado: 'ok', patologias, resumenIa: cert?.resumenIa || '' };
+    // sinConfirmar: el apto espera la revisión de un profesor. Sus patologías se usan igual (por precaución), pero
+    // todavía nadie confirmó que estén bien leídas.
+    return { estado: 'ok', patologias, resumenIa: cert?.resumenIa || '', sinConfirmar: cert?.estadoLegal === 'PENDIENTE_REVISION' };
   } catch (e) {
     return e.status === 404 ? { estado: 'sin-certificado', patologias: [] } : { estado: 'error', patologias: [], error: e.message };
   }
@@ -162,6 +152,30 @@ export const riesgosLocales = (patologias, contraindicadas) => {
 };
 
 // ---- Formatos ----
+
+// "RODILLA" → "Rodilla", "CARDIACO" → "Cardíaco", "CARGA_AXIAL" → "Carga axial": cómo se muestran las etiquetas del
+// catálogo (zonas y condiciones, que salen de las patologías, y movimientos, que salen de las indicaciones del médico)
+const NOMBRES_ZONA = {
+  CADERA_PROTESIS: 'Prótesis de cadera', CARDIACO: 'Cardíaco', MUNECA: 'Muñeca', CARGA_AXIAL: 'Carga axial', SOBRE_CABEZA: 'Sobre la cabeza',
+  CARGA_HOMBROS: 'Carga sobre los hombros', AGARRE: 'Agarre y tracción', APOYO_MUNECA: 'Apoyo de muñeca',
+  FLEXION_TRONCO: 'Flexión de tronco', VALSALVA: 'Esfuerzo máximo', SENTADILLA_PROFUNDA: 'Sentadilla profunda',
+  EXTENSION_RODILLA: 'Extensión de rodilla', IMPACTO: 'Impacto',
+};
+// "~RODILLA" (precaución: se puede hacer con cuidado) → "Rodilla (precaución)"
+export const nombreZona = (z) => (z.startsWith('~') ? `${nombreZona(z.slice(1))} (precaución)`
+  : NOMBRES_ZONA[z] || (z.charAt(0) + z.slice(1).toLowerCase()));
+
+// "HERNIA DE DISCO LUMBAR L4-L5" → "Hernia de disco lumbar L4-L5" (las siglas con números quedan en mayúsculas)
+export const comoOracion = (texto) => texto.toLowerCase().split(' ')
+  .map((p, i) => (/\d/.test(p) ? p.toUpperCase() : i === 0 ? p.charAt(0).toUpperCase() + p.slice(1) : p)).join(' ');
+
+// Un ejercicio que estaba contraindicado para el socio y el profesor agregó igual: quién, cuándo y qué riesgos vio.
+// '' si no fue forzado
+export const textoForzado = (e) => {
+  if (!e?.riesgosAlForzar) return '';
+  const cuando = e.fechaForzado ? ` el ${new Date(e.fechaForzado).toLocaleDateString('es-AR')}` : '';
+  return `Indicado con precaución${e.forzadoPor ? ` por ${e.forzadoPor}` : ''}${cuando}: ${e.riesgosAlForzar}`;
+};
 
 export const formatNumero = (n, decimales = 1) =>
   Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: decimales });

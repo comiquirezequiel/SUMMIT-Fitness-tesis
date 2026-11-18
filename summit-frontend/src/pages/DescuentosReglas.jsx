@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Save, BadgePercent, Snowflake, Ticket, Plus, Pencil, Trash2, CheckCircle, AlertTriangle, Users } from 'lucide-react';
+import { Save, BadgePercent, Snowflake, Ticket, Plus, Pencil, Trash2, Users } from 'lucide-react';
 import Campo, { inputClass, botonPrimario, botonSecundario } from '../components/Campo';
 import Encabezado from '../components/Encabezado';
 import {
   obtenerReglas, guardarReglas, listarDescuentos, crearDescuento, actualizarDescuento, eliminarDescuento,
   textoValorDescuento,
 } from '../services/membresias';
+import { confirmar } from '../utils/confirmar';
+import { notificar } from '../utils/notificar';
 
 // Las dos pestañas de Configuración y reglas que antes eran Membresías > Descuentos y reglas (solo admin):
 // ReglasMembresia (matrícula de inscripción y límites de los congelamientos) y Descuentos (el catálogo que recepción
@@ -34,23 +36,6 @@ const Numero = ({ valor, onChange, unidad, prefijo, ...props }) => (
   </div>
 );
 
-// Aviso de guardado (los de "listo" se van solos a los 3 segundos)
-const useMensaje = () => {
-  const [mensaje, setMensaje] = useState(null); // { tipo: 'ok' | 'error', texto }
-  const mostrar = useCallback((tipo, texto) => {
-    setMensaje(texto ? { tipo, texto } : null);
-    if (tipo === 'ok' && texto) setTimeout(() => setMensaje(null), 3000);
-  }, []);
-  return [mensaje, mostrar];
-};
-
-const Mensaje = ({ mensaje }) => (mensaje ? (
-  <div className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 ${mensaje.tipo === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-    {mensaje.tipo === 'ok' ? <CheckCircle className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
-    {mensaje.texto}
-  </div>
-) : null);
-
 const Nota = ({ children }) => (
   <p className="text-xs text-slate-500 leading-relaxed px-2.5 py-2 bg-slate-50 rounded-lg">{children}</p>
 );
@@ -61,17 +46,16 @@ const Nota = ({ children }) => (
 export const ReglasMembresia = () => {
   const [reglas, setReglas] = useState(null);
   const [guardando, setGuardando] = useState(false);
-  const [mensaje, mostrar] = useMensaje();
+  const [errorCarga, setErrorCarga] = useState('');
 
   useEffect(() => {
-    obtenerReglas().then(setReglas).catch(err => mostrar('error', err.message));
-  }, [mostrar]);
+    obtenerReglas().then(setReglas).catch(err => setErrorCarga(err.message));
+  }, []);
 
   const cambiarRegla = (campo, valor) => setReglas(prev => ({ ...prev, [campo]: valor }));
 
   const guardar = async () => {
     setGuardando(true);
-    mostrar('ok', null);
     try {
       setReglas(await guardarReglas({
         matriculaMonto: Number(reglas.matriculaMonto) || 0,
@@ -79,18 +63,18 @@ export const ReglasMembresia = () => {
         congelamientoMinDias: parseInt(reglas.congelamientoMinDias, 10) || 0,
         congelamientoMaxDiasAnio: parseInt(reglas.congelamientoMaxDiasAnio, 10) || 0,
       }));
-      mostrar('ok', 'Reglas guardadas: se aplican desde el próximo cobro o congelamiento.');
+      notificar.exito('Reglas guardadas: se aplican desde el próximo cobro o congelamiento.');
     } catch (err) {
-      mostrar('error', err.message);
+      notificar.error(err.message);
     } finally {
       setGuardando(false);
     }
   };
 
   if (!reglas) {
-    // Sin mensaje está cargando: el aviso aparece solo si tarda; con mensaje es el error y se ve enseguida
-    return mensaje?.texto
-      ? <div className="p-5 text-center text-sm text-slate-500">{mensaje.texto}</div>
+    // Sin error está cargando: el aviso aparece solo si tarda; con error se ve enseguida
+    return errorCarga
+      ? <div className="p-5 text-center text-sm text-slate-500" role="alert">{errorCarga}</div>
       : <div className="p-5 text-center text-sm text-slate-500 aparece-tarde" role="status" data-cargando>Cargando reglas...</div>;
   }
 
@@ -105,8 +89,6 @@ export const ReglasMembresia = () => {
             <Save className="w-4 h-4" /> {guardando ? 'Guardando...' : 'Guardar reglas'}
           </button>
         )} />
-
-      <Mensaje mensaje={mensaje} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <Tarjeta icon={Ticket} color="bg-violet-50 text-violet-600" titulo="Matrícula de inscripción">
@@ -178,14 +160,13 @@ const FormDescuento = ({ descuento, onChange, onSubmit, onCancel, procesando, er
  */
 export const Descuentos = () => {
   const [descuentos, setDescuentos] = useState([]);
-  const [mensaje, mostrar] = useMensaje();
   const [edicion, setEdicion] = useState(null); // descuento que se está creando (sin id) o editando
   const [errorDescuento, setErrorDescuento] = useState('');
   const [procesando, setProcesando] = useState(false);
 
   const cargarDescuentos = useCallback(
-    () => listarDescuentos().then(setDescuentos).catch(err => mostrar('error', err.message)),
-    [mostrar],
+    () => listarDescuentos().then(setDescuentos).catch(err => notificar.error(err.message)),
+    [],
   );
 
   useEffect(() => { cargarDescuentos(); }, [cargarDescuentos]);
@@ -205,6 +186,7 @@ export const Descuentos = () => {
       if (edicion.idDescuento) await actualizarDescuento(edicion.idDescuento, cuerpo);
       else await crearDescuento(cuerpo);
       setEdicion(null);
+      notificar.exito(edicion.idDescuento ? `Descuento "${cuerpo.nombre}" guardado.` : `Descuento "${cuerpo.nombre}" creado.`);
       await cargarDescuentos();
     } catch (err) {
       setErrorDescuento(err.message);
@@ -218,7 +200,7 @@ export const Descuentos = () => {
       await actualizarDescuento(d.idDescuento, { nombre: d.nombre, tipo: d.tipo, valor: d.valor, activo: !d.activo });
       await cargarDescuentos();
     } catch (err) {
-      mostrar('error', err.message);
+      notificar.error(err.message);
     }
   };
 
@@ -226,12 +208,13 @@ export const Descuentos = () => {
     const habituales = d.socios > 0
       ? ` ${d.socios === 1 ? '1 socio lo tiene' : `${d.socios} socios lo tienen`} como descuento habitual y se ${d.socios === 1 ? 'queda' : 'quedan'} sin descuento.`
       : '';
-    if (!window.confirm(`¿Borrar el descuento "${d.nombre}"?${habituales} Los cobros ya hechos no cambian. Si solo querés dejar de ofrecerlo, desactivalo.`)) return;
+    if (!await confirmar(`¿Borrar el descuento "${d.nombre}"?${habituales} Los cobros ya hechos no cambian. Si solo querés dejar de ofrecerlo, desactivalo.`)) return;
     try {
       await eliminarDescuento(d.idDescuento);
+      notificar.exito(`Descuento "${d.nombre}" borrado.`);
       await cargarDescuentos();
     } catch (err) {
-      mostrar('error', err.message);
+      notificar.error(err.message);
     }
   };
 
@@ -244,8 +227,6 @@ export const Descuentos = () => {
             <Plus className="w-4 h-4" /> Nuevo descuento
           </button>
         )} />
-
-      <Mensaje mensaje={mensaje} />
 
       <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs space-y-2.5">
         {edicion && !edicion.idDescuento && (

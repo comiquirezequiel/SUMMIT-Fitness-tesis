@@ -181,11 +181,11 @@ Notación estándar: <ins>subrayado</ins> = Clave Primaria (PK) · `#campo` = Cl
 | `archivo_url` | VARCHAR(255) |  | No | Ruta interna del archivo (PDF o imagen); se descarga por la API con permisos |
 | `fecha_emision` | DATE |  | No | Fecha en que lo firmó el médico |
 | `fecha_vencimiento` | DATE |  | No | Consultada en cada ingreso del socio |
-| `estado_legal` | VARCHAR(20) |  | No | Estado del apto. Valores: `VIGENTE`, `VENCIDO`, `RECHAZADO`, `PENDIENTE_REVISION` |
+| `estado_legal` | VARCHAR(20) |  | No | Estado del apto. `PENDIENTE_REVISION`: espera que lo revise un profesor y habilita el ingreso igual que `VIGENTE`. Valores: `VIGENTE`, `VENCIDO`, `RECHAZADO`, `PENDIENTE_REVISION` |
 | `observaciones_patologias` | VARCHAR(500) |  | Sí | Patologías y restricciones informadas (las cruza el constructor de rutinas) |
 | `resumen_ia` | VARCHAR(1000) |  | Sí | Lectura del asistente de IA local (Ollama) confirmada por una persona |
 | `motivo_rechazo` | VARCHAR(200) |  | Sí | Ilegible, no es del socio, sospecha de adulteración |
-| `revisado_por_id` | BIGINT | FK | Sí | Empleado que lo rechazó o lo volvió a aprobar → `usuarios.id_usuario` |
+| `revisado_por_id` | BIGINT | FK | Sí | Empleado que lo aprobó, lo rechazó o lo dejó pendiente de revisión → `usuarios.id_usuario` |
 | `fecha_revision` | DATETIME(6) |  | Sí | Fecha y hora de la revisión manual |
 
 ## 3. Planes, membresías y descuentos
@@ -469,7 +469,7 @@ Notación estándar: <ins>subrayado</ins> = Clave Primaria (PK) · `#campo` = Cl
 | `usuario_id` | BIGINT | FK | No | Persona que pasó por recepción (socio o personal) → `usuarios.id_usuario` |
 | `fecha_hora` | DATETIME(6) |  | No | Fecha y hora del paso por recepción |
 | `tipo_evento` | VARCHAR(20) |  | No | INGRESO_MOLINETE = ingreso de un socio o entrada del personal; CHECKOUT = salida del personal; INGRESO_EXCEPCION = ingreso autorizado sin cumplir las reglas. Valores: `CHECKOUT`, `INGRESO_MOLINETE`, `INGRESO_EXCEPCION` |
-| `resultado` | VARCHAR(35) |  | No | Resultado de la validación (el primer motivo de rechazo). Valores: `PERMITIDO`, `DENEGADO_CUENTA_INACTIVA`, `DENEGADO_MEMBRESIA_CONGELADA`, `DENEGADO_CUOTA_VENCIDA`, `DENEGADO_LIMITE_SEMANAL`, `DENEGADO_CERTIFICADO_MEDICO` |
+| `resultado` | VARCHAR(35) |  | No | Resultado de la validación (el primer motivo de rechazo). Si recepción resuelve en el momento un intento denegado (cobra, termina el congelamiento o lo deja pasar por excepción), se actualiza esta misma fila. Valores: `PERMITIDO`, `DENEGADO_CUENTA_INACTIVA`, `DENEGADO_MEMBRESIA_CONGELADA`, `DENEGADO_CUOTA_VENCIDA`, `DENEGADO_LIMITE_SEMANAL`, `DENEGADO_CERTIFICADO_MEDICO` |
 | `autorizado_por_id` | BIGINT | FK | Sí | Empleado que autorizó un ingreso por excepción → `usuarios.id_usuario` |
 | `motivo_excepcion` | VARCHAR(200) |  | Sí | Por qué se autorizó la excepción (obligatorio en INGRESO_EXCEPCION) |
 

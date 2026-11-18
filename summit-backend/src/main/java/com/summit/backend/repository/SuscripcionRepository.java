@@ -15,6 +15,10 @@ public interface SuscripcionRepository extends JpaRepository<Suscripcion, Long> 
     Optional<Suscripcion> findFirstByUsuarioIdUsuarioAndActivaTrueOrderByFechaVencimientoDesc(Long idUsuario);
     List<Suscripcion> findByUsuarioIdUsuario(Long idUsuario);
 
+    // Todas las membresías activas con su plan, de la que vence más tarde a la primera (listado de socios)
+    @Query("SELECT s FROM Suscripcion s JOIN FETCH s.plan WHERE s.activa = true ORDER BY s.fechaVencimiento DESC")
+    List<Suscripcion> activasConPlan();
+
     // Para cambiar un vencimiento (cobro, congelamiento): bloquea las membresías activas del socio, de la que vence más
     // tarde a la primera, para que dos operaciones a la vez no pisen el vencimiento de la otra
     @Lock(LockModeType.PESSIMISTIC_WRITE)

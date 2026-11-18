@@ -58,5 +58,6 @@
 
     # --- Asistente de IA (opcional) ---
     UrlOllama             = 'http://127.0.0.1:11434'
-    ModeloIa              = 'gemma4:12b'
+    ModeloIa              = 'qwen3-vl:2b-instruct'
+    ModeloIaTexto         = 'qwen2.5:1.5b'
 }

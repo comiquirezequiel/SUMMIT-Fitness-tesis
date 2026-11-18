@@ -11,12 +11,13 @@ import CobroModal from '../components/socios/CobroModal';
 import ComprobantePago from '../components/socios/ComprobantePago';
 import { SelectorPlan, SelectorMetodo, OpcionAVerificar, TARJETA_MP } from '../components/socios/OpcionesCobro';
 import { useFunciones } from '../services/funciones';
-import { listarDescuentos, registrarCobro, textoValorDescuento, usePresupuesto } from '../services/membresias';
+import { claveDeCobro, listarDescuentos, registrarCobro, textoValorDescuento, usePresupuesto } from '../services/membresias';
 import { subirFotoSocio } from '../services/fotos';
 import { useEstadoIa, BotonIa, ResultadoAnalisis, AvisoIaNoDisponible } from '../components/ia/AsistenteIa';
 import { apiFetch } from '../services/api';
 import { subirCertificado, validarArchivoApto } from '../services/certificados';
 import { analizarArchivo } from '../services/ia';
+import VistaCertificado from '../components/ia/VistaCertificado';
 import { formatFecha, formatMoneda, hoyIso, diasHasta } from '../utils/formato';
 import { GENEROS, OBJETIVOS, METODOS_VERIFICABLES } from '../utils/constantes';
 
@@ -28,7 +29,8 @@ const FORM_INICIAL = {
   email: '', telefono: '', domicilio: '', ciudad: '',
   // sinCobro: "todavía no paga" (se registra sin plan); si no, hay que elegir uno
   idPlan: '', sinCobro: false, idDescuento: '', bonificarMatricula: false, metodoPago: 'EFECTIVO', comprobante: '', aVerificar: false,
-  archivoApto: null, fechaEmisionApto: '', patologias: '', resumenIa: '', observaciones: '',
+  // aptoPendiente: el certificado queda para que lo revise un profesor (el socio entra igual)
+  archivoApto: null, fechaEmisionApto: '', patologias: '', resumenIa: '', aptoPendiente: false, aptoNoApto: false, observaciones: '',
   foto: null, // JPG cuadrado de CapturaFoto: se sube después de crear al socio
 };
 
@@ -61,6 +63,8 @@ const validarPaso = (paso, form) => {
 
 const NuevoSocio = () => {
   const navigate = useNavigate();
+  // La clave del cobro de esta alta: la misma si se reintenta, para no registrar el cobro dos veces
+  const [claveCobro] = useState(claveDeCobro);
   const { cobroConTarjeta } = useFunciones();
   const [step, setStep] = useState(0);
   const [form, setForm] = useState(FORM_INICIAL);
@@ -126,10 +130,11 @@ const NuevoSocio = () => {
     setErrorIa('');
     setAnalisisIa(null);
     setAnalizandoIa(true);
-    const r = await analizarArchivo(form.archivoApto, form.dni);
+    // Con la lectura PARCIAL ya se muestran los datos críticos; el resto llega solo
+    const r = await analizarArchivo(form.archivoApto, form.dni, parcial => setAnalisisIa(parcial));
     setAnalizandoIa(false);
     if (r.ok) setAnalisisIa(r.datos);
-    else setErrorIa(r.error);
+    else { setAnalisisIa(null); setErrorIa(r.error); }   // sin la lectura parcial a medias
   };
 
   // "Usar estos datos": copia la lectura al formulario (fecha, patologías listas para la regla del Constructor
@@ -138,6 +143,11 @@ const NuevoSocio = () => {
     if (analisisIa.fechaEmision) update('fechaEmisionApto', analisisIa.fechaEmision);
     update('patologias', analisisIa.observacionesSugeridas || '');
     update('resumenIa', analisisIa.resumen || '');
+    // El certificado se lee mal (foto o escaneo de baja calidad): queda pendiente para que lo revise un profesor.
+    // Recepción puede destildarlo si lo comparó con el original.
+    if (analisisIa.revisionRecomendada) update('aptoPendiente', true);
+    // La lectura dice NO APTO: queda tildado (se puede destildar si se leyó mal)
+    update('aptoNoApto', analisisIa.apto === false);
     setAnalisisIa(null);
   };
 
@@ -204,7 +214,7 @@ const NuevoSocio = () => {
             comprobante: form.comprobante,
             aVerificar: form.aVerificar,
             totalMostrado: presupuesto?.total,
-          });
+          }, claveCobro);
           cobro = { ok: true, pago };
         } catch (err) {
           cobro = { ok: false, error: err.message };
@@ -214,7 +224,8 @@ const NuevoSocio = () => {
       // 3. Certificado médico (opcional)
       let apto = null;
       if (form.archivoApto) {
-        apto = await subirCertificado(datosSocio.idSocio, form.archivoApto, form.fechaEmisionApto, form.patologias, form.resumenIa);
+        apto = await subirCertificado(datosSocio.idSocio, form.archivoApto, form.fechaEmisionApto, form.patologias, form.resumenIa,
+          form.aptoPendiente, form.aptoNoApto);
       }
 
       // 4. Foto (opcional)
@@ -295,7 +306,9 @@ const NuevoSocio = () => {
           {resultado.apto
             ? <Item ok={resultado.apto.ok}
                     texto={resultado.apto.ok ? 'Certificado médico cargado' : 'El certificado no se cargó'}
-                    detalle={resultado.apto.ok ? `Vence el ${formatFecha(resultado.apto.certificado.fechaVencimiento)}` : `${resultado.apto.error}. Podés cargarlo desde la ficha del socio.`} />
+                    detalle={resultado.apto.ok
+                      ? resultado.apto.certificado.estadoLegal === 'RECHAZADO' ? 'Quedó guardado como NO APTO (rechazado): no habilita el ingreso.' : `Vence el ${formatFecha(resultado.apto.certificado.fechaVencimiento)}${resultado.apto.certificado.estadoLegal === 'PENDIENTE_REVISION' ? '. Quedó pendiente de revisión por un profesor (puede ingresar igual).' : ''}`
+                      : `${resultado.apto.error}. Podés cargarlo desde la ficha del socio.`} />
             : <Item ok={false} texto="Sin certificado médico" detalle="Cargalo desde la ficha del socio: sin apto vigente no puede ingresar (Ley 5397)." />}
           {resultado.foto
             ? <Item ok={resultado.foto.ok}
@@ -487,16 +500,23 @@ const NuevoSocio = () => {
                 </Campo>
                 {form.archivoApto && (
                   <div className="md:col-span-2 space-y-2">
-                    <BotonIa estado={estadoIa} cargando={analizandoIa} onClick={leerCertificadoConIa}>
+                    <BotonIa estado={estadoIa} leeCertificados cargando={analizandoIa} onClick={leerCertificadoConIa}>
                       Leer el certificado con IA
                     </BotonIa>
-                    <AvisoIaNoDisponible estado={estadoIa} />
+                    <AvisoIaNoDisponible estado={estadoIa} leeCertificados />
                     {errorIa && <p className="text-sm text-rose-700">{errorIa}</p>}
+                    {/* La lectura al lado del certificado original, para compararlos antes de usar los datos
+                        (en pantallas angostas, el certificado queda arriba de la lectura) */}
                     {analisisIa && (
-                      <ResultadoAnalisis analisis={analisisIa} acciones={<>
-                        <button type="button" onClick={() => setAnalisisIa(null)} className={botonSecundario}>Descartar</button>
-                        <button type="button" onClick={usarAnalisisIa} className={botonPrimario}>Usar estos datos</button>
-                      </>} />
+                      <div className="grid gap-3 lg:grid-cols-2 items-start">
+                        <div className="lg:sticky lg:top-3">
+                          <VistaCertificado archivo={form.archivoApto} />
+                        </div>
+                        <ResultadoAnalisis analisis={analisisIa} acciones={<>
+                          <button type="button" onClick={() => setAnalisisIa(null)} className={botonSecundario}>Descartar</button>
+                          <button type="button" onClick={usarAnalisisIa} className={botonPrimario}>Usar estos datos</button>
+                        </>} />
+                      </div>
                     )}
                     {form.resumenIa && !analisisIa && (
                       <p className="text-xs text-violet-700">Se va a guardar el resumen de la IA junto con el certificado: {form.resumenIa}</p>
@@ -509,10 +529,31 @@ const NuevoSocio = () => {
                       <input type="date" value={form.fechaEmisionApto} max={hoyIso()}
                         onChange={e => update('fechaEmisionApto', e.target.value)} className={inputClass} />
                     </Campo>
-                    <Campo label="Patologías / lesiones" ayuda="Separadas por coma (ej: hernia de disco, asma). Se usan en el constructor de rutinas.">
+                    <Campo label="Patologías e indicaciones" ayuda="Separadas por coma (ej: hernia de disco, evitar cargas axiales). Se usan en el constructor de rutinas.">
                       <input type="text" value={form.patologias} placeholder="Ninguna"
                         onChange={e => update('patologias', e.target.value)} className={inputClass} />
                     </Campo>
+                    <label className="md:col-span-2 flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={form.aptoNoApto} className="mt-0.5"
+                        onChange={e => update('aptoNoApto', e.target.checked)} />
+                      <span>
+                        El certificado dice <strong>NO APTO</strong>
+                        <span className="block text-xs text-slate-500">
+                          Se guarda para que quede constancia, pero rechazado: el socio no puede ingresar con este certificado.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="md:col-span-2 flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={form.aptoPendiente} className="mt-0.5"
+                        onChange={e => update('aptoPendiente', e.target.checked)} />
+                      <span>
+                        Dejarlo pendiente para que lo revise un profesor
+                        <span className="block text-xs text-slate-500">
+                          Si no te toca decidir si el apto está bien o si la lectura de la IA es correcta. El socio puede ingresar
+                          igual; las patologías quedan sin confirmar hasta que lo aprueben.
+                        </span>
+                      </span>
+                    </label>
                   </>
                 )}
               </div>

@@ -3,6 +3,7 @@ package com.summit.backend.model;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.*;
 import jakarta.persistence.*;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "rutina_ejercicios")
@@ -47,4 +48,17 @@ public class RutinaEjercicio {
 
     @Column(name = "observaciones", length = 300)
     private String observaciones;
+
+    // El ejercicio estaba contraindicado para el socio y se agregó igual ("forzar"): quién lo decidió, cuándo y qué
+    // riesgos se le mostraron. Vacío en los ejercicios sin contraindicación
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "forzado_por_id")
+    private Usuario forzadoPor;
+
+    @Column(name = "fecha_forzado")
+    private LocalDateTime fechaForzado;
+
+    @Column(name = "riesgos_al_forzar", length = 500)
+    private String riesgosAlForzar;
 }

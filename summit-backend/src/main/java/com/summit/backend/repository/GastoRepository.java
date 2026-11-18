@@ -29,4 +29,8 @@ public interface GastoRepository extends JpaRepository<Gasto, Long> {
     BigDecimal sumarDesde(@Param("desde") LocalDateTime desde);
 
     long countByAnuladoFalseAndFechaGreaterThanEqual(LocalDateTime desde);
+
+    // El primer gasto que salió de la caja: junto con el primer cobro, donde empieza el primer turno
+    @Query("SELECT MIN(g.fecha) FROM Gasto g WHERE g.anulado = false AND g.fueraDeCaja = false")
+    LocalDateTime primerGasto();
 }

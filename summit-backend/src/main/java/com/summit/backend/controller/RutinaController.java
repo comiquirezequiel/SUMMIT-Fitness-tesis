@@ -55,6 +55,15 @@ public class RutinaController {
         return ResponseEntity.ok(Map.of("contraindicado", !riesgos.isEmpty(), "riesgos", riesgos));
     }
 
+    /**
+     * Ejercicios del catálogo que el socio debería evitar (regla firme con el diccionario de sinónimos, sin IA).
+     * GET /api/rutinas/socio/{idSocio}/ejercicios-a-evitar. Es dato de salud: solo ADMIN y PROFESOR (SecurityConfig).
+     */
+    @GetMapping("/socio/{idSocio}/ejercicios-a-evitar")
+    public ResponseEntity<?> ejerciciosAEvitar(@PathVariable Long idSocio) {
+        return ResponseEntity.ok(rutinaService.ejerciciosAEvitar(idSocio));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<RutinaDTO> buscarPorId(@PathVariable Long id) {
         return ResponseEntity.ok(rutinaService.buscarPorId(id));
@@ -87,8 +96,10 @@ public class RutinaController {
     @PostMapping("/{id}/ejercicios")
     public ResponseEntity<?> agregarEjercicio(@PathVariable Long id,
                                               @RequestBody RutinaEjercicioRequestDTO request,
-                                              @RequestParam(required = false, defaultValue = "false") boolean forzar) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(rutinaService.agregarEjercicio(id, request, forzar));
+                                              @RequestParam(required = false, defaultValue = "false") boolean forzar,
+                                              Authentication auth) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(rutinaService.agregarEjercicio(id, request, forzar, auth.getName()));
     }
 
     @PutMapping("/{id}/ejercicios/{idRutinaEjercicio}")

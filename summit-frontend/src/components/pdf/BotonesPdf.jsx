@@ -2,19 +2,18 @@ import { useState } from 'react';
 import { Printer, Download, Share2, Loader2 } from 'lucide-react';
 import { botonPrimario, botonSecundario } from '../Campo';
 import { compartirPdf, descargarPdf, esTactil, imprimirPdf } from './index';
+import { notificar } from '../../utils/notificar';
 
 const ACCIONES = { compartir: compartirPdf, descargar: descargarPdf, imprimir: imprimirPdf };
 
 // Qué se le dice a la persona según cómo terminó cada acción (ver index.js)
 const avisoDe = (accion, resultado) => {
-  if (resultado === 'tocar-de-nuevo') return { tipo: 'info', texto: 'El PDF está listo: tocá Compartir de nuevo para elegir a quién mandarlo.' };
-  if (resultado === 'abierto') return { tipo: 'info', texto: 'El PDF se abrió en otra pestaña: imprimilo desde ahí (en el celular, desde el botón Compartir del navegador).' };
+  if (resultado === 'tocar-de-nuevo') return 'El PDF está listo: tocá Compartir de nuevo para elegir a quién mandarlo.';
+  if (resultado === 'abierto') return 'El PDF se abrió en otra pestaña: imprimilo desde ahí (en el celular, desde el botón Compartir del navegador).';
   if (resultado === 'descargado' && accion === 'compartir') {
-    return { tipo: 'info', texto: 'Este navegador no deja compartir archivos: se descargó el PDF para que lo mandes desde WhatsApp.' };
+    return 'Este navegador no deja compartir archivos: se descargó el PDF para que lo mandes desde WhatsApp.';
   }
-  if (resultado === 'descargado' && accion === 'imprimir') {
-    return { tipo: 'info', texto: 'Se descargó el PDF: abrilo y elegí Imprimir.' };
-  }
+  if (resultado === 'descargado' && accion === 'imprimir') return 'Se descargó el PDF: abrilo y elegí Imprimir.';
   return null;
 };
 
@@ -25,18 +24,16 @@ const avisoDe = (accion, resultado) => {
  */
 const BotonesPdf = ({ documento, className = '' }) => {
   const [enCurso, setEnCurso] = useState(null);
-  const [aviso, setAviso] = useState(null);
   const tactil = esTactil();
 
   const ejecutar = async (accion) => {
     if (!documento || enCurso) return;
     setEnCurso(accion);
-    setAviso(null);
     try {
-      setAviso(avisoDe(accion, await ACCIONES[accion](documento)));
+      notificar.info(avisoDe(accion, await ACCIONES[accion](documento)));
     } catch (e) {
       console.error('No se pudo generar el PDF', e);
-      setAviso({ tipo: 'error', texto: 'No se pudo generar el PDF. Revisá la conexión e intentá de nuevo.' });
+      notificar.error('No se pudo generar el PDF. Revisá la conexión e intentá de nuevo.');
     } finally {
       setEnCurso(null);
     }
@@ -58,9 +55,8 @@ const BotonesPdf = ({ documento, className = '' }) => {
         {boton('imprimir', 'Imprimir', Printer, `${botonSecundario} bg-white`)}
         {boton('descargar', 'Descargar PDF', Download, `${botonSecundario} bg-white`)}
       </div>
-      <p className={`text-sm mt-2 ${aviso?.tipo === 'error' ? 'text-rose-700' : 'text-slate-600'} ${enCurso || aviso ? '' : 'sr-only'}`}
-        role="status" aria-live="polite">
-        {enCurso ? 'Preparando el PDF…' : aviso?.texto}
+      <p className={`text-sm mt-2 text-slate-600 ${enCurso ? '' : 'sr-only'}`} role="status" aria-live="polite">
+        {enCurso ? 'Preparando el PDF…' : ''}
       </p>
     </div>
   );

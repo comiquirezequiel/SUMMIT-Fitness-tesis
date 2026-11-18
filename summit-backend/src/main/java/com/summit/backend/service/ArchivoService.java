@@ -24,12 +24,15 @@ import java.util.UUID;
 @Slf4j
 public class ArchivoService {
 
-    // Tipos permitidos (PDF o imagen) y la extensión con la que se guardan
+    // Tipos permitidos (PDF, imagen, GIF o, para ejercicios, video corto) y la extensión con la que se guardan
     private static final Map<String, String> EXTENSIONES = Map.of(
             "application/pdf", ".pdf",
             "image/jpeg", ".jpg",
             "image/png", ".png",
-            "image/webp", ".webp");
+            "image/webp", ".webp",
+            "image/gif", ".gif",
+            "video/webm", ".webm",
+            "video/mp4", ".mp4");
 
     private final Path directorioBase;
 
@@ -48,6 +51,25 @@ public class ArchivoService {
             throw new IllegalArgumentException("Adjuntá el archivo (PDF o imagen)");
         }
         String tipo = detectarTipo(archivo);
+        String rutaRelativa = carpeta + "/" + prefijo + "-" + UUID.randomUUID() + EXTENSIONES.get(tipo);
+        Path destino = resolver(rutaRelativa);
+        try (InputStream in = archivo.getInputStream()) {
+            Files.createDirectories(destino.getParent());
+            Files.copy(in, destino);
+        } catch (IOException e) {
+            throw new RuntimeException("No se pudo guardar el archivo", e);
+        }
+        return rutaRelativa;
+    }
+
+    /**
+     * Guarda la demostración de un ejercicio (GIF, video WebM o MP4, o imagen WEBP, PNG o JPG) y devuelve la ruta relativa.
+     */
+    public String guardarImagenOGif(MultipartFile archivo, String carpeta, String prefijo) {
+        if (archivo == null || archivo.isEmpty()) {
+            throw new IllegalArgumentException("Seleccioná un archivo GIF o imagen");
+        }
+        String tipo = detectarTipoImagenOGif(archivo);
         String rutaRelativa = carpeta + "/" + prefijo + "-" + UUID.randomUUID() + EXTENSIONES.get(tipo);
         Path destino = resolver(rutaRelativa);
         try (InputStream in = archivo.getInputStream()) {
@@ -139,6 +161,42 @@ public class ArchivoService {
             throw new IllegalArgumentException("Formato no permitido: subí un PDF, JPG, PNG o WEBP");
         }
         return tipo;
+    }
+
+    private String detectarTipoImagenOGif(MultipartFile archivo) {
+        byte[] c = new byte[64];
+        int leidos;
+        try (InputStream in = archivo.getInputStream()) {
+            leidos = in.readNBytes(c, 0, c.length);
+        } catch (IOException e) {
+            throw new RuntimeException("No se pudo leer el archivo", e);
+        }
+        byte[] cabecera = java.util.Arrays.copyOf(c, leidos);
+        String video = tipoDeVideo(cabecera);
+        if (video != null) {
+            return video;
+        }
+        if (leidos >= 6 && cabecera[0] == 'G' && cabecera[1] == 'I' && cabecera[2] == 'F'
+                && cabecera[3] == '8' && (cabecera[4] == '7' || cabecera[4] == '9') && cabecera[5] == 'a') {
+            return "image/gif";
+        }
+        String tipo = tipoDe(cabecera);
+        if (tipo == null || "application/pdf".equals(tipo)) {
+            throw new IllegalArgumentException("Formato no permitido: subí un GIF, un video WebM o MP4, o una imagen WEBP, PNG o JPG");
+        }
+        return tipo;
+    }
+
+    // WebM: empieza con la firma EBML (1A 45 DF A3) y declara el tipo "webm" en la cabecera. MP4: "ftyp" en el byte 4.
+    static String tipoDeVideo(byte[] c) {
+        if (c.length >= 4 && (c[0] & 0xFF) == 0x1A && (c[1] & 0xFF) == 0x45 && (c[2] & 0xFF) == 0xDF && (c[3] & 0xFF) == 0xA3
+                && new String(c, java.nio.charset.StandardCharsets.ISO_8859_1).contains("webm")) {
+            return "video/webm";
+        }
+        if (c.length >= 8 && c[4] == 'f' && c[5] == 't' && c[6] == 'y' && c[7] == 'p') {
+            return "video/mp4";
+        }
+        return null;
     }
 
     /**

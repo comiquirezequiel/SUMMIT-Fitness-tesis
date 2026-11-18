@@ -4,7 +4,7 @@
 import { Document, Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import { COLORES, FUENTES, MARGENES, estilosBase, textoPdf } from './marca';
 import { Encabezado, EncabezadoContinuacion, Pie, contactoDe } from './Membrete';
-import { agruparPorDia, formatDescanso, formatKg, nombreGrupo } from '../entrenamiento/comun';
+import { agruparPorDia, formatDescanso, formatKg, nombreGrupo, textoForzado } from '../entrenamiento/comun';
 import { formatFecha } from '../../utils/formato';
 
 // Anchos de las columnas (puntos; el ejercicio ocupa el resto)
@@ -110,7 +110,8 @@ const s = StyleSheet.create({
 // se repite arriba de la hoja siguiente. Medido: fila simple 38, cada línea más del nombre 15, cada línea de nota 14.
 const altoFila = (e) => {
   const lineasNombre = Math.max(1, Math.ceil(textoPdf(e.nombreEjercicio).length / 40));
-  const lineasNota = e.observaciones ? Math.ceil(textoPdf(e.observaciones).length / 62) : 0;
+  const lineasNota = (e.observaciones ? Math.ceil(textoPdf(e.observaciones).length / 62) : 0)
+    + (textoForzado(e) ? Math.ceil(textoPdf(textoForzado(e)).length / 62) : 0);
   return 40 + (lineasNombre - 1) * 16 + lineasNota * 15;
 };
 const altoDia = (ejercicios) => 70 + ejercicios.reduce((t, e) => t + altoFila(e), 0);
@@ -137,6 +138,8 @@ const Fila = ({ ejercicio: e, numero }) => {
         <Text style={s.nombreEjercicio}>{textoPdf(e.nombreEjercicio)}</Text>
         <Text style={s.grupo}>{nombreGrupo(e.grupoMuscular)}</Text>
         {textoPdf(e.observaciones) !== '' && <Text style={s.nota}>{textoPdf(e.observaciones)}</Text>}
+        {/* Estaba contraindicado para el socio y se indicó igual: queda escrito quién lo decidió y qué riesgos vio */}
+        {textoForzado(e) !== '' && <Text style={s.nota}>{textoPdf(textoForzado(e))}</Text>}
       </View>
       <View style={s.colSeries}>
         <Text style={s.seriesReps}>{e.series ?? '—'} × {e.repeticiones ?? '—'}</Text>

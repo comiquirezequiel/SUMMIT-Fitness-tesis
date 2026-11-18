@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Chequeo rápido de SUMMIT: ¿están funcionando MySQL, el backend y la app?, ¿cuándo fue la última copia?, ¿hay lugar
     en el disco?
@@ -215,6 +215,30 @@ foreach ($unidad in $unidades) {
     }
 }
 
+# --- Cifrado del disco (BitLocker)
+# Los certificados médicos, las fotos y la base (patologías de los socios) están en el disco sin cifrar: si alguien se
+# lleva la PC o el disco, los lee. Con BitLocker, no. Las copias de seguridad ya van cifradas aparte.
+$unidadDatos = [IO.Path]::GetPathRoot([string]$cfg.Raiz)
+if ($unidadDatos) {
+    $letra = $unidadDatos.TrimEnd('\')
+    $volumen = $null
+    try {
+        $volumen = Get-CimInstance -Namespace 'root\CIMV2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume `
+            -Filter "DriveLetter = '$letra'" -ErrorAction Stop
+    } catch {
+        $volumen = $null
+    }
+    if ($null -eq $volumen) {
+        Add-Resultado 'AVISO' 'Cifrado' "No se pudo saber si $letra está cifrado (hace falta abrir como administrador, o esta edición de Windows no trae BitLocker)" `
+            'Los datos de salud de los socios están en ese disco. Revisalo en Panel de control > Cifrado de unidad BitLocker (en Windows Home: Configuración > Privacidad y seguridad > Cifrado de dispositivo).'
+    } elseif ($volumen.ProtectionStatus -eq 1) {
+        Add-Resultado 'OK' 'Cifrado' "$letra está cifrado con BitLocker"
+    } else {
+        Add-Resultado 'AVISO' 'Cifrado' "$letra NO está cifrado: quien se lleve la PC o el disco puede leer los certificados médicos y la base" `
+            'Activá BitLocker (o el cifrado de dispositivo) en esa unidad y guardá la clave de recuperación fuera de la PC.'
+    }
+}
+
 # --- Memoria y asistente de IA (opcional)
 $memoriaTotal = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory
 $memoriaLibre = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue).FreePhysicalMemory * 1KB
@@ -222,16 +246,19 @@ $ia = Get-SummitRespuestaHttp -Url ($cfg.UrlOllama.TrimEnd('/') + '/api/tags') -
 if ($ia.Responde -and $ia.Estado -eq 200) {
     $modelos = @()
     try { $modelos = @(($ia.Contenido | ConvertFrom-Json).models | ForEach-Object { $_.name }) } catch { }
-    if ($modelos -contains $cfg.ModeloIa) {
-        Add-Resultado 'OK' 'IA' "Ollama funcionando, con el modelo $($cfg.ModeloIa)"
-    } else {
-        Add-Resultado 'AVISO' 'IA' "Ollama funciona pero no tiene el modelo $($cfg.ModeloIa)" "Descargalo con:  ollama pull $($cfg.ModeloIa)"
+    # Los dos modelos de la lectura en cascada: el de visión y el de texto
+    foreach ($modelo in @($cfg.ModeloIa, $cfg.ModeloIaTexto) | Where-Object { $_ }) {
+        if ($modelos -contains $modelo) {
+            Add-Resultado 'OK' 'IA' "Ollama funcionando, con el modelo $modelo"
+        } else {
+            Add-Resultado 'AVISO' 'IA' "Ollama funciona pero no tiene el modelo $modelo" "Descargalo con:  ollama pull $modelo"
+        }
     }
-    if ($memoriaTotal -and $memoriaTotal -lt 15GB) {
-        Add-Resultado 'AVISO' 'Memoria' "la PC tiene $(Format-SummitTamano $memoriaTotal) de RAM y el modelo de IA usa unos 10 GB" 'Con menos de 16 GB conviene apagar la IA (summit.ia.habilitada=false en app\config\application.properties).'
+    if ($memoriaTotal -and $memoriaTotal -lt 7GB) {
+        Add-Resultado 'AVISO' 'Memoria' "la PC tiene $(Format-SummitTamano $memoriaTotal) de RAM y la IA usa unos 4 GB" 'Con menos de 8 GB conviene apagar la IA (summit.ia.habilitada=false en app\config\application.properties): el OCR sigue leyendo los certificados legibles.'
     }
 } else {
-    Add-Resultado 'INFO' 'IA' 'Ollama no está funcionando: SUMMIT anda igual, sin los botones de IA (es opcional)'
+    Add-Resultado 'INFO' 'IA' 'Ollama no está funcionando: SUMMIT anda igual; el OCR lee los certificados legibles (la IA es opcional)'
 }
 if ($memoriaTotal) { Add-Resultado 'INFO' 'Memoria' "$(Format-SummitTamano $memoriaTotal) de RAM, $(Format-SummitTamano $memoriaLibre) libres ahora" }
 

@@ -1,6 +1,7 @@
 package com.summit.backend.controller;
 
 import com.summit.backend.dto.StaffRequestDTO;
+import com.summit.backend.dto.UsuarioUpdateDTO;
 import com.summit.backend.model.Rol;
 import com.summit.backend.model.Usuario;
 import com.summit.backend.service.UsuarioService;
@@ -57,13 +58,13 @@ public class UsuarioController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<?> actualizar(@PathVariable Long id, @RequestBody Usuario datos) {
+    public ResponseEntity<?> actualizar(@PathVariable Long id, @Valid @RequestBody UsuarioUpdateDTO datos) {
         return ResponseEntity.ok(usuarioService.actualizar(id, datos));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> desactivar(@PathVariable Long id) {
-        usuarioService.desactivar(id);
+    public ResponseEntity<?> desactivar(@PathVariable Long id, Authentication auth) {
+        usuarioService.desactivar(id, auth.getName());
         return ResponseEntity.ok(Map.of("mensaje", "Usuario desactivado correctamente"));
     }
 

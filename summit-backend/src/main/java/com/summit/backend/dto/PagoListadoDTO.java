@@ -33,6 +33,12 @@ public record PagoListadoDTO(
         BigDecimal descuentoMonto,
         BigDecimal matriculaMonto, // null = no correspondía; 0 = bonificada
         LocalDate venceMembresia,  // hasta cuándo quedó paga la membresía con este cobro (null si no la extendió)
-        FacturaResumenDTO factura // su factura electrónica (null si no tiene o la facturación está apagada)
+        FacturaResumenDTO factura, // su factura electrónica (null si no tiene o la facturación está apagada)
+
+        // Un cobro aprobado que el admin anuló: sigue en el listado, tachado
+        boolean anulado,
+        String anuladoPor,
+        LocalDateTime fechaAnulacion,
+        String motivoAnulacion
 ) {
 }

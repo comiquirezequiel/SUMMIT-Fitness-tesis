@@ -22,6 +22,9 @@ public class CheckInResponse {
     private String mensaje;     // Mensaje legible para el usuario
     private String fechaHora;
     private String nombreSocio;
+    // Socios: el registro del intento. Si recepción lo resuelve en el momento (cobra, termina el congelamiento o lo deja
+    // pasar por excepción), manda este id y se actualiza ese registro en vez de sumar otro
+    private Long idLog;
 
     // --- Ficha que se muestra en recepción ---
     private Long idUsuario;

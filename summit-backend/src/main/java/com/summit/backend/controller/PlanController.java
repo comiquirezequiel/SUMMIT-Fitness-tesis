@@ -1,6 +1,7 @@
 package com.summit.backend.controller;
 
-import com.summit.backend.model.Plan;
+import com.summit.backend.dto.PlanRequestDTO;
+import jakarta.validation.Valid;
 import com.summit.backend.service.PlanService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,13 +31,20 @@ public class PlanController {
     }
 
     @PostMapping
-    public ResponseEntity<?> crear(@RequestBody Plan plan) {
+    public ResponseEntity<?> crear(@Valid @RequestBody PlanRequestDTO plan) {
         return ResponseEntity.status(HttpStatus.CREATED).body(planService.crear(plan));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<?> actualizar(@PathVariable Long id, @RequestBody Plan plan) {
-        return ResponseEntity.ok(planService.actualizar(id, plan));
+    public ResponseEntity<?> actualizar(@PathVariable Long id, @Valid @RequestBody PlanRequestDTO plan) {
+        PlanService.PlanActualizado resultado = planService.actualizarConAviso(id, plan);
+        // Si algún débito automático no tomó el precio nuevo, el admin se entera (encabezado: el cuerpo sigue siendo el plan)
+        ResponseEntity.BodyBuilder respuesta = ResponseEntity.ok();
+        if (resultado.avisoDebitos() != null) {
+            respuesta.header("X-Aviso", java.net.URLEncoder.encode(resultado.avisoDebitos(), java.nio.charset.StandardCharsets.UTF_8)
+                    .replace("+", "%20"));
+        }
+        return respuesta.body(resultado.plan());
     }
 
     @DeleteMapping("/{id}")

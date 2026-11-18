@@ -4,14 +4,18 @@ import com.summit.backend.dto.EjercicioDTO;
 import com.summit.backend.model.Ejercicio;
 import com.summit.backend.model.GrupoMuscular;
 import com.summit.backend.repository.EjercicioRepository;
+import com.summit.backend.repository.RutinaEjercicioRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -24,13 +28,15 @@ import java.util.stream.Collectors;
 public class EjercicioService {
 
     private final EjercicioRepository ejercicioRepository;
+    private final RutinaEjercicioRepository rutinaEjercicioRepository;
+    private final ArchivoService archivoService;
 
     public Page<EjercicioDTO> listar(Pageable pageable) {
-        return ejercicioRepository.findAll(pageable).map(EjercicioService::toDTO);
+        return ejercicioRepository.findByOcultoFalse(pageable).map(EjercicioService::toDTO);
     }
 
     public List<EjercicioDTO> buscarPorGrupoMuscular(GrupoMuscular grupo) {
-        return ejercicioRepository.findByGrupoMuscularOrderByNombre(grupo).stream()
+        return ejercicioRepository.findByGrupoMuscularAndOcultoFalseOrderByNombre(grupo).stream()
                 .map(EjercicioService::toDTO).toList();
     }
 
@@ -77,8 +83,13 @@ public class EjercicioService {
                     "La descripción no puede superar los 500 caracteres"));
         }
         if (datos.urlMedia() != null) {
-            ejercicio.setUrlMedia(RutinaService.textoOpcional(datos.urlMedia(), 255,
-                    "La URL del video o imagen no puede superar los 255 caracteres"));
+            String mediaAnterior = ejercicio.getUrlMedia();
+            String nuevaMedia = RutinaService.textoOpcional(datos.urlMedia(), 255,
+                    "La URL del video o imagen no puede superar los 255 caracteres");
+            ejercicio.setUrlMedia(nuevaMedia);
+            if (!Objects.equals(mediaAnterior, nuevaMedia)) {
+                eliminarMediaLocalSiCorresponde(mediaAnterior);
+            }
         }
         if (datos.svgTargetId() != null) {
             ejercicio.setSvgTargetId(RutinaService.textoOpcional(datos.svgTargetId(), 50,
@@ -88,6 +99,38 @@ public class EjercicioService {
             ejercicio.setPatologiasContraindicadas(normalizarPatologias(datos.patologiasContraindicadas()));
         }
         return toDTO(ejercicioRepository.save(ejercicio));
+    }
+
+    @Transactional
+    public void eliminar(Long id) {
+        Ejercicio ejercicio = buscar(id);
+        String mediaAnterior = ejercicio.getUrlMedia();
+        rutinaEjercicioRepository.deleteByEjercicio(ejercicio);
+        ejercicioRepository.delete(ejercicio);
+        eliminarMediaLocalSiCorresponde(mediaAnterior);
+    }
+
+    public String guardarMedia(MultipartFile archivo) {
+        String rutaRelativa = archivoService.guardarImagenOGif(archivo, "ejercicios", "media");
+        String nombreArchivo = rutaRelativa.substring(rutaRelativa.lastIndexOf('/') + 1);
+        return "/api/ejercicios/media/" + nombreArchivo;
+    }
+
+    public ArchivoService.Archivo cargarMedia(String nombreArchivo) {
+        if (nombreArchivo == null || nombreArchivo.isBlank()
+                || nombreArchivo.contains("/") || nombreArchivo.contains("\\") || nombreArchivo.contains("..")) {
+            throw new IllegalArgumentException("Nombre de archivo inválido");
+        }
+        return archivoService.cargar("ejercicios/" + nombreArchivo);
+    }
+
+    private void eliminarMediaLocalSiCorresponde(String urlMedia) {
+        if (urlMedia != null && urlMedia.startsWith("/api/ejercicios/media/")) {
+            String archivo = urlMedia.substring("/api/ejercicios/media/".length());
+            if (!archivo.isBlank() && !archivo.contains("/") && !archivo.contains("..")) {
+                archivoService.eliminar("ejercicios/" + archivo);
+            }
+        }
     }
 
     public static EjercicioDTO toDTO(Ejercicio ejercicio) {

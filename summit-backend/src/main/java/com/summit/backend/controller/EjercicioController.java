@@ -2,12 +2,19 @@ package com.summit.backend.controller;
 
 import com.summit.backend.dto.EjercicioDTO;
 import com.summit.backend.model.GrupoMuscular;
+import com.summit.backend.service.ArchivoService;
 import com.summit.backend.service.EjercicioService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.time.Duration;
+import java.util.Map;
 
 /**
  * Controller de ejercicios.
@@ -46,5 +53,25 @@ public class EjercicioController {
     @PutMapping("/{id}")
     public ResponseEntity<?> actualizar(@PathVariable Long id, @RequestBody EjercicioDTO data) {
         return ResponseEntity.ok(ejercicioService.actualizar(id, data));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> eliminar(@PathVariable Long id) {
+        ejercicioService.eliminar(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> subirMedia(@RequestParam(value = "archivo", required = false) MultipartFile archivo) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("urlMedia", ejercicioService.guardarMedia(archivo)));
+    }
+
+    @GetMapping("/media/{archivo:.+}")
+    public ResponseEntity<?> verMedia(@PathVariable String archivo) {
+        ArchivoService.Archivo media = ejercicioService.cargarMedia(archivo);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(media.tipo()))
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic())
+                .body(media.recurso());
     }
 }

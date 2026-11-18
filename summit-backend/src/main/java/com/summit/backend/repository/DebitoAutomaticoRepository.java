@@ -29,4 +29,8 @@ public interface DebitoAutomaticoRepository extends JpaRepository<DebitoAutomati
     List<DebitoAutomatico> findByPlanIdPlanAndEstadoIn(Long idPlan, Collection<EstadoDebito> estados);
 
     long countByEstado(EstadoDebito estado);
+
+    // Las que se dieron de baja hace poco y llegaron a crearse en Mercado Pago: se siguen consultando un tiempo, por
+    // si Mercado Pago cobró entre la última sincronización y la baja
+    List<DebitoAutomatico> findByEstadoAndFechaBajaAfterAndMpPreapprovalIdNotNull(EstadoDebito estado, java.time.LocalDateTime desde);
 }

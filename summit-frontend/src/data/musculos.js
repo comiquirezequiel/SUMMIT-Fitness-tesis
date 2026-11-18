@@ -12,7 +12,7 @@ export const MUSCULOS_DATA = {
     },
     "pecho-inferior": {
       "titulo": "Pecho Inferior",
-      "mecanica": "<strong>Función principal:</strong> Aducción horizontal descendente.<br><br><strong>Ejercicios Clave:</strong><br>• Fondos en paralelas<br>• Press declinado<br>• Aperturas en polea baja",
+      "mecanica": "<strong>Función principal:</strong> Aducción horizontal descendente.<br><br><strong>Ejercicios Clave:</strong><br>• Press declinado<br>• Aperturas en polea baja<br>• Cruces en polea alta",
       "color": "#C026D3"
     },
     "deltoide-frontal": {
@@ -57,7 +57,7 @@ export const MUSCULOS_DATA = {
     },
     "triceps-lateral": {
       "titulo": "Tríceps — Cabeza Lateral",
-      "mecanica": "<strong>Función principal:</strong> Extensión del codo. Da el aspecto de 'herradura' al brazo.<br><br><strong>Ejercicios Clave:</strong><br>• Extensiones en polea alta con cuerda<br>• Press de banca con agarre cerrado<br>• Fondos en paralelas",
+      "mecanica": "<strong>Función principal:</strong> Extensión del codo. Da el aspecto de 'herradura' al brazo.<br><br><strong>Ejercicios Clave:</strong><br>• Extensiones en polea alta con cuerda<br>• Press de banca con agarre cerrado<br>• Fondos en banco para tríceps",
       "color": "#EC407A"
     },
     "triceps-medial": {

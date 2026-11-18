@@ -8,7 +8,7 @@ import PagoConTarjeta from './PagoConTarjeta';
 import { SelectorPlan, SelectorMetodo, OpcionAVerificar, TARJETA_MP } from './OpcionesCobro';
 import { formatMoneda } from '../../utils/formato';
 import { METODOS_VERIFICABLES } from '../../utils/constantes';
-import { listarDescuentos, registrarCobro, textoValorDescuento, usePresupuesto } from '../../services/membresias';
+import { claveDeCobro, listarDescuentos, registrarCobro, textoValorDescuento, usePresupuesto } from '../../services/membresias';
 import { useFunciones } from '../../services/funciones';
 
 const ESPECIAL = 'ESPECIAL';
@@ -36,6 +36,10 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
   const [registrado, setRegistrado] = useState(null); // el cobro ya registrado: se muestra su comprobante
+  // La clave de este cobro: la misma mientras el modal esté abierto, así reintentar después de un corte no cobra dos veces
+  const [clave] = useState(claveDeCobro);
+  // Al socio ya le cobraron hace instantes (otro puesto): el backend avisó y falta que recepción confirme que es otro cobro
+  const [repetido, setRepetido] = useState(false);
 
   const planesActivos = planes.filter(p => p.activo);
   // Mientras recepción no elija otro: el plan que ya tiene, si sigue activo, o el único que hay
@@ -85,11 +89,13 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
         comprobante: datos.comprobante,
         aVerificar: datos.aVerificar,
         totalMostrado: presupuesto.total,
-      });
+        confirmarRepetido: repetido,
+      }, clave);
       setRegistrado(pago);
     } catch (err) {
       setError(err.message);
-      if (err.status === 409) recalcular(); // cambió un precio: se muestra el total nuevo
+      if (err.codigo === 'COBRO_REPETIDO') setRepetido(true); // el próximo clic confirma que es otro cobro
+      else if (err.status === 409) recalcular(); // cambió un precio: se muestra el total nuevo
     } finally {
       setProcesando(false);
     }
@@ -126,7 +132,7 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
         <button type="button" onClick={onClose} className={botonSecundario}>Cancelar</button>
         <button type="submit" form="form-cobro" disabled={procesando || !listo} className={botonPrimario}>
           <Wallet className="w-4 h-4" />
-          {procesando ? 'Procesando...' : listo ? `${conTarjeta ? 'Pagar con tarjeta' : 'Cobrar'} ${formatMoneda(presupuesto.total)}` : 'Confirmar cobro'}
+          {procesando ? 'Procesando...' : listo ? `${conTarjeta ? 'Pagar con tarjeta' : repetido ? 'Es otro cobro: cobrar' : 'Cobrar'} ${formatMoneda(presupuesto.total)}` : 'Confirmar cobro'}
         </button>
       </>}
     >
@@ -192,7 +198,7 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
 
         {verificable && <OpcionAVerificar marcada={datos.aVerificar} onCambiar={v => cambiar('aVerificar', v)} />}
 
-        {error && <p className="text-sm text-rose-700 font-medium">{error}</p>}
+        {error && <p className="text-sm text-rose-700 font-medium" role="alert">{error}</p>}
       </form>
     </Modal>
   );

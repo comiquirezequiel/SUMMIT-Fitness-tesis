@@ -145,7 +145,7 @@ flowchart TD
 | Proxy | `server.forward-headers-strategy=native` | Detrás de Caddy, Tomcat toma la IP real de `X-Forwarded-For` solo si el pedido llega desde una IP interna (lo usa el limitador). |
 | CORS | `summit.cors.origins` | `http://localhost:5173,http://localhost:3000`. |
 | Archivos | `summit.uploads.dir=uploads` | Carpeta de certificados, fotos y logo (excluida del repositorio: datos de salud). |
-| IA local | `summit.ia.habilitada`, `url`, `modelo`, `timeout-segundos` | `true`, `http://localhost:11434`, `gemma4:12b` (texto e imágenes) y 180 s. |
+| IA local | `summit.ia.habilitada`, `url`, `modelo`, `modelo-texto`, `timeout-segundos`, `summit.ocr.habilitado` | `true`, `http://localhost:11434`, `qwen3-vl:2b-instruct` (texto e imágenes), `qwen2.5:1.5b` (texto), 180 s y OCR activado. |
 | Admin inicial | `summit.seed.admin.email/password/dni` | `admin@summit.com`, `${ADMIN_PASSWORD:}`, `00000000`. |
 | Demo | `summit.demo.habilitada/password/semilla` | `${DEMO:false}`, `${DEMO_PASSWORD:}`, `${DEMO_SEMILLA:2026}` (ver 14B). |
 | Pool de conexiones | `spring.datasource.hikari.*` | Máximo 15 conexiones, mínimo 5 ociosas, 20 s de espera y 30 min de vida. |

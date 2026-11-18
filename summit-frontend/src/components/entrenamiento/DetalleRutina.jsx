@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Clock, Weight, Repeat } from 'lucide-react';
-import { agruparPorDia, formatDescanso, formatKg, nombreGrupo, seriesPorReps } from './comun';
+import { agruparPorDia, formatDescanso, formatKg, nombreGrupo, seriesPorReps, textoForzado } from './comun';
 import { MiniaturaGif, VistaPreviaGif, calcularPosicionHover } from './SelectorEjercicio';
 
 /**
@@ -50,6 +50,7 @@ const DetalleRutina = ({ rutina }) => {
                       )}
                     </div>
                     {e.observaciones && <p className="text-xs text-slate-500 italic mt-1">{e.observaciones}</p>}
+                    {textoForzado(e) && <p className="text-xs text-amber-800 font-medium mt-1">⚠ {textoForzado(e)}</p>}
                   </div>
                 </li>
               );

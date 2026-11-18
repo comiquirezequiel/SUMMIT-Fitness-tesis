@@ -11,6 +11,7 @@ import {
   ESTADOS_TURNO, ACCIONES_CORRECCION,
 } from '../components/asistencia/comun';
 import { apiFetch } from '../services/api';
+import { notificar } from '../utils/notificar';
 import { descargarCsv, formatFecha, formatFechaHora, hoyIso } from '../utils/formato';
 
 const ACTUALIZAR_CADA_MS = 60000; // "trabajando ahora" y los turnos en curso
@@ -103,7 +104,6 @@ const AjustesAsistencia = () => {
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
-  const [aviso, setAviso] = useState('');
   const [editando, setEditando] = useState(null); // turno que se corrige
   const [cargandoTurno, setCargandoTurno] = useState(null); // { idUsuario, dia } para cargar uno olvidado
   const [cambiadas, setCambiadas] = useState(() => new Set()); // personas abiertas o cerradas a mano
@@ -156,7 +156,7 @@ const AjustesAsistencia = () => {
   const guardado = (mensaje) => {
     setEditando(null);
     setCargandoTurno(null);
-    setAviso(mensaje);
+    notificar.exito(mensaje);
     cargar(true);
   };
 
@@ -202,7 +202,6 @@ const AjustesAsistencia = () => {
       </div>
 
       {error && <div className="px-3 py-2 rounded-lg bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
-      {aviso && <div className="px-3 py-2 rounded-lg bg-emerald-50 text-emerald-700 text-sm font-medium">{aviso}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-4" aria-label="Trabajando ahora">

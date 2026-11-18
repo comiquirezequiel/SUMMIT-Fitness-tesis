@@ -6,6 +6,8 @@ import {
   MOTIVOS_CONGELAMIENTO,
 } from '../../services/membresias';
 import { formatFecha, hoyIso, diasHasta } from '../../utils/formato';
+import { confirmar } from '../../utils/confirmar';
+import { notificar } from '../../utils/notificar';
 
 // Días entre dos fechas 'YYYY-MM-DD', las dos incluidas
 const diasEntre = (desde, hasta) => (desde && hasta ? diasHasta(hasta) - diasHasta(desde) + 1 : 0);
@@ -21,7 +23,6 @@ const CongelamientoSocio = ({ socio, onCambio }) => {
   const [reglas, setReglas] = useState(null);
   const [form, setForm] = useState(null); // null = formulario cerrado
   const [procesando, setProcesando] = useState(false);
-  const [mensaje, setMensaje] = useState(null); // { tipo: 'ok' | 'aviso' | 'error', texto }
 
   const cargar = useCallback(() => {
     listarCongelamientos(socio.idSocio).then(setCongelamientos).catch(() => setCongelamientos([]));
@@ -38,7 +39,6 @@ const CongelamientoSocio = ({ socio, onCambio }) => {
   const dias = form ? diasEntre(form.desde, form.hasta) : 0;
 
   const abrir = () => {
-    setMensaje(null);
     setForm({ desde: hoyIso(), hasta: '', motivo: 'VACACIONES', observacion: '' });
   };
   const cambiar = (campo, valor) => setForm(prev => ({ ...prev, [campo]: valor }));
@@ -46,19 +46,17 @@ const CongelamientoSocio = ({ socio, onCambio }) => {
   const congelar = async (e) => {
     e.preventDefault();
     setProcesando(true);
-    setMensaje(null);
     try {
       const r = await congelarMembresia(socio.idSocio, { ...form, observacion: form.observacion.trim() || null });
       setForm(null);
-      setMensaje({
-        tipo: r.aviso ? 'aviso' : 'ok',
-        texto: `Membresía congelada del ${formatFecha(r.desde)} al ${formatFecha(r.hasta)}: ahora vence el `
-          + `${formatFecha(r.vencimientoMembresia)}.${r.aviso ? ` ${r.aviso}.` : ''}`,
-      });
+      const texto = `Membresía congelada del ${formatFecha(r.desde)} al ${formatFecha(r.hasta)}: ahora vence el `
+        + `${formatFecha(r.vencimientoMembresia)}.${r.aviso ? ` ${r.aviso}.` : ''}`;
+      if (r.aviso) notificar.alerta(texto);
+      else notificar.exito(texto);
       cargar();
       onCambio?.();
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: err.message });
+      notificar.error(err.message);
     } finally {
       setProcesando(false);
     }
@@ -68,21 +66,17 @@ const CongelamientoSocio = ({ socio, onCambio }) => {
     const pregunta = c.estado === 'PROGRAMADO'
       ? `¿Anular el congelamiento del ${formatFecha(c.desde)} al ${formatFecha(c.hasta)}? Se le descuentan los ${c.dias} días que se le habían sumado al vencimiento.`
       : '¿Terminar el congelamiento hoy? Se le descuentan del vencimiento los días que no usó y ya puede ingresar.';
-    if (!window.confirm(pregunta)) return;
+    if (!await confirmar(pregunta)) return;
     setProcesando(true);
-    setMensaje(null);
     try {
       const r = await terminarCongelamiento(socio.idSocio, c.idCongelamiento);
-      setMensaje({
-        tipo: 'ok',
-        texto: r.estado === 'ANULADO'
-          ? `Congelamiento anulado: la membresía vence el ${formatFecha(r.vencimientoMembresia)}.`
-          : `Congelamiento terminado (usó ${textoDias(r.dias)}): la membresía vence el ${formatFecha(r.vencimientoMembresia)}.`,
-      });
+      notificar.exito(r.estado === 'ANULADO'
+        ? `Congelamiento anulado: la membresía vence el ${formatFecha(r.vencimientoMembresia)}.`
+        : `Congelamiento terminado (usó ${textoDias(r.dias)}): la membresía vence el ${formatFecha(r.vencimientoMembresia)}.`);
       cargar();
       onCambio?.();
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: err.message });
+      notificar.error(err.message);
     } finally {
       setProcesando(false);
     }
@@ -151,11 +145,7 @@ const CongelamientoSocio = ({ socio, onCambio }) => {
         )
       )}
 
-      {mensaje && (
-        <p className={`text-sm font-medium ${mensaje.tipo === 'ok' ? 'text-emerald-700' : mensaje.tipo === 'aviso' ? 'text-amber-700' : 'text-rose-700'}`}>
-          {mensaje.texto}
-        </p>
-      )}
+
 
       {anteriores.length > 0 && (
         <details className="text-sm">

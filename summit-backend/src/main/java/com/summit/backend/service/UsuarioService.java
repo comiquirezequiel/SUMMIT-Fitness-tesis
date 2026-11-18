@@ -1,6 +1,7 @@
 package com.summit.backend.service;
 
 import com.summit.backend.dto.StaffRequestDTO;
+import com.summit.backend.dto.UsuarioUpdateDTO;
 import com.summit.backend.model.EstadoUsuario;
 import com.summit.backend.model.Rol;
 import com.summit.backend.model.Usuario;
@@ -39,6 +40,8 @@ public class UsuarioService {
         if (rol == Rol.SOCIO) {
             throw new IllegalArgumentException("Los socios se dan de alta desde /api/socios");
         }
+        // La misma regla que para cualquier contraseña (8 caracteres, con letras y números), aunque sea temporal
+        PasswordService.validarNueva(request.password());
         if (usuarioRepository.existsByEmail(request.email())) {
             throw new IllegalArgumentException("El email ya se encuentra registrado");
         }
@@ -102,26 +105,48 @@ public class UsuarioService {
     /**
      * Actualiza los datos de un usuario existente.
      */
-    public Usuario actualizar(Long id, Usuario datosActualizados) {
+    @Transactional
+    public Usuario actualizar(Long id, UsuarioUpdateDTO datos) {
         Usuario usuario = buscarPorId(id);
-        if (datosActualizados.getNombreCompleto() != null) {
-            usuario.setNombreCompleto(datosActualizados.getNombreCompleto());
+        if (datos.nombreCompleto() != null) {
+            usuario.setNombreCompleto(datos.nombreCompleto().trim());
         }
-        if (datosActualizados.getTelefono() != null) {
-            usuario.setTelefono(datosActualizados.getTelefono());
+        if (datos.telefono() != null) {
+            usuario.setTelefono(datos.telefono().isBlank() ? null : datos.telefono().trim());
         }
-        if (datosActualizados.getEmail() != null) {
-            usuario.setEmail(datosActualizados.getEmail());
+        if (datos.email() != null) {
+            String email = datos.email().trim();
+            if (email.isEmpty()) {
+                throw new IllegalArgumentException("El email es obligatorio");
+            }
+            if (!email.equalsIgnoreCase(usuario.getEmail()) && usuarioRepository.existsByEmail(email)) {
+                throw new IllegalArgumentException("El email ya se encuentra registrado");
+            }
+            usuario.setEmail(email);
         }
         return usuarioRepository.save(usuario);
     }
 
     /**
-     * Baja lógica: cambia el estado a INACTIVO sin borrar el registro.
+     * Baja lógica del personal: cambia el estado a INACTIVO sin borrar el registro. No se puede con la propia cuenta
+     * ni con el único administrador activo (nadie podría volver a entrar a gestionar el sistema). Los socios se dan
+     * de baja desde su ficha (SocioService), que además corta su débito automático.
+     *
+     * @param emailQuien quien lo pide
      */
     @Transactional
-    public void desactivar(Long id) {
+    public void desactivar(Long id, String emailQuien) {
         Usuario usuario = buscarPorId(id);
+        if (usuario.getRol() == Rol.SOCIO) {
+            throw new IllegalArgumentException("Los socios se dan de baja desde su ficha");
+        }
+        if (usuario.getEmail().equalsIgnoreCase(emailQuien)) {
+            throw new IllegalStateException("No podés desactivar tu propia cuenta: pedíselo a otro administrador");
+        }
+        if (usuario.getRol() == Rol.ADMIN && usuario.getEstado() == EstadoUsuario.ACTIVO
+                && usuarioRepository.countByRolAndEstado(Rol.ADMIN, EstadoUsuario.ACTIVO) <= 1) {
+            throw new IllegalStateException("Es el único administrador activo: no se puede desactivar");
+        }
         usuario.setEstado(EstadoUsuario.INACTIVO);
         usuarioRepository.save(usuario);
     }

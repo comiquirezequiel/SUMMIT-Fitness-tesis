@@ -70,4 +70,93 @@ class AsistenteIaReglasTest {
         assertThat(revisar("30111222", "30111222", true, HACE_UN_MES, null, "Dr. Gómez"))
                 .anyMatch(a -> a.contains("no tiene número"));
     }
+
+    @Test
+    void aceptaLaFechaEscritaComoDiaMesAnio() {
+        assertThat(AsistenteIaService.fechaEnIso("6/10/2026")).isEqualTo("2026-10-06");
+        assertThat(AsistenteIaService.fechaEnIso("06-10-2026")).isEqualTo("2026-10-06");
+        // Una fecha imposible se convierte igual: advertencias(...) avisa después que no existe en el calendario
+        assertThat(AsistenteIaService.fechaEnIso("31/02/2027")).isEqualTo("2027-02-31");
+        assertThat(AsistenteIaService.fechaEnIso("2026-10-06")).isEqualTo("2026-10-06");
+        assertThat(AsistenteIaService.fechaEnIso("octubre")).isEqualTo("octubre");
+        assertThat(AsistenteIaService.fechaEnIso(null)).isNull();
+    }
+
+    @Test
+    void descartaUnDniQueNoTieneSieteUOchoDigitos() {
+        assertThat(AsistenteIaService.dniValido("30111222")).isEqualTo("30111222");
+        assertThat(AsistenteIaService.dniValido("9111222")).isEqualTo("9111222");
+        assertThat(AsistenteIaService.dniValido("301112223")).isEmpty();
+        assertThat(AsistenteIaService.dniValido("3011")).isEmpty();
+        assertThat(AsistenteIaService.dniValido("")).isEmpty();
+    }
+
+    @Test
+    void noTomaComoPatologiaLosSignosVitalesNiLasNegaciones() {
+        assertThat(List.of("TA 115/75 mmHg", "FC 67 lpm", "No se constatan alteraciones", "Sin patologías", "Ninguna"))
+                .allMatch(AsistenteIaService::noEsPatologia);
+        assertThat(List.of("Hipertensión arterial", "Condromalacia rotuliana bilateral", "Asma", "Taquicardia sinusal",
+                "Hipertensión arterial no controlada (170/105 mmHg)"))
+                .noneMatch(AsistenteIaService::noEsPatologia);
+        assertThat(List.of("110/70 mmHg", "Tensión arterial: 130/80"))
+                .allMatch(AsistenteIaService::noEsPatologia);
+    }
+
+    @Test
+    void noTomaComoPatologiaUnaFraseQueDiceQueNoHayNada() {
+        // La lectura del apto #35 de la auditoría clínica (dolor precordial, NO APTO) devolvió "no hay enfermedad"
+        assertThat(List.of("no hay enfermedad", "No tiene patologías", "Sano")).allMatch(AsistenteIaService::noEsPatologia);
+        assertThat(AsistenteIaService.noEsPatologia("Sacroileítis")).isFalse();
+    }
+
+    @Test
+    void sinImpactoEsUnaIndicacionPeroSinRestriccionesNo() {
+        assertThat(List.of("Sin impacto", "Sin saltos", "Evitar cargas axiales")).noneMatch(AsistenteIaService::noEsIndicacion);
+        assertThat(List.of("Sin restricciones", "No se mencionan", "Ninguna")).allMatch(AsistenteIaService::noEsIndicacion);
+    }
+
+    @Test
+    void elCampoDePatologiasLlevaLasIndicacionesQueLaReglaPuedeAplicar() {
+        // Auditoría clínica, apto #50: con la indicación en el campo, la regla bloquea la sentadilla con barra
+        assertThat(AsistenteIaService.observaciones(List.of("Cervicalgia crónica por rectificación cervical"),
+                List.of("Evitar press tras nuca y cargas sobre los hombros", "Elongar a diario")))
+                .isEqualTo("Cervicalgia crónica por rectificación cervical, Evitar press tras nuca y cargas sobre los hombros");
+        assertThat(AsistenteIaService.observaciones(List.of("Asma bronquial"), List.of("Tener broncodilatador disponible")))
+                .isEqualTo("Asma bronquial");
+    }
+
+    @Test
+    void unCertificadoQueSeLeeMalPideRevision() {
+        // Auditoría clínica: los aptos de calidad 5 a 10 superan los 340 caracteres legibles; los mal leídos, 60
+        List<com.summit.backend.service.ocr.LineaOcr> bien = List.of(
+                new com.summit.backend.service.ocr.LineaOcr("x".repeat(350), 0.95, 0, 0, 1, 1));
+        List<com.summit.backend.service.ocr.LineaOcr> mal = List.of(
+                new com.summit.backend.service.ocr.LineaOcr("Certificado de aptitud", 0.9, 0, 0, 1, 1),
+                new com.summit.backend.service.ocr.LineaOcr("x".repeat(400), 0.6, 0, 0, 1, 1));   // mucho texto, poca confianza
+        assertThat(AsistenteIaService.seLeeMal(bien)).isFalse();
+        assertThat(AsistenteIaService.seLeeMal(mal)).isTrue();
+        assertThat(AsistenteIaService.seLeeMal(List.of())).isTrue();
+        assertThat(AsistenteIaService.seLeeMal(null)).isFalse();   // sin OCR no se sabe
+    }
+
+    @Test
+    void elCaminoRapidoNecesitaLosCincoDatosCriticos() {
+        var completo = new com.summit.backend.service.ocr.ParserCertificado.DatosLeidos(
+                "Juan Pérez", "30111222", null, "M.P. 1234", true, "2026-10-06", List.of());
+        assertThat(AsistenteIaService.tieneDatosCriticos(completo)).isTrue();   // el médico no es crítico
+        var sinApto = new com.summit.backend.service.ocr.ParserCertificado.DatosLeidos(
+                "Juan Pérez", "30111222", "Dr. Gómez", "M.P. 1234", null, "2026-10-06", List.of());
+        assertThat(AsistenteIaService.tieneDatosCriticos(sinApto)).isFalse();
+        var sinMatricula = new com.summit.backend.service.ocr.ParserCertificado.DatosLeidos(
+                "Juan Pérez", "30111222", "Dr. Gómez", null, true, "2026-10-06", List.of());
+        assertThat(AsistenteIaService.tieneDatosCriticos(sinMatricula)).isFalse();
+    }
+
+    @Test
+    void elResumenSeArmaConLosDatosLeidos() {
+        assertThat(AsistenteIaService.resumen(true, List.of("Asma"), List.of("Entrada en calor prolongada")))
+                .isEqualTo("Apto para la actividad física. Patologías: Asma. Indicaciones: Entrada en calor prolongada.");
+        assertThat(AsistenteIaService.resumen(false, List.of(), List.of()))
+                .isEqualTo("NO apto para la actividad física. Sin patologías indicadas.");
+    }
 }

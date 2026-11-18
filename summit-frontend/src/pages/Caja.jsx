@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Wallet, TrendingUp, TrendingDown, CalendarDays, Calendar, Plus, Download, RefreshCw, Hourglass, Check, X, Lock, Receipt, FileText, Archive } from 'lucide-react';
 import Modal from '../components/Modal';
 import Encabezado from '../components/Encabezado';
+import Esqueleto from '../components/Esqueleto';
 import Pestanas, { usePestana } from '../components/Pestanas';
 import { Buscador, botonHerramienta } from '../components/Campo';
 import CobroRapido from '../components/socios/CobroRapido';
@@ -15,9 +16,11 @@ import Paginador from '../components/caja/Paginador';
 import { apiFetch } from '../services/api';
 import { obtenerTurno } from '../services/caja';
 import { facturarCobro, useAvisoFacturacion, ESTADOS_COMPROBANTE } from '../services/facturacion';
+import { notificar } from '../utils/notificar';
 import { useFunciones } from '../services/funciones';
 import { formatFecha, formatHora, formatFechaHora, formatMoneda, descargarCsv, usuarioActual } from '../utils/formato';
 import { textoMetodoPago, ESTADOS_PAGO } from '../utils/constantes';
+import { confirmar, pedirTexto } from '../utils/confirmar';
 
 const TarjetaMonto = ({ title, amount, detalle, icon: Icon, color, onClick, activa }) => (
   <div onClick={onClick}
@@ -88,7 +91,6 @@ const Caja = () => {
   const [soloAVerificar, setSoloAVerificar] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [error, setError] = useState('');
-  const [aviso, setAviso] = useState('');
   const [cargando, setCargando] = useState(false);
   const [verificando, setVerificando] = useState(null); // id del pago que se está confirmando o facturando
 
@@ -121,7 +123,7 @@ const Caja = () => {
   };
 
   const verificar = async (pago, aprobado) => {
-    if (!aprobado && !window.confirm(`¿Rechazar el pago de ${pago.nombreSocio} por ${formatMoneda(pago.monto)}? No se extenderá su membresía.`)) {
+    if (!aprobado && !await confirmar(`¿Rechazar el pago de ${pago.nombreSocio} por ${formatMoneda(pago.monto)}? No se extenderá su membresía.`)) {
       return;
     }
     setVerificando(pago.idPago);
@@ -129,13 +131,34 @@ const Caja = () => {
       const res = await apiFetch(`/pagos/${pago.idPago}/verificar`, { method: 'POST', body: JSON.stringify({ aprobado }) });
       const datos = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(datos.error || 'No se pudo verificar el pago');
-      setAviso(aprobado
+      notificar.exito(aprobado
         ? `Pago de ${pago.nombreSocio} aprobado: la membresía quedó extendida.`
         : `Pago de ${pago.nombreSocio} rechazado.`);
-      setError('');
       cargar();
     } catch (err) {
-      setError(err.message);
+      notificar.error(err.message);
+    } finally {
+      setVerificando(null);
+    }
+  };
+
+  // Un cobro aprobado que se cargó por error (monto, socio o plan equivocado): el admin lo anula con un motivo. Se le
+  // sacan a la membresía los días que sumó y el monto resta en la caja del turno abierto
+  const anular = async (pago) => {
+    const motivo = await pedirTexto(`¿Anular el cobro de ${formatMoneda(pago.monto)} de ${pago.nombreSocio}?\n\n`
+      + 'A la membresía se le sacan los días que sumó y el monto resta en la caja de este turno. '
+      + 'Si tenía factura, se pide su nota de crédito.',
+      { titulo: 'Anular cobro', etiqueta: 'Motivo de la anulación', minimo: 5, confirmar: 'Anular cobro', cancelar: 'No anular' });
+    if (motivo === null) return;
+    setVerificando(pago.idPago);
+    try {
+      const res = await apiFetch(`/pagos/${pago.idPago}/anular`, { method: 'POST', body: JSON.stringify({ motivo }) });
+      const datos = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(datos.error || 'No se pudo anular el cobro');
+      notificar.exito(`Cobro de ${pago.nombreSocio} anulado.`);
+      cargar();
+    } catch (err) {
+      notificar.error(err.message);
     } finally {
       setVerificando(null);
     }
@@ -146,11 +169,10 @@ const Caja = () => {
     setVerificando(pago.idPago);
     try {
       await facturarCobro(pago.idPago, false);
-      setAviso(`Se pidió la factura del cobro de ${pago.nombreSocio}: sale en unos segundos.`);
-      setError('');
+      notificar.exito(`Se pidió la factura del cobro de ${pago.nombreSocio}: sale en unos segundos.`);
       setTimeout(cargar, 2000);
     } catch (err) {
-      setError(err.message);
+      notificar.error(err.message);
     } finally {
       setVerificando(null);
     }
@@ -166,7 +188,7 @@ const Caja = () => {
     ['Fecha', 'Hora', 'Socio', 'DNI', 'Plan', 'Método', 'Comprobante', 'Estado', 'Cobró', 'Precio de lista', 'Descuento',
       'Monto descontado', 'Matrícula', 'Monto', ...(facturacion ? ['Factura'] : [])],
     pagosFiltrados.map(p => [formatFecha(p.fechaPago), formatHora(p.fechaPago), p.nombreSocio, p.dniSocio, p.plan,
-      textoMetodoPago(p.metodoPago), p.comprobante, ESTADOS_PAGO[p.estado]?.texto || p.estado, p.registradoPor || 'Sistema',
+      textoMetodoPago(p.metodoPago), p.comprobante, p.anulado ? 'Anulado' : (ESTADOS_PAGO[p.estado]?.texto || p.estado), p.registradoPor || 'Sistema',
       p.precioLista, p.descuentoNombre, p.descuentoMonto, p.matriculaMonto, p.monto,
       ...(facturacion ? [p.factura ? textoFactura(p.factura) : ''] : [])]));
 
@@ -236,7 +258,6 @@ const Caja = () => {
       </div>
 
       {error && <div className="px-3 py-2 rounded-lg bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
-      {aviso && <div className="px-3 py-2 rounded-lg bg-emerald-50 text-emerald-700 text-sm font-medium">{aviso}</div>}
 
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         <Pestanas pestanas={pestanas} activa={pestana} onCambiar={setPestana} className="px-2" />
@@ -269,7 +290,9 @@ const Caja = () => {
           </div>
         )}
 
-        {pagosFiltrados.length === 0 ? (
+        {!pagina && cargando ? (
+          <Esqueleto filas={6} etiqueta="Cargando cobros…" />
+        ) : pagosFiltrados.length === 0 ? (
           <div className="p-6 text-center text-slate-500 text-sm">
             {pagos.length === 0
               ? (soloAVerificar ? 'No hay pagos pendientes de verificar.' : 'Todavía no hay cobros registrados.')
@@ -315,7 +338,7 @@ const Caja = () => {
                             {textoFactura(p.factura)}
                           </div>
                         )}
-                        {facturacion && esAdmin && !p.factura && p.estado === 'APROBADO' && Number(p.monto) > 0 && (
+                        {facturacion && esAdmin && !p.factura && p.estado === 'APROBADO' && !p.anulado && Number(p.monto) > 0 && (
                           <button onClick={() => facturar(p)} disabled={verificando === p.idPago}
                             className="block mt-0.5 text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50">
                             Facturar
@@ -323,7 +346,20 @@ const Caja = () => {
                         )}
                       </td>
                       <td className="px-3 py-2">
-                        <span className={`inline-flex px-1.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${estado.clase}`}>{estado.texto}</span>
+                        {p.anulado
+                          ? <span className="inline-flex px-1.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap bg-slate-100 text-slate-600 border-slate-200">Anulado</span>
+                          : <span className={`inline-flex px-1.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${estado.clase}`}>{estado.texto}</span>}
+                        {p.anulado && (
+                          <div className="text-xs text-slate-500 mt-0.5 max-w-52" title={p.motivoAnulacion}>
+                            {p.anuladoPor ? `por ${p.anuladoPor}` : ''}{p.fechaAnulacion ? ` el ${formatFecha(p.fechaAnulacion)}` : ''}: {p.motivoAnulacion}
+                          </div>
+                        )}
+                        {p.estado === 'APROBADO' && !p.anulado && esAdmin && (
+                          <button onClick={() => anular(p)} disabled={verificando === p.idPago}
+                            className="block mt-0.5 text-xs font-semibold text-rose-700 hover:underline disabled:opacity-50">
+                            Anular
+                          </button>
+                        )}
                         {p.verificadoPor && (
                           <div className="text-xs text-slate-500 mt-0.5 whitespace-nowrap">por {p.verificadoPor}</div>
                         )}
@@ -341,7 +377,8 @@ const Caja = () => {
                         )}
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">
-                        {p.estado === 'APROBADO' && <span className="font-bold text-emerald-700">+{formatMoneda(p.monto)}</span>}
+                        {p.estado === 'APROBADO' && !p.anulado && <span className="font-bold text-emerald-700">+{formatMoneda(p.monto)}</span>}
+                        {p.estado === 'APROBADO' && p.anulado && <span className="font-medium text-slate-500 line-through">{formatMoneda(p.monto)}</span>}
                         {p.estado === 'PENDIENTE' && <span className="font-bold text-amber-700">{formatMoneda(p.monto)}</span>}
                         {p.estado === 'RECHAZADO' && <span className="font-medium text-slate-500 line-through">{formatMoneda(p.monto)}</span>}
                         {p.estado !== 'RECHAZADO' && (
@@ -375,13 +412,13 @@ const Caja = () => {
       )}
       {modal === 'cobro' && (
         <CobroRapido onClose={() => setModal(null)}
-          onCobrado={(pago, socio) => { setModal(null); setAviso(`Cobro de ${formatMoneda(pago.monto)} a ${socio.nombreCompleto} registrado.`); cargar(); }} />
+          onCobrado={(pago, socio) => { setModal(null); notificar.exito(`Cobro de ${formatMoneda(pago.monto)} a ${socio.nombreCompleto} registrado.`); cargar(); }} />
       )}
       {modal === 'gasto' && (
         <GastoModal onClose={() => setModal(null)}
           onGuardado={(gasto) => {
             setModal(null);
-            setAviso(`Gasto de ${formatMoneda(gasto.monto)} registrado.`);
+            notificar.exito(`Gasto de ${formatMoneda(gasto.monto)} registrado.`);
             setPestana('gastos');
             setVersion(v => v + 1);
             cargar();
@@ -390,7 +427,7 @@ const Caja = () => {
       {modal === 'cierre' && (
         <CierreCajaModal onClose={() => setModal(null)}
           onCerrado={(cierre) => {
-            setAviso(`Caja cerrada: el turno nuevo empieza con ${formatMoneda(cierre.fondoSiguiente)} de fondo.`);
+            notificar.exito(`Caja cerrada: el turno nuevo empieza con ${formatMoneda(cierre.fondoSiguiente)} de fondo.`);
             setPestana('cierres');
             setVersion(v => v + 1);
             cargar();

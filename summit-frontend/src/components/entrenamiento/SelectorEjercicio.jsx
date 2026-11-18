@@ -1,14 +1,16 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, PersonStanding, AlertTriangle, Sparkles, Check, Loader2, Dumbbell } from 'lucide-react';
+import { sinSugerencias } from '../Campo';
 import Modal from '../Modal';
 import { coincide, nombreGrupo, resolverUrlMedia } from './comun';
+import MediaEjercicio from './MediaEjercicio';
 import { ejerciciosDelMusculo } from './musculos';
 
 // El modelo del cuerpo (imágenes y SVG grandes) se descarga recién cuando se abre
 const ModeloHumano = lazy(() => import('../ModeloHumano'));
 
-const chip = 'px-3.5 py-1.5 tactil:min-h-11 rounded-full text-sm font-semibold whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0';
+const chip = 'px-3 py-1 tactil:min-h-11 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0';
 const chipActivo = 'bg-blue-600 text-white border-blue-600';
 const chipInactivo = 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50';
 
@@ -57,7 +59,7 @@ export const VistaPreviaGif = ({ hover }) => {
         }`}
       >
         {tieneGif ? (
-          <img
+          <MediaEjercicio
             src={urlGif}
             alt={`Demostración de ${ejercicio.nombre}`}
             onError={() => setErrorImg(true)}
@@ -94,11 +96,11 @@ export const MiniaturaGif = ({ ejercicio, tamano = 'w-11 h-11' }) => {
       }`}
     >
       {tieneGif ? (
-        <img
+        <MediaEjercicio
           src={urlGif}
-          alt=""
           onError={() => setErrorImg(true)}
-          loading="lazy"
+          perezoso
+          miniatura
           className="w-full h-full object-contain select-none"
         />
       ) : (
@@ -110,10 +112,11 @@ export const MiniaturaGif = ({ ejercicio, tamano = 'w-11 h-11' }) => {
 
 /**
  * Marca de un ejercicio en la lista: ⚠ contraindicado (regla firme, pide confirmación al agregarlo) o ✦ lo que sugiere
- * evitar la IA (solo informa). marca: { tipo: 'riesgo' | 'ia', texto } o null.
+ * evitar la IA (solo informa). marca: { tipo: 'riesgo' | 'ia', texto, titulo } o null (titulo: el detalle, al pasar
+ * el mouse).
  */
 const Marca = ({ marca }) => (marca ? (
-  <span className={`text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 w-fit ${marca.tipo === 'riesgo'
+  <span title={marca.titulo} className={`text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 w-fit ${marca.tipo === 'riesgo'
     ? 'bg-amber-200 text-amber-900' : 'bg-violet-100 text-violet-800'}`}>
     {marca.tipo === 'riesgo' ? <AlertTriangle className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />} {marca.texto}
   </span>
@@ -236,7 +239,7 @@ const SelectorEjercicio = ({ catalogo, cargando, elegido, onElegir, marca = () =
       <div className="flex gap-2">
         <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input type="search" value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclas} disabled={deshabilitado}
+          <input type="search" {...sinSugerencias} value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclas} disabled={deshabilitado}
             placeholder={cargando ? 'Cargando catálogo...' : 'Buscar ejercicio...'} aria-label="Buscar ejercicio en el catálogo"
             className="w-full pl-8 pr-9 py-1.5 tactil:min-h-11 bg-white border border-slate-200 rounded-lg text-sm tactil:text-base focus:outline-hidden focus:ring-2 focus:ring-blue-100 focus:border-blue-400 [&::-webkit-search-cancel-button]:hidden" />
           {texto && (
@@ -252,8 +255,8 @@ const SelectorEjercicio = ({ catalogo, cargando, elegido, onElegir, marca = () =
         </button>
       </div>
 
-      {/* Grupos musculares: se deslizan de costado en pantallas chicas */}
-      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 hide-scrollbar" role="group" aria-label="Filtrar por grupo muscular">
+      {/* Grupos musculares: pasan a otra fila si no entran (deslizándose de costado, los últimos quedaban cortados) */}
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por grupo muscular">
         {musculo ? (
           <button type="button" onClick={() => setMusculo(null)} className={`${chip} ${chipActivo}`} aria-label={`Quitar el filtro ${musculo.titulo}`}>
             <PersonStanding className="w-4 h-4" /> {musculo.titulo} <X className="w-4 h-4" />

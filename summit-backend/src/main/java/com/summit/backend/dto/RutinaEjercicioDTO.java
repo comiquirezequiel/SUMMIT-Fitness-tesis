@@ -25,4 +25,8 @@ public class RutinaEjercicioDTO {
     private Double pesoSugeridoKg;
     private Integer descansoSegundos;
     private String observaciones;
+    // Si estaba contraindicado y se agregó igual: quién, cuándo y los riesgos que se le mostraron (null si no)
+    private String forzadoPor;
+    private java.time.LocalDateTime fechaForzado;
+    private String riesgosAlForzar;
 }

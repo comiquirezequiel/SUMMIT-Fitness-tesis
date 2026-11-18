@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 /**
  * Manejador global de excepciones: el único lugar que traduce los errores a códigos HTTP, así los controllers no
@@ -89,10 +90,22 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    // Al socio ya se le cobró hace instantes (otro puesto): el frontend muestra el cobro anterior y pide confirmar
+    @ExceptionHandler(PagoService.CobroRepetidoException.class)
+    public ResponseEntity<Map<String, Object>> cobroRepetido(PagoService.CobroRepetidoException ex) {
+        return error(HttpStatus.CONFLICT, ex.getMessage(), "codigo", "COBRO_REPETIDO");
+    }
+
     // El frontend pide otra clave de idempotencia para reintentar con otra tarjeta
     @ExceptionHandler(CobroConTarjetaService.TarjetaRechazadaException.class)
     public ResponseEntity<Map<String, Object>> tarjetaRechazada(CobroConTarjetaService.TarjetaRechazadaException ex) {
         return error(HttpStatus.PAYMENT_REQUIRED, ex.getMessage(), "codigo", "TARJETA_RECHAZADA");
+    }
+
+    // La tarjeta se cobró y el pago no se guardó: el frontend conserva la clave del intento para reintentar sin cobrar
+    @ExceptionHandler(CobroConTarjetaService.CobradoSinRegistrarException.class)
+    public ResponseEntity<Map<String, Object>> cobradoSinRegistrar(CobroConTarjetaService.CobradoSinRegistrarException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), "codigo", "COBRADO_SIN_REGISTRAR");
     }
 
     // Ejercicio contraindicado para el socio: con la lista de riesgos el frontend puede ofrecer forzarlo
@@ -116,7 +129,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<Map<String, Object>> archivoGrande(MaxUploadSizeExceededException ex) {
-        return error(HttpStatus.BAD_REQUEST, "El archivo supera el tamaño máximo de 5 MB");
+        return error(HttpStatus.BAD_REQUEST, "El archivo supera el tamaño máximo de 10 MB");
+    }
+
+    // Dos altas a la vez con el mismo DNI, email o nombre: la segunda choca con la restricción única de la base
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, Object>> datoRepetido(DataIntegrityViolationException ex) {
+        log.warn("Choque con una restricción de la base: {}", ex.getMostSpecificCause().getMessage());
+        return error(HttpStatus.CONFLICT, "Ese dato ya está registrado o lo está usando otro registro. "
+                + "Actualizá la pantalla y revisá antes de reintentar.");
     }
 
     // Parámetro con formato inválido (ej. ?fecha=hola o un id con letras)

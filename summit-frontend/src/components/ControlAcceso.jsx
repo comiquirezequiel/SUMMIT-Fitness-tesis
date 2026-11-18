@@ -9,6 +9,7 @@ import FichaPersonal from './asistencia/FichaPersonal';
 import { apiFetch } from '../services/api';
 import { subirFotoSocio } from '../services/fotos';
 import { terminarCongelamiento, DIAS_PARA_OFRECER_COBRO } from '../services/membresias';
+import { confirmar } from '../utils/confirmar';
 
 // Socio sin membresía, con la cuota vencida (aunque esté en los días de gracia) o por vencer: se le puede cobrar ahí
 const cuotaParaCobrar = (r) => r.rol === 'SOCIO' && !r.idCongelamiento
@@ -66,13 +67,14 @@ const ControlAcceso = ({ onIngreso, acciones }) => {
     return r;
   };
 
-  // Dejar pasar por excepción (cuota vencida o sin días del plan): queda registrado quién y por qué
+  // Dejar pasar por excepción (cuota vencida o sin días del plan): queda registrado quién y por qué. El intento
+  // denegado de la ficha (idLog) pasa a ser ese ingreso: en la actividad queda una sola fila
   const confirmarExcepcion = async () => {
     setExcepcion(x => ({ ...x, enviando: true, error: '' }));
     try {
       const response = await apiFetch('/asistencia/molinete/excepcion', {
         method: 'POST',
-        body: JSON.stringify({ dni: resultado.dni, motivo: excepcion.motivo }),
+        body: JSON.stringify({ dni: resultado.dni, motivo: excepcion.motivo, idLog: resultado.idLog }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'No se pudo registrar la excepción');
@@ -86,11 +88,11 @@ const ControlAcceso = ({ onIngreso, acciones }) => {
 
   // Volvió antes con la membresía congelada: se termina el congelamiento y se verifica de nuevo
   const terminarYVerificar = async () => {
-    if (!window.confirm(`¿Terminar el congelamiento de ${resultado.nombreSocio}? Se le descuentan del vencimiento los días que no usó.`)) return;
+    if (!await confirmar(`¿Terminar el congelamiento de ${resultado.nombreSocio}? Se le descuentan del vencimiento los días que no usó.`)) return;
     setTerminando({ enviando: true, error: '' });
     try {
       await terminarCongelamiento(resultado.idUsuario, resultado.idCongelamiento);
-      await verificar(resultado.dni);
+      await verificar(resultado.dni, resultado.idLog);
     } catch (err) {
       setTerminando({ enviando: false, error: err.message });
     }
@@ -99,7 +101,7 @@ const ControlAcceso = ({ onIngreso, acciones }) => {
   // Cobró desde la ficha: si no lo dejaba pasar, se verifica de nuevo (con la cuota al día, ahora puede entrar)
   const alCobrar = async (pago) => {
     setCobrando(false);
-    if (!resultado.permitido) await verificar(resultado.dni);
+    if (!resultado.permitido) await verificar(resultado.dni, resultado.idLog);
     setCobrado(pago);
     onIngreso?.();
   };
@@ -114,7 +116,9 @@ const ControlAcceso = ({ onIngreso, acciones }) => {
     if (dniLimpio) verificar(dniLimpio);
   };
 
-  const verificar = async (dniLimpio) => {
+  // idLog: el intento denegado de la ficha en pantalla, cuando se lo vuelve a verificar después de resolverlo ahí mismo
+  // (cobró o terminó el congelamiento). Se actualiza ese registro: el socio no queda dos veces en la actividad
+  const verificar = async (dniLimpio, idLog = null) => {
     setLoading(true);
     setError('');
     setExcepcion(null);
@@ -124,7 +128,7 @@ const ControlAcceso = ({ onIngreso, acciones }) => {
     try {
       const response = await apiFetch('/asistencia/molinete/verificar', {
         method: 'POST',
-        body: JSON.stringify({ dni: dniLimpio }),
+        body: JSON.stringify({ dni: dniLimpio, idLog }),
       });
       const data = await response.json().catch(() => ({}));
 

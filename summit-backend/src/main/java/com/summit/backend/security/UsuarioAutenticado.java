@@ -20,7 +20,7 @@ public class UsuarioAutenticado extends User {
 
     // Entró con una contraseña temporal: hasta que la cambie, solo puede usar /api/auth
     private final boolean debeCambiarPassword;
-    // Último cambio de contraseña (null si nunca la cambió)
+    // Desde cuándo valen los tokens: el último cambio de contraseña o cierre de sesión (null si nunca hubo)
     private final LocalDateTime passwordCambiada;
 
     public UsuarioAutenticado(Usuario usuario, Collection<? extends GrantedAuthority> autoridades) {
@@ -29,7 +29,10 @@ public class UsuarioAutenticado extends User {
         super(usuario.getEmail(), usuario.getPassword(), usuario.getEstado() == EstadoUsuario.ACTIVO,
                 true, true, true, autoridades);
         this.debeCambiarPassword = usuario.isDebeCambiarPassword();
-        this.passwordCambiada = usuario.getPasswordCambiada();
+        // Lo último que haya pasado: un cambio de contraseña o un cierre de sesión
+        LocalDateTime cambio = usuario.getPasswordCambiada();
+        LocalDateTime salida = usuario.getSesionesDesde();
+        this.passwordCambiada = cambio == null || (salida != null && salida.isAfter(cambio)) ? salida : cambio;
     }
 
     /**

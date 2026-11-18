@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useCarga } from '../hooks/useCarga';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -17,17 +17,20 @@ import {
   obtenerJson, enviarJson, puedeEditarEntrenamiento, coincide,
 } from '../components/entrenamiento/comun';
 import { formatFecha, usuarioActual, descargarCsv, hoyIso } from '../utils/formato';
+import { confirmar } from '../utils/confirmar';
+import { notificar } from '../utils/notificar';
 
 // El constructor (con el catálogo, la ficha médica y la IA) se descarga recién cuando se abre
 const ConstructorRutinas = lazy(() => import('./ConstructorRutinas'));
 
-// Preferencia de cada computadora: el panel de rutinas predeterminadas abierto o cerrado
+// Preferencia de cada computadora: el panel de rutinas predeterminadas abierto o cerrado. Arranca cerrado (ocupaba
+// media pantalla y las plantillas también se eligen adentro del constructor); queda abierto si alguien lo abre.
 const CLAVE_PLANTILLAS = 'summit.rutinas.plantillas';
 const leerPlantillasAbiertas = () => {
   try {
-    return localStorage.getItem(CLAVE_PLANTILLAS) !== '0';
+    return localStorage.getItem(CLAVE_PLANTILLAS) === '1';
   } catch {
-    return true;
+    return false;
   }
 };
 
@@ -47,7 +50,6 @@ const EntrenamientoPlanes = () => {
 
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState('TODOS');
-  const [aviso, setAviso] = useState(null);
   const [detalle, setDetalle] = useState(null); // { fila, rutina, cargando, error }
   const [desactivando, setDesactivando] = useState(null);
   const [verPlantillas, setVerPlantillas] = useState(leerPlantillasAbiertas);
@@ -102,7 +104,9 @@ const EntrenamientoPlanes = () => {
     for (const s of socios) {
       if (!conRutina.has(s.idSocio) && s.estado === 'ACTIVO') lista.push({ socio: s, rutina: null });
     }
-    return lista.sort((a, b) => a.socio.nombreCompleto.localeCompare(b.socio.nombreCompleto, 'es'));
+    // Primero los que tienen rutina (son las que se consultan y se editan), después los que no, cada grupo por nombre
+    return lista.sort((a, b) => (Boolean(b.rutina) - Boolean(a.rutina))
+      || a.socio.nombreCompleto.localeCompare(b.socio.nombreCompleto, 'es'));
   }, [rutinas, socios]);
 
   const conteo = useMemo(() => ({
@@ -127,6 +131,17 @@ const EntrenamientoPlanes = () => {
       f.rutina?.objetivo, f.rutina?.nombreProfesor);
   });
 
+  // Título de grupo antes de la primera fila con rutina y de la primera sin rutina (solo si la lista tiene de los dos)
+  const hayDeLosDos = visibles.some((f) => f.rutina) && visibles.some((f) => !f.rutina);
+  const encabezadoGrupo = (i) => {
+    if (!hayDeLosDos) return null;
+    const conRutina = Boolean(visibles[i].rutina);
+    if (i > 0 && Boolean(visibles[i - 1].rutina) === conRutina) return null;
+    return conRutina
+      ? `Con rutina (${visibles.filter((f) => f.rutina).length})`
+      : `Sin rutina (${visibles.filter((f) => !f.rutina).length})`;
+  };
+
   // PDF de la rutina abierta en "Ver" (se arma una vez por rutina cargada)
   const documentoPdf = useMemo(
     () => (detalle?.rutina ? documentoRutina(detalle.rutina, { objetivoSocio: detalle.fila.socio.objetivo }) : null),
@@ -145,17 +160,17 @@ const EntrenamientoPlanes = () => {
 
   const desactivar = async (fila) => {
     const { rutina, socio } = fila;
-    if (!window.confirm(`¿Desactivar la rutina "${rutina.nombre}" de ${socio.nombreCompleto}?\n\n`
+    if (!await confirmar(`¿Desactivar la rutina "${rutina.nombre}" de ${socio.nombreCompleto}?\n\n`
       + 'No se borra: queda guardada como inactiva.')) return;
     setDesactivando(rutina.idRutina);
     const r = await enviarJson(`/rutinas/${rutina.idRutina}`, 'DELETE');
     setDesactivando(null);
     if (r.ok) {
-      setAviso({ tipo: 'exito', texto: `Rutina "${rutina.nombre}" de ${socio.nombreCompleto} desactivada.` });
+      notificar.exito(`Rutina "${rutina.nombre}" de ${socio.nombreCompleto} desactivada.`);
       setDetalle(null);
       cargar();
     } else {
-      setAviso({ tipo: 'error', texto: r.data?.error || 'No se pudo desactivar la rutina.' });
+      notificar.error(r.data?.error || 'No se pudo desactivar la rutina.');
     }
   };
 
@@ -174,19 +189,14 @@ const EntrenamientoPlanes = () => {
     // tactil: (index.css) en el celular y la tablet, 44 px de alto y letra más grande
     const boton = 'px-2 py-1 tactil:min-h-11 tactil:px-3.5 text-xs tactil:text-sm font-semibold rounded-lg border flex items-center justify-center gap-1 transition-colors disabled:opacity-50';
     if (!rutina) {
+      // Un solo botón: el constructor ya ofrece partir de una rutina predeterminada
       return puedeEditar ? (
-        <div className={enTarjeta ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-1.5 justify-end'}>
+        <div className="flex justify-end">
           <button onClick={() => abrirConstructor({ nueva: '1', socio: String(socio.idSocio) })}
-            className={`${boton} border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100`}>
-            <Plus className="w-3.5 h-3.5" /> Nueva rutina
+            title="Abre el constructor: ahí se puede partir de una rutina predeterminada"
+            className={`${boton} border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 whitespace-nowrap`}>
+            <Plus className="w-3.5 h-3.5" /> Asignar rutina
           </button>
-          {/* Asignación rápida: abre el constructor con el socio y la rutina predeterminada ya cargados */}
-          <select value="" aria-label={`Asignarle una rutina predeterminada a ${socio.nombreCompleto}`}
-            onChange={(e) => abrirConstructor({ nueva: '1', socio: String(socio.idSocio), plantilla: e.target.value })}
-            className={`${boton} border-violet-200 text-violet-700 bg-white hover:bg-violet-50 ${enTarjeta ? 'w-full' : 'w-36'}`}>
-            <option value="">Predeterminada…</option>
-            {PLANTILLAS.map((p) => <option key={p.id} value={p.id}>{p.nombre} ({resumenPlantilla(p)})</option>)}
-          </select>
         </div>
       ) : <span className="text-xs text-slate-500">—</span>;
     }
@@ -223,7 +233,6 @@ const EntrenamientoPlanes = () => {
       {!puedeEditar && (
         <Aviso tipo="info">Modo consulta: las rutinas las arman y modifican los profesores y los administradores.</Aviso>
       )}
-      {aviso && <Aviso tipo={aviso.tipo} onCerrar={() => setAviso(null)}>{aviso.texto}</Aviso>}
 
       <div className="grid grid-cols-2 gap-2">
         <StatCard title="Rutinas activas" value={cargando ? '…' : String(conteo.CON)} icon={ClipboardList}
@@ -297,23 +306,34 @@ const EntrenamientoPlanes = () => {
             {/* Celular y tablet: tarjetas, de a dos cuando entran (con el menú lateral, una tablet acostada deja unos
                 720 px: la tabla no entra sin apretar todo) */}
             <ul className="xl:hidden p-2.5 grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))]">
-              {visibles.map((fila) => (
-                <li key={fila.socio.idSocio} className="p-3 rounded-xl border border-slate-200 flex flex-col gap-2">
-                  <div className="flex justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-slate-800 truncate">{fila.socio.nombreCompleto}</p>
-                      <p className="text-xs text-slate-500">DNI {fila.socio.dni || '—'}</p>
-                    </div>
-                    {!fila.rutina && <span className="text-xs font-bold px-1.5 py-0.5 h-fit rounded-sm bg-slate-100 text-slate-600 shrink-0">SIN RUTINA</span>}
-                  </div>
-                  {fila.rutina && (
-                    <div className="text-sm text-slate-600 space-y-0.5 flex-1">
-                      <p><span className="font-semibold text-slate-800">{fila.rutina.nombre}</span>{fila.rutina.objetivo ? ` · ${fila.rutina.objetivo}` : ''}</p>
-                      <p className="text-xs">{fila.rutina.totalDias} {fila.rutina.totalDias === 1 ? 'día' : 'días'} · {fila.rutina.cantidadEjercicios} ejercicios · {fila.rutina.nombreProfesor || 'Sin profesor'} · desde {formatFecha(fila.rutina.fechaCreacion)}</p>
-                    </div>
+              {visibles.map((fila, i) => (
+                <Fragment key={fila.socio.idSocio}>
+                  {encabezadoGrupo(i) && (
+                    <li className="col-span-full px-1 pt-1 text-xs font-bold uppercase tracking-wide text-slate-500">{encabezadoGrupo(i)}</li>
                   )}
-                  {acciones(fila, true)}
-                </li>
+                  {fila.rutina ? (
+                    <li className="p-3 rounded-xl border border-slate-200 flex flex-col gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-800 truncate">{fila.socio.nombreCompleto}</p>
+                        <p className="text-xs text-slate-500">DNI {fila.socio.dni || '—'}</p>
+                      </div>
+                      <div className="text-sm text-slate-600 space-y-0.5 flex-1">
+                        <p><span className="font-semibold text-slate-800">{fila.rutina.nombre}</span>{fila.rutina.objetivo ? ` · ${fila.rutina.objetivo}` : ''}</p>
+                        <p className="text-xs">{fila.rutina.totalDias} {fila.rutina.totalDias === 1 ? 'día' : 'días'} · {fila.rutina.cantidadEjercicios} ejercicios · {fila.rutina.nombreProfesor || 'Sin profesor'} · desde {formatFecha(fila.rutina.fechaCreacion)}</p>
+                      </div>
+                      {acciones(fila, true)}
+                    </li>
+                  ) : (
+                    // Sin rutina: un solo renglón con el socio y el botón para asignarle una
+                    <li className="px-3 py-2 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-800 truncate">{fila.socio.nombreCompleto}</p>
+                        <p className="text-xs text-slate-500">DNI {fila.socio.dni || '—'}</p>
+                      </div>
+                      {acciones(fila, true)}
+                    </li>
+                  )}
+                </Fragment>
               ))}
             </ul>
 
@@ -330,8 +350,14 @@ const EntrenamientoPlanes = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {visibles.map((fila) => (
-                    <tr key={fila.socio.idSocio} className="hover:bg-slate-50 transition-colors">
+                  {visibles.map((fila, i) => (
+                    <Fragment key={fila.socio.idSocio}>
+                    {encabezadoGrupo(i) && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={5} className="px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">{encabezadoGrupo(i)}</td>
+                      </tr>
+                    )}
+                    <tr className="hover:bg-slate-50 transition-colors">
                       <td className="px-3 py-2">
                         <div className="font-medium text-slate-800">{fila.socio.nombreCompleto}</div>
                         <div className="text-xs text-slate-500">DNI {fila.socio.dni || '—'}</div>
@@ -352,6 +378,7 @@ const EntrenamientoPlanes = () => {
                       <td className="px-3 py-2 text-slate-600">{fila.rutina ? (fila.rutina.nombreProfesor || 'Sin profesor') : '—'}</td>
                       <td className="px-3 py-2">{acciones(fila)}</td>
                     </tr>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

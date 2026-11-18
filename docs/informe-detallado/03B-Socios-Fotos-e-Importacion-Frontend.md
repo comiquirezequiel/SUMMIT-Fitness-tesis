@@ -135,7 +135,7 @@ flowchart TD
 
 #### Constantes
 - `STEPS`: `['Datos Personales', 'Contacto y Acceso', 'Apto Médico', 'Cobro']`.
-- `FORM_INICIAL`: datos personales, contacto, cobro (`idPlan`, `sinCobro`, `idDescuento`, `bonificarMatricula`, `metodoPago: 'EFECTIVO'`, `comprobante`, `aVerificar`), apto (`archivoApto`, `fechaEmisionApto`, `patologias`, `resumenIa`), `observaciones` y `foto` (el JPG de `CapturaFoto`, que se sube después de crear al socio).
+- `FORM_INICIAL`: datos personales, contacto, cobro (`idPlan`, `sinCobro`, `idDescuento`, `bonificarMatricula`, `metodoPago: 'EFECTIVO'`, `comprobante`, `aVerificar`), apto (`archivoApto`, `fechaEmisionApto`, `patologias`, `resumenIa`, `aptoPendiente`), `observaciones` y `foto` (el JPG de `CapturaFoto`, que se sube después de crear al socio).
 
 #### Función `validarPaso(paso, form)`
 Devuelve `{ campo: mensaje }`:
@@ -159,7 +159,7 @@ Devuelve `{ campo: mensaje }`:
    - Valida el paso 3; con plan, exige que el total ya esté calculado.
    - **1.** `POST /socios` con el nombre armado como "Nombre Apellido". Si falla, muestra los `detalles` de validación.
    - **2.** Si hay plan y el método no es tarjeta, `registrarCobro(...)` con `totalMostrado` (si un precio cambió mientras tanto, el backend responde 409). Un error del cobro no deshace el alta: queda en `cobro.error`.
-   - **3.** Si hay certificado, `subirCertificado(...)`. **4.** Si hay foto, `subirFotoSocio(...)`.
+   - **3.** Si hay certificado, `subirCertificado(...)` (con `aptoPendiente`, queda pendiente de revisión por un profesor). **4.** Si hay foto, `subirFotoSocio(...)`.
    - Guarda `resultado`; con tarjeta (`TARJETA_MP`) abre enseguida la ventana de cobro, donde se carga la tarjeta.
 
 #### Pantalla final (`if (resultado)`)
@@ -170,7 +170,7 @@ Devuelve `{ campo: mensaje }`:
 #### Pasos en el JSX
 - **Paso 1**: foto opcional (sacar, sacar otra, quitar), nombre, apellido, DNI (solo dígitos al escribir), nacimiento, género y objetivo.
 - **Paso 2**: email, teléfono, domicilio, ciudad y observaciones.
-- **Paso 3**: aviso legal del apto, archivo (PDF o imagen, 5 MB), botón "Leer el certificado con IA" con su resultado, fecha de emisión y patologías.
+- **Paso 3**: aviso legal del apto, archivo (PDF o imagen, 5 MB), botón "Leer el certificado con IA" con su resultado, fecha de emisión, patologías y la casilla "Dejarlo pendiente para que lo revise un profesor" (el socio puede ingresar igual).
 - **Paso 4**: resumen del socio, `SelectorPlan` o "Todavía no paga", descuento habitual y, con plan, el `DetalleCobro` (con la opción de bonificar la matrícula), `SelectorMetodo` (con "Tarjeta MP" si está habilitada), número de comprobante y la opción "a verificar".
 - El botón final dice "Registrar sin cobrar", "Registrar y cobrar $ X" o "Registrar y cobrar" según el caso.
 
@@ -187,25 +187,22 @@ Devuelve `{ campo: mensaje }`:
 - **`Seccion({ icon, titulo, children })`**: bloque con título e ícono.
 
 #### Estados
-`certificados`, `ingresos` (los últimos 6), `nuevoApto`, `subiendo`, `mensaje`; los del asistente de IA: `analisis` (`{ clave, datos, patologias }`, donde `clave` es el id del certificado o `'nuevo'`: un solo estado sirve para todas las filas y nunca hay dos lecturas a la vez), `analizando` y `errorIa`; `rechazo` (`{ id, motivo, error }`); `fotoVersion` (se actualiza al sacar o quitar la foto sin esperar a la lista), `sacandoFoto`, `errorFoto`.
+`certificados`, `ingresos` (los últimos 6), `nuevoApto` (con `pendiente`: dejarlo para que lo revise un profesor), `subiendo`, `mensaje`; los del asistente de IA para la carga nueva: `analisis` (`{ datos, patologias }`), `analizando` y `errorIa` (cada certificado ya cargado tiene su propia lectura en `CertificadoItem`); `fotoVersion` (se actualiza al sacar o quitar la foto sin esperar a la lista), `sacandoFoto`, `errorFoto`.
 
 #### Funciones
 1. **`guardarFoto(foto)`** / **`quitarFoto()`**: suben o quitan la foto (con confirmación) y actualizan la versión local.
-2. **`cambiarEstadoCertificado(id, estado, motivo)`**: `PATCH /socios/{id}/certificados/{idCert}/estado`; reemplaza el certificado en la lista con la respuesta. Queda registrado quién lo revisó.
-3. **`confirmarRechazo()`** (exige un motivo de al menos 5 caracteres) y **`reaprobar(c)`** (con confirmación).
+2. **`alCambiarCertificado(actualizado)`**: reemplaza en la lista el certificado que cambió (se aprobó, se rechazó, quedó pendiente o se corrigieron sus patologías) y avisa a la pantalla que abrió la ficha.
+3. Lo que se hace con cada certificado ya cargado (leerlo con la IA, corregirlo, aprobarlo, rechazarlo, dejarlo pendiente) está en [`CertificadoItem.jsx`](../../summit-frontend/src/components/socios/CertificadoItem.jsx), que también usa la pantalla "Aptos a revisar" (documento 08).
 4. **`cargar()`** (`useCallback`): en paralelo, los certificados y, si puede editar, el historial de ingresos (`/asistencia/historial/{id}`).
-5. **`analizar(clave)`**: con `'nuevo'` analiza el archivo elegido (con el DNI del socio); con un id, el backend lee el certificado guardado.
-6. **`guardarAnalisis()`**: confirma en un certificado ya cargado las patologías revisadas y el resumen (`guardarObservaciones`).
-7. **`usarEnCargaNueva()`**: en la carga nueva, la lectura completa el formulario y se guarda al subir.
-8. **`errorDe(clave)`** / **`resultadoDe(clave)`**: muestran el error o la tarjeta de la lectura solo debajo del certificado que corresponde. La tarjeta incluye un campo para **corregir las patologías antes de guardarlas** (supervisión humana).
-9. **`verArchivo(id)`**: abre el archivo del certificado (con el token).
-10. **`cargarApto(e)`**: valida archivo y fecha, sube el certificado y avisa hasta cuándo vence.
-11. **`idQueRige`**: el certificado que rige el ingreso, calculado igual que el backend: el de vencimiento más lejano entre los no rechazados (`filter` + `reduce`). Se marca "ACTUAL".
+5. **`analizar()`**: lee con la IA el archivo elegido para cargar (con el DNI del socio, para el control de identidad).
+6. **`usarEnCargaNueva()`**: la lectura completa el formulario y se guarda al subir. La tarjeta incluye un campo para **corregir las patologías antes de usarlas** (supervisión humana).
+7. **`cargarApto(e)`**: valida archivo y fecha, sube el certificado (vigente o, con la casilla marcada, pendiente de revisión) y avisa hasta cuándo vence.
+8. **`idQueRige`**: el certificado que rige el ingreso, calculado igual que el backend: el de vencimiento más lejano entre los no rechazados (`filter` + `reduce`). Se marca "ACTUAL".
 
 #### Secciones del JSX
 - **Datos personales**: foto (con "Sacar/Cambiar foto" y "Quitar"), email, teléfono, nacimiento con la edad, género, domicilio, objetivo y observaciones.
 - **Membresía**: plan, vencimiento con los días, estado ("Congelada hasta...", "Al día" o "Vencida o sin plan"), descuento habitual, y los componentes `CongelamientoSocio` y `DebitoSocio`.
-- **Certificados médicos**: cada uno con sus fechas, la marca "ACTUAL" o "RECHAZADO" (con motivo, quién y cuándo), las patologías, el resumen de la IA y los botones "Analizar con IA", "Ver archivo", "Rechazar" o "Volver a aprobar". Debajo, el formulario para cargar uno nuevo.
+- **Certificados médicos**: un `CertificadoItem` por certificado, con sus fechas, la marca "ACTUAL", "PENDIENTE" (quién lo dejó pendiente y cuándo) o "RECHAZADO" (con motivo, quién y cuándo), las patologías, el resumen de la IA y los botones "Analizar con IA", "Ver archivo", "Corregir", "Aprobar", "Dejar pendiente", "Rechazar" o "Volver a aprobar" según el estado y el rol. El profesor, que abre la ficha solo para consultar, también puede revisar los certificados. Debajo, para ADMIN y RECEPCION, el formulario para cargar uno nuevo con la casilla "Dejarlo pendiente para que lo revise un profesor".
 - **Últimos ingresos**: fecha y hora, y "Permitido", el motivo del rechazo o "Por excepción" con quién la autorizó y por qué.
 
 ---

@@ -8,8 +8,10 @@ import './modelo-humano.css';
  * - contenidoExtra(id): algo más para el panel del músculo elegido (por ejemplo, los ejercicios del catálogo);
  *   extraAntes lo pone arriba del texto
  * - estilo: para cambiar el alto (por ejemplo, adentro de una ventana)
+ * - sinEjerciciosClave: muestra solo la función del músculo, sin la lista fija de "Ejercicios Clave" (cuando
+ *   contenidoExtra ya muestra los ejercicios del catálogo, la lista fija los repetía)
  */
-const ModeloHumano = ({ onMuscleSelect, contenidoExtra, extraAntes = false, estilo }) => {
+const ModeloHumano = ({ onMuscleSelect, contenidoExtra, extraAntes = false, estilo, sinEjerciciosClave = false }) => {
   const [activeDetail, setActiveDetail] = useState(null); // 'vista-pecho', 'vista-brazos-frente', etc.
   const [activeSubMusculo, setActiveSubMusculo] = useState(null);
   const [currentTitle, setCurrentTitle] = useState('—');
@@ -505,7 +507,9 @@ const ModeloHumano = ({ onMuscleSelect, contenidoExtra, extraAntes = false, esti
                   {extraAntes && contenidoExtra?.(activeSubMusculo)}
                   <div
                     className="texto-mecanico"
-                    dangerouslySetInnerHTML={{ __html: selectedMuscleData.mecanica }}
+                    dangerouslySetInnerHTML={{ __html: sinEjerciciosClave
+                      ? selectedMuscleData.mecanica.split(/<br>\s*<br>\s*<strong>Ejercicios Clave/i)[0]
+                      : selectedMuscleData.mecanica }}
                   />
                   {!extraAntes && contenidoExtra?.(activeSubMusculo)}
                 </>
