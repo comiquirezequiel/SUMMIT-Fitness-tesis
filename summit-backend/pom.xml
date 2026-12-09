@@ -116,6 +116,19 @@
 		</dependency>
 	</dependencies>
 
+	<!-- Versiones forzadas de dependencias que llegan a través de otras -->
+	<dependencyManagement>
+		<dependencies>
+			<!-- La trae el SDK de Mercado Pago (sdk-java -> velocity-tools-generic) en la 1.9.4, que tiene la falla
+			     CVE-2025-48734 (GHSA-wxr5-93ph-8wr9). La 1.11.0 la corrige y mantiene la misma API 1.x. -->
+			<dependency>
+				<groupId>commons-beanutils</groupId>
+				<artifactId>commons-beanutils</artifactId>
+				<version>1.11.0</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
 	<build>
 		<plugins>
 			<!-- La configuración privada de la PC donde se compila (contraseñas) no va adentro del .jar.

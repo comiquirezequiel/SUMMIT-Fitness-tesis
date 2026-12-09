@@ -6,7 +6,7 @@ import lombok.Builder;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-@Builder
+@Builder(toBuilder = true)
 public record SocioResponseDTO(
         Long idSocio,
         String dni,
@@ -44,4 +44,23 @@ public record SocioResponseDTO(
         // Versión de la foto (null si no tiene): la imagen se pide a /api/socios/{id}/foto?v=fotoVersion
         Long fotoVersion
 ) {
+
+    /**
+     * La ficha que ve un PROFESOR: lo que hace falta para entrenar al socio (nombre, DNI para distinguir a dos con el
+     * mismo nombre, edad, objetivo, observaciones, apto, plan y si está al día). Sin contacto, domicilio, descuentos ni
+     * cobros: no los necesita para armar una rutina (Ley 25.326, art. 4: los datos tienen que ser adecuados y no
+     * excesivos para la finalidad).
+     */
+    public SocioResponseDTO paraEntrenamiento() {
+        return toBuilder()
+                .email(null)
+                .telefono(null)
+                .domicilio(null)
+                .ciudad(null)
+                .idPlanActual(null)
+                .cobroAVerificar(false)
+                .idDescuentoHabitual(null)
+                .descuentoHabitual(null)
+                .build();
+    }
 }

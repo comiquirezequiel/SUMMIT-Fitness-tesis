@@ -135,7 +135,7 @@ const EstadoMembresias = () => {
                     {puedeCobrar && (
                       <td className="px-3 py-2 text-right">
                         <button onClick={() => setSocioCobro(s)}
-                          className="px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs font-bold inline-flex items-center gap-1 border border-blue-200">
+                          className="px-3 py-1.5 bg-acento-50 text-acento-600 hover:bg-acento-100 rounded-lg text-xs font-bold inline-flex items-center gap-1 border border-acento-200">
                           <Wallet className="w-3 h-3" /> {s.vencimientoMembresia ? 'Renovar' : 'Cobrar'}
                         </button>
                       </td>

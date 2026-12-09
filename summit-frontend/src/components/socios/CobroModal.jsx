@@ -22,8 +22,10 @@ const ESPECIAL = 'ESPECIAL';
  * la membresía hasta que el admin lo confirme. Con tarjeta por Mercado Pago (si está activo), después de confirmar se
  * carga la tarjeta (PagoConTarjeta). metodoInicial: cómo paga, para empezar (por ejemplo, la tarjeta elegida en el alta).
  * Después de cobrar muestra el comprobante (PDF y WhatsApp); onGuardado(pago) se llama al cerrarlo.
+ * titulo, subtitulo y textoCancelar cambian los textos de la ventana (el alta de un socio la abre como su último paso).
  */
-const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECTIVO' }) => {
+const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECTIVO', titulo = 'Registrar cobro',
+  subtitulo = 'El pago extiende la membresía del socio según la duración del plan', textoCancelar = 'Cancelar' }) => {
   const { cobroConTarjeta } = useFunciones();
   const [datos, setDatos] = useState({
     idPlan: '', descuento: '', especialMonto: '', especialMotivo: '', bonificarMatricula: false,
@@ -31,6 +33,8 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
   });
   const conTarjeta = datos.metodoPago === TARJETA_MP;
   const [cargandoTarjeta, setCargandoTarjeta] = useState(false); // el paso de la tarjeta, después de confirmar el cobro
+  // Mercado Pago está cobrando la tarjeta: la ventana no se puede cerrar hasta saber cómo terminó
+  const [cobrandoTarjeta, setCobrandoTarjeta] = useState(false);
   const [descuentos, setDescuentos] = useState([]);
   const verificable = METODOS_VERIFICABLES.includes(datos.metodoPago);
   const [procesando, setProcesando] = useState(false);
@@ -115,9 +119,10 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
 
   if (cargandoTarjeta) {
     return (
-      <Modal titulo="Cobrar con tarjeta" subtitulo={`${socio.nombreCompleto} · ${presupuesto.plan}`} onClose={onClose}>
+      <Modal titulo="Cobrar con tarjeta" subtitulo={`${socio.nombreCompleto} · ${presupuesto.plan}`} onClose={onClose}
+        bloqueada={cobrandoTarjeta}>
         <PagoConTarjeta pedido={{ ...pedido, metodoPago: 'TARJETA_CREDITO', totalMostrado: presupuesto.total }} total={presupuesto.total}
-          onListo={setRegistrado} onVolver={() => setCargandoTarjeta(false)}
+          onListo={setRegistrado} onVolver={() => setCargandoTarjeta(false)} onCobrando={setCobrandoTarjeta}
           onTotalCambiado={() => { setCargandoTarjeta(false); recalcular(); }} />
       </Modal>
     );
@@ -125,11 +130,12 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
 
   return (
     <Modal
-      titulo="Registrar cobro"
-      subtitulo="El pago extiende la membresía del socio según la duración del plan"
+      titulo={titulo}
+      subtitulo={subtitulo}
       onClose={onClose}
+      bloqueada={procesando}
       pie={<>
-        <button type="button" onClick={onClose} className={botonSecundario}>Cancelar</button>
+        <button type="button" onClick={onClose} disabled={procesando} className={`${botonSecundario} disabled:opacity-50`}>{textoCancelar}</button>
         <button type="submit" form="form-cobro" disabled={procesando || !listo} className={botonPrimario}>
           <Wallet className="w-4 h-4" />
           {procesando ? 'Procesando...' : listo ? `${conTarjeta ? 'Pagar con tarjeta' : repetido ? 'Es otro cobro: cobrar' : 'Cobrar'} ${formatMoneda(presupuesto.total)}` : 'Confirmar cobro'}
@@ -137,8 +143,8 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
       </>}
     >
       <form id="form-cobro" onSubmit={registrar} className="space-y-3">
-        <div className="p-3 bg-blue-50 rounded-xl border border-blue-100">
-          <p className="text-xs text-blue-600 font-bold uppercase tracking-wider mb-1">Socio</p>
+        <div className="p-3 bg-acento-50 rounded-xl border border-acento-100">
+          <p className="text-xs text-acento-600 font-bold uppercase tracking-wider mb-1">Socio</p>
           <p className="font-semibold text-slate-800">{socio.nombreCompleto}</p>
           <p className="text-xs text-slate-500">DNI {socio.dni} · Plan actual: {socio.planActual}</p>
         </div>

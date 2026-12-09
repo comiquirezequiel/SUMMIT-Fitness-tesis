@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import EjerciciosAEvitar from '../components/entrenamiento/EjerciciosAEvitar';
 import Modal from '../components/Modal';
+import { teclasDePestanas } from '../components/Pestanas';
 import Campo, { inputClass, botonPrimario, botonSecundario, selectorHerramienta } from '../components/Campo';
 import BuscadorSocio from '../components/entrenamiento/BuscadorSocio';
 import DetalleRutina from '../components/entrenamiento/DetalleRutina';
@@ -38,7 +39,7 @@ const CAMPOS_PARAMETROS = ['series', 'repeticiones', 'pesoSugeridoKg', 'descanso
 const botonIcono = 'w-8 h-8 tactil:w-11 tactil:h-11 shrink-0 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-30 disabled:hover:bg-transparent flex items-center justify-center';
 const botonChico = 'px-3 py-1.5 tactil:min-h-11 tactil:px-4 text-xs tactil:text-sm font-semibold';
 // El asa para arrastrar un ejercicio. touch-none: en el celular, el dedo sobre el asa arrastra en vez de deslizar la pantalla
-const asaArrastre = 'w-6 h-8 tactil:w-9 tactil:h-11 -ml-1 shrink-0 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-grab active:cursor-grabbing touch-none focus-visible:outline-2 focus-visible:outline-blue-500';
+const asaArrastre = 'w-6 h-8 tactil:w-9 tactil:h-11 -ml-1 shrink-0 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-grab active:cursor-grabbing touch-none focus-visible:outline-2 focus-visible:outline-acento-500';
 
 // La lista con un ejercicio llevado a la posición `destino` (desde 0) dentro de su día; los demás días no cambian
 const reubicar = (lista, esElItem, destino) => {
@@ -57,7 +58,7 @@ const contenedorConScroll = (elemento) => {
   }
   return null;
 };
-const tarjeta = 'bg-white rounded-xl p-3 sm:p-4 border border-slate-200 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.05)]';
+const tarjeta = 'bg-white rounded-xl p-3 sm:p-4 border border-slate-200 shadow-tarjeta';
 
 /**
  * Constructor de rutinas por días, con el cruce preventivo de patologías (RF-09). Ya no es una pantalla fija: se abre
@@ -235,6 +236,9 @@ const Constructor = ({ onCerrar }) => {
     ? (rutina.datos?.ejercicios || []).map((e) => ({ ...e, clave: e.idRutinaEjercicio }))
     : borrador;
   const soloLectura = modoEdicion && rutina.datos && !rutina.datos.activa;
+  // Cualquier profesor puede editar la rutina de cualquier socio, pero tiene que saber de quién es antes de cambiarla
+  const deOtroProfesor = modoEdicion && !soloLectura && rutina.datos?.nombreProfesor
+    && rutina.datos.idProfesor !== usuarioActual()?.idUsuario;
   const totalDias = Math.min(DIAS_MAXIMOS, Math.max(cantidadDias, mayorDia(items), 1));
   const dia = Math.min(diaActivo, totalDias);
   const delDia = items.filter((i) => diaDe(i) === dia);
@@ -258,6 +262,15 @@ const Constructor = ({ onCerrar }) => {
   };
   // Ejercicios del borrador contraindicados que nadie confirmó (llegan así desde una rutina predeterminada)
   const sinConfirmar = borrador.filter((i) => !i.forzar && riesgosDe(i.idEjercicio).length > 0).length;
+  // El profesor decide indicar igual un ejercicio contraindicado del borrador: se agrega con forzar y el backend
+  // registra quién, cuándo y por qué patologías
+  const confirmarRiesgo = async (item) => {
+    const riesgos = riesgosDe(item.idEjercicio);
+    if (!await confirmar(`¿Indicar "${item.nombreEjercicio}" igual?\n\nEstá contraindicado por: `
+      + `${riesgos.map(comoOracion).join(', ')}. Queda registrado que lo decidiste vos.`,
+      { confirmar: 'Indicarlo igual', peligro: true })) return;
+    setBorrador((b) => b.map((i) => (i.clave === item.clave ? { ...i, forzar: true, riesgos } : i)));
+  };
   const riesgosAlta = validacion.idEjercicio === alta.idEjercicio ? validacion.riesgos : [];
   const validando = Boolean(alta.idEjercicio) && (validacion.cargando || validacion.idEjercicio !== alta.idEjercicio);
   const datosCambiaron = modoEdicion && rutina.datos
@@ -287,7 +300,7 @@ const Constructor = ({ onCerrar }) => {
 
   const elegirSocio = async (s) => {
     if (s === null && borrador.length > 0
-      && !await confirmar('Si cambiás de socio se descartan los ejercicios que agregaste (los riesgos dependen de la ficha de cada socio). ¿Continuar?')) {
+      && !await confirmar('Si cambiás de socio se descartan los ejercicios que agregaste (los riesgos dependen de la ficha de cada socio). ¿Continuar?', { confirmar: 'Cambiar de socio', cancelar: 'Volver' })) {
       return;
     }
     setBorrador([]);
@@ -447,7 +460,7 @@ const Constructor = ({ onCerrar }) => {
 
   const quitar = async (item) => {
     if (!modoEdicion) { setBorrador((b) => b.filter((i) => i.clave !== item.clave)); return; }
-    if (!await confirmar(`¿Quitar "${item.nombreEjercicio}" de la rutina?`)) return;
+    if (!await confirmar(`¿Quitar "${item.nombreEjercicio}" de la rutina?`, { confirmar: 'Quitar ejercicio' })) return;
     await ejecutar(async () => errorDe(
       await enviarJson(`/rutinas/${idRutina}/ejercicios/${item.idRutinaEjercicio}`, 'DELETE'),
       'No se pudo quitar el ejercicio.',
@@ -469,7 +482,8 @@ const Constructor = ({ onCerrar }) => {
       const texto = delDiaQuitado.length > 0
         ? `¿Quitar el Día ${d} y sus ${delDiaQuitado.length} ${delDiaQuitado.length === 1 ? 'ejercicio' : 'ejercicios'}?`
         : `¿Quitar el Día ${d}?`;
-      if (!await confirmar(`${texto}${posteriores.length > 0 ? '\n\nLos días siguientes se corren un lugar.' : ''}`)) return;
+      if (!await confirmar(`${texto}${posteriores.length > 0 ? '\n\nLos días siguientes se corren un lugar.' : ''}`,
+        { confirmar: 'Quitar día' })) return;
     }
     const nuevoTotal = totalDias - 1;
     if (modoEdicion) {
@@ -541,8 +555,9 @@ const Constructor = ({ onCerrar }) => {
     if (!socio) { setAviso({ tipo: 'error', texto: 'Elegí el socio.' }); return; }
     if (!nombre.trim()) { setAviso({ tipo: 'error', texto: 'Indicá el nombre de la rutina.' }); return; }
     if (borrador.length === 0) { setAviso({ tipo: 'error', texto: 'Agregá al menos un ejercicio.' }); return; }
-    if (rutinaVigente && !await confirmar(`${socio.nombreCompleto} ya tiene la rutina activa "${rutinaVigente.nombre}".\n\n`
-      + 'Al crear esta, aquella pasa a inactiva (queda guardada). ¿Crear la nueva rutina?')) return;
+    if (rutinaVigente && !await confirmar(`${socio.nombreCompleto} ya tiene la rutina activa "${rutinaVigente.nombre}"`
+      + `${rutinaVigente.nombreProfesor ? `, armada por ${rutinaVigente.nombreProfesor}` : ''}.\n\n`
+      + 'Al crear esta, aquella pasa a inactiva (queda guardada). ¿Crear la nueva rutina?', { confirmar: 'Crear rutina nueva' })) return;
 
     setCreando(true);
     const r = await enviarJson('/rutinas', 'POST', { idSocio: socio.idSocio, nombre: nombre.trim(), objetivo: objetivo.trim() || null });
@@ -575,7 +590,7 @@ const Constructor = ({ onCerrar }) => {
   const cargarPlantilla = async (plantilla) => {
     if (!plantilla) return;
     if (borrador.length > 0
-      && !await confirmar(`¿Reemplazar los ${borrador.length} ejercicios del borrador por la rutina "${plantilla.nombre}"?`)) return;
+      && !await confirmar(`¿Reemplazar los ${borrador.length} ejercicios del borrador por la rutina "${plantilla.nombre}"?`, { confirmar: 'Reemplazar ejercicios' })) return;
     const { items: nuevos, faltantes } = armarDesdePlantilla(plantilla, catalogo.datos);
     setBorrador(nuevos.map((i) => ({ ...i, clave: nuevaClave(), forzar: false, riesgos: [] })));
     setCantidadDias(Math.min(DIAS_MAXIMOS, plantilla.dias.length));
@@ -600,7 +615,7 @@ const Constructor = ({ onCerrar }) => {
   const cerrar = async () => {
     if (creando || ocupado) return;
     if (!modoEdicion && borrador.length > 0
-      && !await confirmar('La rutina todavía no se creó: si cerrás, se pierden los ejercicios que agregaste. ¿Cerrar igual?')) return;
+      && !await confirmar('La rutina todavía no se creó: si cerrás, se pierden los ejercicios que agregaste. ¿Cerrar igual?', { confirmar: 'Cerrar sin guardar', cancelar: 'Seguir editando' })) return;
     onCerrar();
   };
 
@@ -610,7 +625,7 @@ const Constructor = ({ onCerrar }) => {
   const barraPdf = documentoPdf && (
     <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex flex-col lg:flex-row lg:items-center gap-2">
       <div className="flex items-center gap-2 lg:flex-1 min-w-0">
-        <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+        <FileText className="w-4 h-4 text-acento-600 shrink-0" />
         <p className="text-xs text-slate-600"><b className="text-slate-800">Rutina en PDF</b> para imprimir o mandarle al socio</p>
       </div>
       <BotonesPdf documento={documentoPdf} className="lg:shrink-0" />
@@ -650,6 +665,8 @@ const Constructor = ({ onCerrar }) => {
   // Las notas y el riesgo asumido suman un renglón solo cuando existen.
   const filaEjercicio = (item, indice) => {
     const riesgos = item.riesgos?.length ? item.riesgos : riesgosDe(item.idEjercicio);
+    // Riesgo asumido: el profesor lo confirmó (en el borrador) o ya quedó registrado en la rutina guardada
+    const asumido = Boolean(item.forzar || textoForzado(item));
     const descanso = formatDescanso(item.descansoSegundos);
     const ejercicioVisual = {
       idEjercicio: item.idEjercicio,
@@ -690,8 +707,9 @@ const Constructor = ({ onCerrar }) => {
         onMouseMove={actualizarHoverFila}
         onMouseLeave={() => setHoverFila(null)}
         style={arrastre && !arrastrada ? { transform: `translateY(${corrimiento}px)` } : undefined}
-        className={`px-2 py-1 rounded-lg border ${riesgos.length ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'} ${
-          arrastrada ? 'relative z-10 shadow-lg ring-2 ring-blue-300' : arrastre ? 'transition-transform duration-150' : ''}`}
+        className={`px-2 py-1 rounded-lg border ${!riesgos.length ? 'bg-white border-slate-200'
+          : asumido ? 'bg-amber-50 border-amber-200' : 'bg-rose-50 border-rose-300'} ${
+          arrastrada ? 'relative z-10 shadow-lg ring-2 ring-acento-300' : arrastre ? 'transition-transform duration-150' : ''}`}
       >
         <div className="flex items-center gap-2">
           {sePuedeMover && (
@@ -708,11 +726,6 @@ const Constructor = ({ onCerrar }) => {
           <div className="flex-1 min-w-0 flex items-center gap-3">
             <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2">
               <p className="text-sm font-semibold text-slate-800 leading-snug">{item.nombreEjercicio}</p>
-              {riesgos.length > 0 && (
-                <span title={detalleDe(riesgos)} className="text-xs font-bold px-1.5 rounded-full bg-amber-200 text-amber-900 flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3" /> {item.forzar ? 'Riesgo asumido · ' : ''}{motivoDe(item.idEjercicio, riesgos)}
-                </span>
-              )}
               <span className="text-xs text-slate-500">{nombreGrupo(item.grupoMuscular)}</span>
             </div>
             <p className="hidden sm:block text-sm text-slate-600 shrink-0 text-right whitespace-nowrap">{parametros}</p>
@@ -729,6 +742,21 @@ const Constructor = ({ onCerrar }) => {
           )}
         </div>
         <p className="sm:hidden pl-1 pb-0.5 text-sm text-slate-600">{parametros}</p>
+        {/* RF-09: la contraindicación escrita entera (no solo al pasar el mouse, que en la tablet no existe). Rojo
+            mientras nadie la confirmó; ámbar cuando el profesor asumió el riesgo */}
+        {riesgos.length > 0 && !textoForzado(item) && (
+          <div className={`my-1 sm:ml-6 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2 py-1 text-sm ${
+            asumido ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-rose-50 border-rose-300 text-rose-800'}`}>
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="flex-1 min-w-0"><b>{asumido ? 'Riesgo asumido' : 'Contraindicado'}:</b> {riesgos.map(comoOracion).join(', ')}</span>
+            {!asumido && !modoEdicion && !soloLectura && (
+              <button type="button" onClick={() => confirmarRiesgo(item)}
+                className="px-2 py-0.5 tactil:min-h-11 rounded-md border border-rose-300 bg-white text-rose-800 text-xs font-semibold hover:bg-rose-100">
+                Indicarlo igual
+              </button>
+            )}
+          </div>
+        )}
         {(item.observaciones || textoForzado(item)) && (
           <div className="pl-1 sm:pl-6 pb-0.5 text-xs">
             {item.observaciones && <p className="text-slate-500 italic">{item.observaciones}</p>}
@@ -756,7 +784,7 @@ const Constructor = ({ onCerrar }) => {
           {/* Socio, ficha médica y rutina vigente */}
           <aside className="w-full xl:w-80 2xl:w-96 shrink-0 grid gap-3 items-start grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] xl:grid-cols-1">
             <div className={tarjeta}>
-              <h2 className="text-base font-bold text-slate-800 mb-2 flex items-center gap-2"><User className="w-5 h-5 text-blue-600" /> Socio</h2>
+              <h2 className="text-base font-bold text-slate-800 mb-2 flex items-center gap-2"><User className="w-5 h-5 text-acento-600" /> Socio</h2>
               {!modoEdicion && idSocio && !socio && cargandoSocios ? <Cargando texto="Cargando socio..." /> : (
                 <BuscadorSocio socios={socios} cargando={cargandoSocios} error={errorSocios} seleccionado={socio}
                   onSeleccionar={elegirSocio} permitirCambiar={!modoEdicion && !creando}
@@ -797,12 +825,19 @@ const Constructor = ({ onCerrar }) => {
 
             {!modoEdicion && socio && rutinaVigente && (
               <Aviso tipo="alerta">
-                <p><b>{socio.nombreCompleto}</b> ya tiene la rutina activa <b>“{rutinaVigente.nombre}”</b> ({rutinaVigente.totalDias} {rutinaVigente.totalDias === 1 ? 'día' : 'días'} · {rutinaVigente.ejercicios.length} ejercicios, desde el {formatFecha(rutinaVigente.fechaCreacion)}).</p>
+                <p><b>{socio.nombreCompleto}</b> ya tiene la rutina activa <b>“{rutinaVigente.nombre}”</b> ({rutinaVigente.totalDias} {rutinaVigente.totalDias === 1 ? 'día' : 'días'} · {rutinaVigente.ejercicios.length} ejercicios, desde el {formatFecha(rutinaVigente.fechaCreacion)}{rutinaVigente.nombreProfesor ? <>, armada por <b>{rutinaVigente.nombreProfesor}</b></> : ''}).</p>
                 <p className="mt-1">Si creás una nueva, esa pasa a <b>inactiva</b> y queda guardada.</p>
                 <button onClick={() => irA({ rutina: String(rutinaVigente.idRutina) })}
                   className={`mt-2 inline-flex items-center gap-1.5 ${botonChico} bg-white border border-amber-300 rounded-lg hover:bg-amber-100`}>
                   <Pencil className="w-3.5 h-3.5" /> Editar la rutina actual
                 </button>
+              </Aviso>
+            )}
+            {deOtroProfesor && (
+              <Aviso tipo="info">
+                <p>Esta rutina la armó <b>{rutina.datos.nombreProfesor}</b> el {formatFecha(rutina.datos.fechaCreacion)}.
+                  Podés cambiarla: los cambios se guardan sobre su rutina y el socio la ve así. Si es algo importante,
+                  avisale.</p>
               </Aviso>
             )}
             {soloLectura && (
@@ -817,7 +852,7 @@ const Constructor = ({ onCerrar }) => {
           </aside>
 
           {/* Rutina por días */}
-          <section className={`flex-1 min-w-0 w-full bg-white rounded-xl border border-slate-200 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.05)]`}>
+          <section className={`flex-1 min-w-0 w-full bg-white rounded-xl border border-slate-200 shadow-tarjeta`}>
             <div className="p-3 sm:p-4 border-b border-slate-100 bg-slate-50/50 rounded-t-xl">
               {!modoEdicion && (
                 <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -835,9 +870,10 @@ const Constructor = ({ onCerrar }) => {
               {!modoEdicion && (sinConfirmar > 0 || faltantesPlantilla) && (
                 <div className="mb-3 -mt-1 space-y-0.5 text-xs text-amber-800">
                   {sinConfirmar > 0 && (
-                    <p className="flex items-start gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
-                      {sinConfirmar} {sinConfirmar === 1 ? 'ejercicio marcado' : 'ejercicios marcados'} con ⚠ por la ficha médica: cambialos o quitalos (al crear no se agregan).
+                    <p role="alert" className="flex items-start gap-1.5 text-sm font-semibold text-rose-800">
+                      <AlertTriangle className="w-4 h-4 mt-px shrink-0" />
+                      {sinConfirmar} {sinConfirmar === 1 ? 'ejercicio contraindicado' : 'ejercicios contraindicados'} por la ficha médica:
+                      cambialos, quitalos o tocá «Indicarlo igual» en cada uno. Hasta entonces no se puede crear la rutina.
                     </p>
                   )}
                   {faltantesPlantilla && (
@@ -857,7 +893,7 @@ const Constructor = ({ onCerrar }) => {
                 </Campo>
                 <Campo label="Objetivo" ayuda={objetivoSocio && objetivo.trim() !== objetivoSocio && !soloLectura ? (
                   <>El socio eligió: <b>{objetivoSocio}</b>.{' '}
-                    <button type="button" onClick={() => setObjetivo(objetivoSocio)} disabled={ocupado} className="font-semibold text-blue-700 hover:underline">Usar</button>
+                    <button type="button" onClick={() => setObjetivo(objetivoSocio)} disabled={ocupado} className="font-semibold text-acento-700 hover:underline">Usar</button>
                   </>
                 ) : null}>
                   <input type="text" value={objetivo} onChange={(e) => setObjetivo(e.target.value)} maxLength={255}
@@ -881,13 +917,15 @@ const Constructor = ({ onCerrar }) => {
             </div>
 
             {/* Pestañas de días: en pantallas chicas se deslizan de costado */}
-            <div className="px-3 sm:px-4 pt-3 flex items-center gap-2 overflow-x-auto pb-1 hide-scrollbar" role="tablist" aria-label="Días de la rutina">
+            <div className="px-3 sm:px-4 pt-3 flex items-center gap-2 overflow-x-auto pb-1 hide-scrollbar" role="tablist" aria-label="Días de la rutina"
+              onKeyDown={teclasDePestanas(Array.from({ length: totalDias }, (_, i) => i + 1), dia, setDiaActivo)}>
               {Array.from({ length: totalDias }, (_, i) => i + 1).map((d) => {
                 const cantidad = items.filter((i) => diaDe(i) === d).length;
                 return (
-                  <button key={d} role="tab" aria-selected={d === dia} onClick={() => setDiaActivo(d)}
+                  <button key={d} role="tab" aria-selected={d === dia} tabIndex={d === dia ? 0 : -1} data-pestana={d}
+                    onClick={() => setDiaActivo(d)}
                     className={`px-3.5 py-1.5 tactil:min-h-11 tactil:px-4 rounded-lg text-sm font-semibold whitespace-nowrap border transition-colors flex items-center gap-2 shrink-0 ${d === dia
-                      ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
+                      ? 'bg-acento-600 text-white border-acento-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
                     Día {d}
                     <span className={`text-xs px-1.5 rounded-full ${d === dia ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>{cantidad}</span>
                   </button>
@@ -923,7 +961,7 @@ const Constructor = ({ onCerrar }) => {
                   {!soloLectura && (socio ? (
                     // Lleva directo al buscador (antes había que bajar hasta el formulario)
                     <button type="button" onClick={irAlBuscador} disabled={ocupado || socioInactivo}
-                      className="mt-1 px-3 py-1.5 tactil:min-h-11 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100 inline-flex items-center gap-1.5 disabled:opacity-50">
+                      className="mt-1 px-3 py-1.5 tactil:min-h-11 rounded-lg border border-acento-200 bg-acento-50 text-acento-700 font-semibold hover:bg-acento-100 inline-flex items-center gap-1.5 disabled:opacity-50">
                       <Plus className="w-4 h-4" /> Agregar ejercicio
                     </button>
                   ) : 'Primero elegí el socio.')}
@@ -993,12 +1031,13 @@ const Constructor = ({ onCerrar }) => {
             <div className="px-3 sm:px-4 py-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-sm text-slate-500">
                 {totalDias} {totalDias === 1 ? 'día' : 'días'} · {items.length} {items.length === 1 ? 'ejercicio' : 'ejercicios'}
-                {ocupado && <span className="inline-flex items-center gap-1 ml-2 text-blue-600"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Guardando...</span>}
+                {ocupado && <span className="inline-flex items-center gap-1 ml-2 text-acento-600"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Guardando...</span>}
               </p>
               {modoEdicion ? (
                 <button onClick={cerrar} disabled={ocupado} className={botonSecundario}>Listo, cerrar</button>
               ) : (
-                <button onClick={crear} disabled={!socio || creando || borrador.length === 0 || socioInactivo} className={botonPrimario}>
+                <button onClick={crear} disabled={!socio || creando || borrador.length === 0 || socioInactivo || sinConfirmar > 0}
+                  title={sinConfirmar > 0 ? 'Hay ejercicios contraindicados sin confirmar' : undefined} className={botonPrimario}>
                   {creando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   {creando ? 'Creando rutina...' : 'Crear rutina'}
                 </button>

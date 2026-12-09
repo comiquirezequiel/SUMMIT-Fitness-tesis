@@ -67,7 +67,7 @@ const EditarSocioModal = ({ socio, onClose, onGuardado }) => {
   };
 
   const darDeBaja = async () => {
-    if (!await confirmar(`¿Dar de baja a ${socio.nombreCompleto}? No podrá ingresar al gimnasio.`)) return;
+    if (!await confirmar(`¿Dar de baja a ${socio.nombreCompleto}? No podrá ingresar al gimnasio.`, { confirmar: 'Dar de baja' })) return;
     ejecutar(async () => {
       const res = await apiFetch(`/socios/${socio.idSocio}`, { method: 'DELETE' });
       // El débito automático no se pudo cancelar en Mercado Pago (sin credencial): hay que hacerlo a mano
@@ -109,8 +109,8 @@ const EditarSocioModal = ({ socio, onClose, onGuardado }) => {
         <Campo label="Nombre completo" required className="md:col-span-2">
           <input required minLength={3} value={datos.nombreCompleto} onChange={e => set('nombreCompleto', e.target.value)} className={inputClass} />
         </Campo>
-        <Campo label="Email" required>
-          <input type="email" required value={datos.email} onChange={e => set('email', e.target.value)} className={inputClass} />
+        <Campo label="Email" ayuda="Opcional. Sirve, por ejemplo, para el débito automático.">
+          <input type="email" value={datos.email} onChange={e => set('email', e.target.value)} className={inputClass} />
         </Campo>
         <Campo label="Teléfono">
           <input value={datos.telefono} onChange={e => set('telefono', e.target.value)} className={inputClass} />

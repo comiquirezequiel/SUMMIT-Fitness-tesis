@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Bell, LogOut, Menu, KeyRound, CheckCircle2, Moon, Sun } from 'lucide-react';
+import { LogOut, Menu, KeyRound, CheckCircle2, Moon, Sun } from 'lucide-react';
 import Modal from './Modal';
-import { useTareasPendientes } from '../services/seguimiento';
+import AvisoIngresos from './AvisoIngresos';
 import FormCambiarPassword from '../cuenta/FormCambiarPassword';
 import { cambiarPassword } from '../services/cuenta';
 import { cerrarSesion } from '../services/auth';
@@ -33,13 +33,9 @@ const CambiarPasswordModal = ({ email, onClose }) => {
 
 const Navbar = ({ onMenuClick }) => {
   const usuario = usuarioActual();
-  // La campanita avisa las tareas de seguimiento pendientes
-  const avisaTareas = ['ADMIN', 'RECEPCION'].includes(usuario?.rol);
+  // Recepción y administración ven el aviso de cada ingreso (las tareas de seguimiento pendientes siguen en el menú)
+  const avisaIngresos = ['ADMIN', 'RECEPCION'].includes(usuario?.rol);
   const [oscuro, alternarTema] = useModoOscuro();
-  const tareas = useTareasPendientes(avisaTareas);
-  const tituloTareas = tareas.pendientes > 0
-    ? `Seguimiento: ${tareas.pendientes} ${tareas.pendientes === 1 ? 'tarea pendiente' : 'tareas pendientes'}${tareas.atrasadas > 0 ? ` (${tareas.atrasadas} atrasadas)` : ''}`
-    : 'Tareas de seguimiento';
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [cambiandoPassword, setCambiandoPassword] = useState(false);
   const menu = useRef(null);
@@ -64,7 +60,7 @@ const Navbar = ({ onMenuClick }) => {
         <button
           onClick={onMenuClick}
           aria-label="Abrir el menú"
-          className="md:hidden text-[#ebd2ae] hover:text-[#fbf6ef] p-2 tactil:min-h-11 tactil:min-w-11 flex items-center justify-center -ml-2 mr-2 rounded-lg hover:bg-black/25 transition-colors"
+          className="md:hidden text-marca-arena hover:text-marca-crema p-2 tactil:min-h-11 tactil:min-w-11 flex items-center justify-center -ml-2 mr-2 rounded-lg hover:bg-black/25 transition-colors"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -73,27 +69,17 @@ const Navbar = ({ onMenuClick }) => {
         <Link to="/" className="w-auto md:w-60 flex items-center gap-2 md:pr-3" aria-label="SUMMIT, ir al inicio">
           <img src="/assets/logo-summit.png" alt="" className="h-10 w-auto drop-shadow-[0_0_6px_rgba(217,160,102,0.55)]" />
           <span className="leading-none">
-            <span className="block text-base md:text-lg font-black tracking-[0.18em] text-[#fbf6ef]">SUMMIT</span>
-            <span className="hidden md:block text-xs font-semibold tracking-[0.32em] text-[#d9a066] mt-0.5">FITNESS</span>
+            <span className="block text-base md:text-lg font-black tracking-[0.18em] text-marca-crema">SUMMIT</span>
+            <span className="hidden md:block text-xs font-semibold tracking-[0.32em] text-marca-cobre mt-0.5">FITNESS</span>
           </span>
         </Link>
       </div>
 
       <div className="flex items-center gap-2 md:gap-3">
-        {avisaTareas && (
-          <Link to="/socios/tareas" className="relative p-1.5 tactil:min-h-11 tactil:min-w-11 flex items-center justify-center rounded-lg hover:bg-black/25 text-[#ebd2ae] hover:text-[#fbf6ef] transition-colors"
-            title={tituloTareas} aria-label={tituloTareas}>
-            <Bell className="w-4 h-4" />
-            {tareas.pendientes > 0 && (
-              <span className={`absolute -top-0.5 -right-0.5 text-white text-xs font-bold px-1.5 rounded-full border-2 border-bordo-800 ${tareas.atrasadas > 0 ? 'bg-rose-600' : 'bg-bronce-600'}`}>
-                {tareas.pendientes > 9 ? '9+' : tareas.pendientes}
-              </span>
-            )}
-          </Link>
-        )}
+        {avisaIngresos && <AvisoIngresos />}
 
         <button onClick={alternarTema} title={oscuro ? 'Pasar a modo claro' : 'Pasar a modo oscuro'} aria-label="Modo oscuro" aria-pressed={oscuro}
-          className="p-1.5 tactil:min-h-11 tactil:min-w-11 flex items-center justify-center rounded-lg hover:bg-black/25 text-[#ebd2ae] hover:text-[#fbf6ef] transition-colors">
+          className="p-1.5 tactil:min-h-11 tactil:min-w-11 flex items-center justify-center rounded-lg hover:bg-black/25 text-marca-arena hover:text-marca-crema transition-colors">
           {oscuro ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
 
@@ -101,7 +87,7 @@ const Navbar = ({ onMenuClick }) => {
           onClick={() => cerrarSesion()}
           title="Cerrar sesión"
           aria-label="Cerrar sesión"
-          className="hidden sm:flex items-center justify-center p-1.5 tactil:min-h-11 tactil:min-w-11 rounded-lg hover:bg-black/25 text-[#ebd2ae] hover:text-[#fbf6ef] transition-colors"
+          className="hidden sm:flex items-center justify-center p-1.5 tactil:min-h-11 tactil:min-w-11 rounded-lg hover:bg-black/25 text-marca-arena hover:text-marca-crema transition-colors"
         >
           <LogOut className="w-4 h-4" />
         </button>
@@ -113,7 +99,7 @@ const Navbar = ({ onMenuClick }) => {
             <span className="w-7 h-7 rounded-full bg-linear-to-br from-bronce-300 to-bronce-600 text-bordo-950 font-bold text-xs flex items-center justify-center ring-1 ring-black/20">
               {usuario ? usuario.nombreCompleto.substring(0, 2).toUpperCase() : 'ST'}
             </span>
-            <span className="hidden md:inline text-sm font-semibold text-[#fbf6ef]">
+            <span className="hidden md:inline text-sm font-semibold text-marca-crema">
               {usuario ? usuario.nombreCompleto : 'Staff Test'}
             </span>
           </button>

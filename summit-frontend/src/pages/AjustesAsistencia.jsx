@@ -38,7 +38,7 @@ const Tarjeta = ({ titulo, valor, detalle, icon: Icon, color, alerta }) => (
 // Un turno de la planilla: tocándolo se corrige. Sin salida va en rojo; en curso, en verde; anulado, tachado
 const ChipTurno = ({ turno, onClick }) => {
   const corregido = turno.correcciones.length > 0;
-  let clase = 'bg-white border-slate-200 text-slate-700 hover:border-blue-300';
+  let clase = 'bg-white border-slate-200 text-slate-700 hover:border-acento-300';
   let texto = `${hora(turno.entrada)} – ${horaSalida(turno.entrada, turno.salida)}`;
   if (turno.anulado) {
     clase = 'bg-slate-50 border-slate-200 text-slate-500 line-through';
@@ -310,7 +310,7 @@ const AjustesAsistencia = () => {
                 <ChevronRight className="w-4 h-4" />
               </button>
               {!incluyeHoy && (
-                <button onClick={() => setReferencia(hoy)} className="px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 rounded-lg">
+                <button onClick={() => setReferencia(hoy)} className="px-3 py-1.5 text-xs font-semibold text-acento-600 hover:bg-acento-50 rounded-lg">
                   Volver a hoy
                 </button>
               )}
@@ -331,7 +331,7 @@ const AjustesAsistencia = () => {
         {totales && (
           <div className="p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 border-b border-slate-100 bg-slate-50/40">
             <Tarjeta titulo="Horas trabajadas" valor={duracion(totales.minutos)} detalle={`${horasDecimales(totales.minutos)} h en decimal`}
-              icon={Clock} color="bg-blue-50 text-blue-600" />
+              icon={Clock} color="bg-acento-50 text-acento-600" />
             <Tarjeta titulo="Días trabajados" valor={totales.diasTrabajados}
               detalle={idUsuario ? 'Días con algún turno' : 'Sumando los de cada persona'} icon={CalendarDays} color="bg-violet-50 text-violet-600" />
             <Tarjeta titulo="Personas que trabajaron" valor={totales.personasQueTrabajaron} detalle={`de ${personas.length} en la lista`}
@@ -405,7 +405,7 @@ const AjustesAsistencia = () => {
                         <td className="hidden sm:table-cell px-3 py-2 text-right">
                           <button type="button" title={`Cargar un turno de ${pp.nombre}`}
                             onClick={() => setCargandoTurno({ idUsuario: pp.idUsuario, dia: incluyeHoy ? hoy : p.hasta })}
-                            className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-blue-600 hover:border-blue-200">
+                            className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-acento-600 hover:border-acento-200">
                             <Plus className="w-4 h-4" />
                           </button>
                         </td>

@@ -45,6 +45,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 @Slf4j
 public class GlobalExceptionHandler {
 
+    static final String CAMBIO_A_LA_VEZ = "No se pudo completar: puede que otra persona lo haya cambiado recién. "
+            + "Actualizá la pantalla y volvé a intentar";
+    // Ruta o método que no existe: casi siempre, una pestaña abierta con una versión vieja del panel
+    private static final String ACCION_INEXISTENTE = "Esta acción no existe en esta versión del sistema: "
+            + "recargá la página (Ctrl+F5) y volvé a intentar";
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> datosInvalidos(IllegalArgumentException ex) {
         String mensaje = ex.getMessage();
@@ -53,6 +59,8 @@ public class GlobalExceptionHandler {
             mensaje = "Algún número tiene un formato inválido";
         } else if (mensaje != null && mensaje.startsWith("No enum constant")) {
             mensaje = "El valor " + mensaje.substring(mensaje.lastIndexOf('.') + 1) + " no es válido";
+        } else {
+            mensaje = mensajeParaElUsuario(ex, "Algún dato no es válido: revisalo y volvé a intentar");
         }
         return error(HttpStatus.BAD_REQUEST, mensaje);
     }
@@ -64,7 +72,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> estadoInvalido(IllegalStateException ex) {
-        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        return error(HttpStatus.BAD_REQUEST, mensajeParaElUsuario(ex, CAMBIO_A_LA_VEZ));
     }
 
     // Fecha con formato inválido en un pedido (ej. LocalDate.parse("hola"))
@@ -81,7 +89,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> sinPermiso(AccessDeniedException ex) {
-        return error(HttpStatus.FORBIDDEN, "No tienes permisos para acceder a este recurso");
+        return error(HttpStatus.FORBIDDEN, "Tu usuario no tiene permiso para esto. Si lo necesitás, pedíselo al administrador");
     }
 
     // Cambió un precio mientras recepción cobraba: el frontend recalcula y muestra el total nuevo
@@ -165,12 +173,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<Map<String, Object>> rutaInexistente(NoResourceFoundException ex) {
-        return error(HttpStatus.NOT_FOUND, "No existe el recurso pedido");
+        return error(HttpStatus.NOT_FOUND, ACCION_INEXISTENTE);
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<Map<String, Object>> metodoNoSoportado(HttpRequestMethodNotSupportedException ex) {
-        return error(HttpStatus.METHOD_NOT_ALLOWED, "La operación " + ex.getMethod() + " no está permitida en esta ruta");
+        return error(HttpStatus.METHOD_NOT_ALLOWED, ACCION_INEXISTENTE);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -184,7 +192,23 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> errorInterno(Exception ex) {
         log.error("Error no previsto atendiendo un pedido", ex);
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, "Ocurrió un error interno en el servidor");
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "Algo falló en el servidor y la operación no se completó. "
+                + "Volvé a intentar; si se repite, avisale al administrador (queda anotado en el registro)");
+    }
+
+    /**
+     * El mensaje de una IllegalArgumentException o IllegalStateException se muestra tal cual solo si la lanzó el código
+     * de SUMMIT, que los escribe para el usuario. Las de Java, Spring, Hibernate o Jackson traen textos internos
+     * ("Session is closed", nombres de clases): esas van al registro y al usuario le llega un texto genérico.
+     */
+    public static String mensajeParaElUsuario(RuntimeException ex, String generico) {
+        StackTraceElement[] pila = ex.getStackTrace();
+        boolean nuestro = pila.length > 0 && pila[0].getClassName().startsWith("com.summit.");
+        if (nuestro && ex.getMessage() != null && !ex.getMessage().isBlank()) {
+            return ex.getMessage();
+        }
+        log.warn("Error de una librería mostrado con un mensaje genérico", ex);
+        return generico;
     }
 
     private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String mensaje, Object... extra) {

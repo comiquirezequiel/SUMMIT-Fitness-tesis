@@ -10,11 +10,11 @@ import { usuarioActual } from '../utils/formato';
 const Interruptor = ({ activo, onChange, deshabilitado }) => (
   <label className={`relative inline-flex items-center shrink-0 ${deshabilitado ? 'opacity-60' : 'cursor-pointer'}`}>
     <input type="checkbox" className="sr-only peer" checked={activo} disabled={deshabilitado} onChange={(e) => onChange(e.target.checked)} />
-    <div className="w-9 h-5 bg-slate-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+    <div className="w-9 h-5 bg-slate-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-acento-600"></div>
   </label>
 );
 
-const claseCampo = 'w-full px-2.5 py-1.5 tactil:py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all text-sm tactil:text-base font-medium text-slate-800 disabled:opacity-60';
+const claseCampo = 'w-full px-2.5 py-1.5 tactil:py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-acento-500 focus:bg-white transition-all text-sm tactil:text-base font-medium text-slate-800 disabled:opacity-60';
 
 const Regla = ({ titulo, detalle, children }) => (
   <div className="flex items-center justify-between gap-3">
@@ -112,7 +112,7 @@ const ConfiguracionAcceso = () => {
         )} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <Tarjeta icon={Settings} color="bg-blue-50 text-blue-600" titulo="Requisitos de acceso">
+        <Tarjeta icon={Settings} color="bg-acento-50 text-acento-600" titulo="Requisitos de acceso">
           <div className="space-y-3">
             <Regla titulo="Requerir membresía activa" detalle="Bloquea el ingreso si el socio no tiene un plan de entrenamiento pagado y vigente.">
               <Interruptor activo={config.requerirMembresiaActiva} deshabilitado={!esAdmin} onChange={(v) => handleChange('requerirMembresiaActiva', v)} />

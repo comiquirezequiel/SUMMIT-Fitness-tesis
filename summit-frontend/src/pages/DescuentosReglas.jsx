@@ -127,7 +127,7 @@ export const ReglasMembresia = () => {
 };
 
 const FormDescuento = ({ descuento, onChange, onSubmit, onCancel, procesando, error }) => (
-  <form onSubmit={onSubmit} className="p-3 rounded-lg border border-blue-100 bg-blue-50/40 space-y-2.5">
+  <form onSubmit={onSubmit} className="p-3 rounded-lg border border-acento-100 bg-acento-50/40 space-y-2.5">
     <div className="grid grid-cols-1 sm:grid-cols-[1fr_10rem_9rem] gap-2.5">
       <Campo label="Nombre" required>
         <input required autoFocus maxLength={60} value={descuento.nombre} placeholder="Ej. Familiar, Estudiante, Convenio empresa"
@@ -208,7 +208,7 @@ export const Descuentos = () => {
     const habituales = d.socios > 0
       ? ` ${d.socios === 1 ? '1 socio lo tiene' : `${d.socios} socios lo tienen`} como descuento habitual y se ${d.socios === 1 ? 'queda' : 'quedan'} sin descuento.`
       : '';
-    if (!await confirmar(`¿Borrar el descuento "${d.nombre}"?${habituales} Los cobros ya hechos no cambian. Si solo querés dejar de ofrecerlo, desactivalo.`)) return;
+    if (!await confirmar(`¿Borrar el descuento "${d.nombre}"?${habituales} Los cobros ya hechos no cambian. Si solo querés dejar de ofrecerlo, desactivalo.`, { confirmar: 'Borrar descuento' })) return;
     try {
       await eliminarDescuento(d.idDescuento);
       notificar.exito(`Descuento "${d.nombre}" borrado.`);
@@ -262,7 +262,7 @@ export const Descuentos = () => {
                     className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${d.activo ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>
                     {d.activo ? 'Activo' : 'Desactivado'}
                   </button>
-                  <button onClick={() => editar(d)} disabled={!!edicion} className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-40" aria-label={`Editar ${d.nombre}`}>
+                  <button onClick={() => editar(d)} disabled={!!edicion} className="p-1.5 rounded-lg text-slate-500 hover:text-acento-600 hover:bg-acento-50 disabled:opacity-40" aria-label={`Editar ${d.nombre}`}>
                     <Pencil className="w-4 h-4" />
                   </button>
                   <button onClick={() => borrar(d)} disabled={!!edicion} className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-40" aria-label={`Borrar ${d.nombre}`}>

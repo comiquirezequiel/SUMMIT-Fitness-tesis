@@ -42,7 +42,7 @@ const estadoInicialFormulario = (base = null) => {
 };
 
 /**
- * Modal de administración del catálogo de ejercicios (exclusivo para el rol ADMIN).
+ * Modal de administración del catálogo de ejercicios (ADMIN y PROFESOR, como lo permite el backend).
  * Permite agregar nuevos ejercicios, editar los existentes (nombre, descripción, GIF/imagen o URL,
  * grupo muscular, sector anatómico y patologías contraindicadas) o eliminarlos.
  */
@@ -204,7 +204,7 @@ const GestionEjerciciosModal = ({ catalogo = [], ejercicioInicial = null, onClos
 
   const eliminar = async (ejercicio) => {
     if (!ejercicio) return;
-    if (!await confirmar(`¿Eliminar el ejercicio "${ejercicio.nombre}" del catálogo?\n\nSi estaba incluido en alguna rutina, también se quitará de ella.`)) {
+    if (!await confirmar(`¿Eliminar el ejercicio "${ejercicio.nombre}" del catálogo?\n\nSi estaba incluido en alguna rutina, también se quitará de ella.`, { confirmar: 'Eliminar ejercicio' })) {
       return;
     }
     setEliminandoId(ejercicio.idEjercicio);
@@ -253,7 +253,7 @@ const GestionEjerciciosModal = ({ catalogo = [], ejercicioInicial = null, onClos
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
               <div className="flex items-center gap-2 min-w-0">
                 <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  editando ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-600'
+                  editando ? 'bg-amber-100 text-amber-700' : 'bg-acento-100 text-acento-600'
                 }`}>
                   {editando ? <Pencil className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                 </div>
@@ -265,7 +265,7 @@ const GestionEjerciciosModal = ({ catalogo = [], ejercicioInicial = null, onClos
                 <button
                   type="button"
                   onClick={iniciarNuevo}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 shrink-0"
+                  className="text-xs font-semibold text-acento-600 hover:text-acento-800 flex items-center gap-1 shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Modo crear
                 </button>
@@ -369,7 +369,7 @@ const GestionEjerciciosModal = ({ catalogo = [], ejercicioInicial = null, onClos
                       disabled={guardando || subiendoMedia}
                       className={`${botonSecundario} bg-white text-xs! py-1.5!`}
                     >
-                      {subiendoMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-blue-600" />}
+                      {subiendoMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-acento-600" />}
                       {subiendoMedia ? 'Subiendo...' : 'Subir GIF, video o imagen'}
                     </button>
 
@@ -405,7 +405,7 @@ const GestionEjerciciosModal = ({ catalogo = [], ejercicioInicial = null, onClos
                     className="max-h-full max-w-full object-contain rounded-lg"
                   />
                 ) : (
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
                     <Dumbbell className="w-4 h-4 opacity-60 shrink-0" />
                     <span>{formulario.urlMedia ? 'No se pudo cargar la vista previa de esa URL' : 'Sin GIF o imagen seleccionada'}</span>
                   </div>
@@ -524,7 +524,7 @@ const GestionEjerciciosModal = ({ catalogo = [], ejercicioInicial = null, onClos
                       <li
                         key={e.idEjercicio}
                         className={`p-3 flex items-start gap-3 transition-colors ${
-                          seleccionado ? 'bg-blue-50/70' : 'hover:bg-slate-50/80'
+                          seleccionado ? 'bg-acento-50/70' : 'hover:bg-slate-50/80'
                         }`}
                       >
                         <MiniaturaGif ejercicio={e} tamano="w-14 h-14" />
@@ -551,7 +551,7 @@ const GestionEjerciciosModal = ({ catalogo = [], ejercicioInicial = null, onClos
                             onClick={() => seleccionarParaEditar(e)}
                             title={`Editar ${e.nombre}`}
                             aria-label={`Editar ${e.nombre}`}
-                            className="p-2 tactil:min-w-11 tactil:min-h-11 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition-colors flex items-center justify-center"
+                            className="p-2 tactil:min-w-11 tactil:min-h-11 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-acento-50 hover:text-acento-700 hover:border-acento-200 transition-colors flex items-center justify-center"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>

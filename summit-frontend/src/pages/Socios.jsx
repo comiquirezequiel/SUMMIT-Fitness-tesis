@@ -12,7 +12,7 @@ import CobroModal from '../components/socios/CobroModal';
 import EditarSocioModal from '../components/socios/EditarSocioModal';
 import FichaSocioModal from '../components/socios/FichaSocioModal';
 import FotoSocio from '../components/socios/FotoSocio';
-import Paginador from '../components/caja/Paginador';
+import Paginador from '../components/Paginador';
 import { apiFetch } from '../services/api';
 import { cobroParaOfrecer } from '../services/membresias';
 import { formatFecha, descargarCsv, usuarioActual, diasHasta, textoVencimiento } from '../utils/formato';
@@ -21,11 +21,17 @@ import { ESTADOS_USUARIO } from '../utils/constantes';
 const FILTROS_ESTADO = [
   { valor: 'TODOS', texto: 'Todos los estados' },
   ...Object.entries(ESTADOS_USUARIO).map(([valor, { texto }]) => ({ valor, texto })),
+  // Se dio de alta pero nunca pagó (por ejemplo, se cerró el cobro del alta): no puede entrar hasta que se le cobre
+  { valor: 'SIN_PLAN', texto: 'Sin plan (nunca pagó)' },
 ];
 
 // Con la cuenta activa pero la membresía vencida (pasados los días de gracia) se lo ve como inactivo. La cuenta no
 // cambia: puede seguir entrando a la app para renovar y vuelve a figurar activo en cuanto paga
 const estadoVisible = (s) => (s.estado === 'ACTIVO' && !s.membresiaAlDia ? 'INACTIVO' : s.estado);
+// Sin plan: la cuenta está activa pero nunca tuvo una membresía (sin fecha de vencimiento)
+const cumpleFiltro = (s, filtro) => (filtro === 'TODOS' || (filtro === 'SIN_PLAN'
+  ? s.estado === 'ACTIVO' && !s.vencimientoMembresia
+  : estadoVisible(s) === filtro));
 const POR_PAGINA = 15;
 
 const Socios = () => {
@@ -99,11 +105,11 @@ const Socios = () => {
 
   const filtro = busqueda.trim().toLowerCase();
   const sociosFiltrados = socios.filter(s =>
-    (filtroEstado === 'TODOS' || estadoVisible(s) === filtroEstado) &&
+    cumpleFiltro(s, filtroEstado) &&
     (!filtro ||
       s.nombreCompleto.toLowerCase().includes(filtro) ||
       s.dni.includes(filtro) ||
-      s.email.toLowerCase().includes(filtro) ||
+      (s.email || '').toLowerCase().includes(filtro) ||
       (s.telefono || '').includes(filtro)));
 
   const exportar = () => {
@@ -143,7 +149,7 @@ const Socios = () => {
                 <FileSpreadsheet className="w-4 h-4 text-emerald-700" /> Importar
               </button>
             )}
-            <button onClick={() => navigate('/socios/nuevo')} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-xs whitespace-nowrap">
+            <button onClick={() => navigate('/socios/nuevo')} className="bg-acento-600 hover:bg-acento-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-xs whitespace-nowrap">
               <UserPlus className="w-4 h-4" /> Nuevo Socio
             </button>
           </div>
@@ -151,13 +157,13 @@ const Socios = () => {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard title="Total" value={socios.length.toString()} icon={Users} iconColor="text-blue-500" iconBg="bg-blue-50" />
+        <StatCard title="Total" value={socios.length.toString()} icon={Users} iconColor="text-acento-500" iconBg="bg-acento-50" />
         <StatCard title="Activos" value={socios.filter(s => estadoVisible(s) === 'ACTIVO').length.toString()} icon={CheckCircle} iconColor="text-emerald-500" iconBg="bg-emerald-50" />
-        <StatCard title="Al Día" value={socios.filter(s => s.membresiaAlDia).length.toString()} icon={Layers} iconColor="text-blue-500" iconBg="bg-blue-50" />
+        <StatCard title="Al Día" value={socios.filter(s => s.membresiaAlDia).length.toString()} icon={Layers} iconColor="text-acento-500" iconBg="bg-acento-50" />
         <StatCard title="Sin apto vigente" value={socios.filter(s => !s.aptoMedicoVigente).length.toString()} icon={AlertTriangle} iconColor="text-amber-500" iconBg="bg-amber-50" />
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.05)]">
+      <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-tarjeta">
         <div className="flex flex-col md:flex-row gap-3 items-center">
           <div className="relative flex-1 w-full">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -167,7 +173,7 @@ const Socios = () => {
               value={busqueda}
               onChange={(e) => { setBusqueda(e.target.value); setPagina(0); }}
               placeholder="Buscar por nombre, DNI, email o teléfono..."
-              className="w-full pl-8 pr-3 py-1.5 border-0 bg-slate-50 hover:bg-slate-100 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-100 focus:bg-white transition-all"
+              className="w-full pl-8 pr-3 py-1.5 border-0 bg-slate-50 hover:bg-slate-100 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-acento-100 focus:bg-white transition-all"
             />
           </div>
 
@@ -177,7 +183,7 @@ const Socios = () => {
             <div className="relative shrink-0" ref={menuRef}>
               <button
                 onClick={() => setMenuEstadoAbierto(!menuEstadoAbierto)}
-                className="border border-blue-500 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 flex items-center gap-2 hover:bg-slate-50 transition-colors bg-white ring-2 ring-blue-100"
+                className="border border-acento-500 rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 flex items-center gap-2 hover:bg-slate-50 transition-colors bg-white ring-2 ring-acento-100"
               >
                 {textoFiltro} ({sociosFiltrados.length})
                 <ChevronDown className="w-4 h-4 text-slate-700 font-bold" />
@@ -188,9 +194,9 @@ const Socios = () => {
                     <div
                       key={f.valor}
                       onClick={() => { setFiltroEstado(f.valor); setMenuEstadoAbierto(false); setPagina(0); }}
-                      className={`cursor-pointer px-3 py-1.5 text-sm border-t border-slate-100 first:border-t-0 ${filtroEstado === f.valor ? 'bg-blue-600 text-white font-medium' : 'text-slate-700 hover:bg-blue-50'}`}
+                      className={`cursor-pointer px-3 py-1.5 text-sm border-t border-slate-100 first:border-t-0 ${filtroEstado === f.valor ? 'bg-acento-600 text-white font-medium' : 'text-slate-700 hover:bg-acento-50'}`}
                     >
-                      {f.texto} ({f.valor === 'TODOS' ? socios.length : socios.filter(s => estadoVisible(s) === f.valor).length})
+                      {f.texto} ({socios.filter(s => cumpleFiltro(s, f.valor)).length})
                     </div>
                   ))}
                 </div>
@@ -229,7 +235,7 @@ const Socios = () => {
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Socio</th>
-                  <th className="px-4 py-2.5 font-medium">Contacto</th>
+                  {puedeEditar && <th className="px-4 py-2.5 font-medium">Contacto</th>}
                   <th className="px-4 py-2.5 font-medium">Membresía</th>
                   <th className="px-4 py-2.5 font-medium text-center">Estado / Apto</th>
                   <th className="px-4 py-2.5 font-medium text-right">Acciones</th>
@@ -251,10 +257,13 @@ const Socios = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">
-                        <div className="text-slate-700">{socio.email}</div>
-                        <div className="text-slate-500 text-xs mt-0.5">{socio.telefono}</div>
-                      </td>
+                      {/* El profesor no recibe el contacto del socio (no lo necesita para entrenarlo) */}
+                      {puedeEditar && (
+                        <td className="px-4 py-2.5">
+                          <div className="text-slate-700">{socio.email}</div>
+                          <div className="text-slate-500 text-xs mt-0.5">{socio.telefono}</div>
+                        </td>
+                      )}
                       <td className="px-4 py-2.5">
                         <div className="flex flex-col gap-1">
                           <span className="font-semibold text-slate-700 flex items-center gap-1.5">
@@ -267,7 +276,7 @@ const Socios = () => {
                             )}
                           </span>
                           {socio.membresiaAlDia && socio.estado !== 'ACTIVO' ? (
-                            // Cuota paga pero cuenta de baja, suspendida o inactiva: el control de acceso no lo deja pasar
+                            // Cuota paga pero cuenta de baja o inactiva: el control de acceso no lo deja pasar
                             <span className="inline-flex w-max items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
                               No puede ingresar {socio.vencimientoMembresia && `(Vence ${formatFecha(socio.vencimientoMembresia)})`}
                             </span>
@@ -277,7 +286,7 @@ const Socios = () => {
                               EN GRACIA (Venció {formatFecha(socio.vencimientoMembresia)})
                             </span>
                           ) : socio.membresiaAlDia ? (
-                            <span className="inline-flex w-max items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                            <span className="inline-flex w-max items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               AL DÍA {socio.vencimientoMembresia && `(Vence ${formatFecha(socio.vencimientoMembresia)})`}
                             </span>
                           ) : (
@@ -316,7 +325,7 @@ const Socios = () => {
                             <button
                               onClick={() => setModal({ tipo: 'cobro', socio })}
                               title={cobro === 'RENOVAR' ? `La membresía ${textoVencimiento(dias)}: se puede cobrar el período siguiente` : undefined}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors border border-blue-200 ${cobro === 'RENOVAR' ? 'bg-white text-blue-600 hover:bg-blue-50' : 'bg-blue-50 text-blue-600 hover:bg-blue-100'}`}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors border border-acento-200 ${cobro === 'RENOVAR' ? 'bg-white text-acento-600 hover:bg-acento-50' : 'bg-acento-50 text-acento-600 hover:bg-acento-100'}`}
                             >
                               <Wallet className="w-3 h-3" /> {cobro === 'RENOVAR' ? 'Renovar' : 'Cobrar'}
                             </button>
@@ -325,7 +334,7 @@ const Socios = () => {
                             <Eye className="w-4 h-4" />
                           </button>
                           {puedeEditar && (
-                            <button onClick={() => setModal({ tipo: 'editar', socio })} title="Editar" className="p-1.5 text-slate-500 hover:text-blue-600 transition-colors">
+                            <button onClick={() => setModal({ tipo: 'editar', socio })} title="Editar" className="p-1.5 text-slate-500 hover:text-acento-600 transition-colors">
                               <Edit2 className="w-4 h-4" />
                             </button>
                           )}

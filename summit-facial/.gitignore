@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+# Los modelos se bajan con descargar_modelos.py (las licencias sí van al repositorio)
+modelos/*.onnx
+modelos/*.xml
+modelos/*.bin
+modelos/*.parcial
+# Vectores faciales y registro de pruebas: datos biométricos (Ley 25.326), nunca al repositorio
+datos/
+config.local.json

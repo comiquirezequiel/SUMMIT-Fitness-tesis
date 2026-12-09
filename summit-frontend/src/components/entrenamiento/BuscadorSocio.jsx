@@ -24,8 +24,8 @@ const BuscadorSocio = ({ socios, cargando, error, seleccionado, onSeleccionar, d
 
   if (seleccionado) {
     return (
-      <div className="flex items-center gap-3 p-3 bg-blue-50/60 border border-blue-100 rounded-xl">
-        <div className="w-8 h-8 rounded-full bg-blue-100 border border-blue-200 text-blue-700 font-semibold text-xs flex items-center justify-center shrink-0">
+      <div className="flex items-center gap-3 p-3 bg-acento-50/60 border border-acento-100 rounded-xl">
+        <div className="w-8 h-8 rounded-full bg-acento-100 border border-acento-200 text-acento-700 font-semibold text-xs flex items-center justify-center shrink-0">
           {seleccionado.nombreCompleto.substring(0, 2).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
@@ -36,7 +36,7 @@ const BuscadorSocio = ({ socios, cargando, error, seleccionado, onSeleccionar, d
         </div>
         {permitirCambiar && (
           <button onClick={() => { onSeleccionar(null); setTexto(''); }}
-            className="text-sm font-semibold text-blue-700 hover:bg-blue-100 px-2.5 py-1.5 tactil:px-3 tactil:min-h-11 rounded-lg shrink-0">
+            className="text-sm font-semibold text-acento-700 hover:bg-acento-100 px-2.5 py-1.5 tactil:px-3 tactil:min-h-11 rounded-lg shrink-0">
             Cambiar
           </button>
         )}
@@ -75,7 +75,7 @@ const BuscadorSocio = ({ socios, cargando, error, seleccionado, onSeleccionar, d
           onKeyDown={teclas}
           placeholder={placeholder}
           aria-label="Buscar socio"
-          className="w-full pl-8 pr-10 py-1.5 tactil:min-h-11 bg-slate-50 border border-slate-200 rounded-xl text-sm tactil:text-base focus:outline-hidden focus:ring-2 focus:ring-blue-100 focus:border-blue-400 focus:bg-white"
+          className="w-full pl-8 pr-10 py-1.5 tactil:min-h-11 bg-slate-50 border border-slate-200 rounded-xl text-sm tactil:text-base focus:outline-hidden focus:ring-2 focus:ring-acento-100 focus:border-acento-400 focus:bg-white"
         />
         {cargando && <Loader2 className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 animate-spin" />}
         {!cargando && texto && (
@@ -102,7 +102,7 @@ const BuscadorSocio = ({ socios, cargando, error, seleccionado, onSeleccionar, d
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => elegir(s)}
                     onMouseEnter={() => setActivo(i)}
-                    className={`w-full text-left px-3 py-1.5 text-sm flex items-center justify-between gap-3 ${i === activo ? 'bg-blue-50' : ''}`}
+                    className={`w-full text-left px-3 py-1.5 text-sm flex items-center justify-between gap-3 ${i === activo ? 'bg-acento-50' : ''}`}
                   >
                     <span className="min-w-0">
                       <span className="font-medium text-slate-800 block truncate">{s.nombreCompleto}</span>

@@ -1,6 +1,8 @@
 package com.summit.backend.config;
 
+import com.summit.backend.security.DispositivoFacialFilter;
 import com.summit.backend.security.JwtAuthenticationFilter;
+import com.summit.backend.service.facial.ConfiguracionFacial;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -36,6 +38,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final RateLimitingFilter rateLimitingFilter;
+    private final ConfiguracionFacial configuracionFacial;
 
     // Origenes del frontend que pueden llamar a la API (summit.cors.origins, separados por coma)
     @Value("${summit.cors.origins}")
@@ -55,6 +58,8 @@ public class SecurityConfig {
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
             // El límite de pedidos corre antes de autenticar (no gasta una consulta en quien ya se pasó)
             .addFilterBefore(rateLimitingFilter, JwtAuthenticationFilter.class)
+            // El servicio de la cámara (summit-facial) se identifica con su propio token, después del límite de pedidos
+            .addFilterAfter(new DispositivoFacialFilter(configuracionFacial), RateLimitingFilter.class)
             // Sin token o con token vencido: 401 (el 403 queda para "logueado pero sin permiso")
             .exceptionHandling(ex -> ex.authenticationEntryPoint(
                     new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
@@ -110,6 +115,12 @@ public class SecurityConfig {
                 .requestMatchers("/api/facturacion/**").hasRole("ADMIN")
                 // Débito automático desde recepción
                 .requestMatchers("/api/debitos/**").hasAnyRole("ADMIN", "RECEPCION")
+
+                // Ingreso facial: el servicio de la cámara (rol DISPOSITIVO_FACIAL, ver DispositivoFacialFilter) carga
+                // los vectores y avisa los ingresos; recepción ve lo que reconoce y hace el alta o borra los datos faciales
+                // de un socio (los de un profesor, solo el ADMIN: lo controla ReconocimientoFacialService)
+                .requestMatchers(DispositivoFacialFilter.RUTAS + "**").hasRole(DispositivoFacialFilter.ROL)
+                .requestMatchers("/api/facial/**").hasAnyRole("ADMIN", "RECEPCION")
 
                 // Asistencia del personal (horas trabajadas y correcciones): solo ADMIN
                 .requestMatchers("/api/asistencia/personal/**").hasRole("ADMIN")

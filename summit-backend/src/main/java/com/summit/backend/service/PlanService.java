@@ -26,7 +26,7 @@ public class PlanService {
 
     public Plan buscarPorId(Long id) {
         return planRepository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("Plan no encontrado con ID: " + id));
+                .orElseThrow(() -> new NoSuchElementException("Ese plan ya no existe: actualizá la pantalla"));
     }
 
     public Plan crear(PlanRequestDTO datos) {

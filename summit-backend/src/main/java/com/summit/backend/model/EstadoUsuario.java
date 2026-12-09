@@ -4,6 +4,5 @@ public enum EstadoUsuario {
     ACTIVO,
     INACTIVO,
     PENDIENTE,
-    SUSPENDIDO,
     CANCELADO
 }

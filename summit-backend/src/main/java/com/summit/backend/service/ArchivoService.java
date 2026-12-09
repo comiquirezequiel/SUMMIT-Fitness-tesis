@@ -36,6 +36,20 @@ public class ArchivoService {
 
     private final Path directorioBase;
 
+    /**
+     * Máximo de un certificado, una foto o el logo: 5 MB, lo mismo que controla el panel (MAX_MB_APTO en
+     * services/certificados.js). El límite general de Spring (10 MB) es para los videos de los ejercicios.
+     */
+    public static final int MAX_MB_DOCUMENTO = 5;
+
+    /** @throws IllegalArgumentException si el archivo pasa los {@value #MAX_MB_DOCUMENTO} MB */
+    public static void controlarTamano(MultipartFile archivo) {
+        if (archivo != null && archivo.getSize() > MAX_MB_DOCUMENTO * 1024L * 1024L) {
+            throw new IllegalArgumentException("El archivo supera el máximo de " + MAX_MB_DOCUMENTO
+                    + " MB: probá con una foto más liviana o un PDF");
+        }
+    }
+
     public ArchivoService(@Value("${summit.uploads.dir}") String directorio) throws IOException {
         this.directorioBase = Paths.get(directorio).toAbsolutePath().normalize();
         Files.createDirectories(directorioBase);
@@ -50,6 +64,7 @@ public class ArchivoService {
         if (archivo == null || archivo.isEmpty()) {
             throw new IllegalArgumentException("Adjuntá el archivo (PDF o imagen)");
         }
+        controlarTamano(archivo);
         String tipo = detectarTipo(archivo);
         String rutaRelativa = carpeta + "/" + prefijo + "-" + UUID.randomUUID() + EXTENSIONES.get(tipo);
         Path destino = resolver(rutaRelativa);

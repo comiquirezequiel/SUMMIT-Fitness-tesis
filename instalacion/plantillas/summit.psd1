@@ -56,6 +56,11 @@
     UrlWeb                = 'https://localhost'
     TareaCopia            = 'SUMMIT - Copia de seguridad'
 
+    # --- Ingreso facial (opcional, instalar-facial.ps1) ---
+    # Carpeta del servicio de la cámara (summit-facial) y tarea que lo arranca al iniciar sesión
+    CarpetaFacial         = 'C:\SUMMIT\facial'
+    TareaCamara           = 'SUMMIT - Camara'
+
     # --- Asistente de IA (opcional) ---
     UrlOllama             = 'http://127.0.0.1:11434'
     ModeloIa              = 'qwen3-vl:2b-instruct'

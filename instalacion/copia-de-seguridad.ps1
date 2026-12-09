@@ -7,6 +7,8 @@
     2. Arma summit-copia-AAAA-MM-DD_HHMM.7z con el volcado, la carpeta de archivos subidos (certificados médicos y
        fotos), un manifiesto (tablas, filas y huellas para verificar una restauración) y un LEEME.txt. El archivo va
        cifrado con AES-256 y con los nombres ocultos: sin la clave no se puede ver ni qué tiene.
+       Con el ingreso facial instalado, también va la clave que cifra los vectores de las caras (FACIAL_CLAVE): sin
+       ella, los vectores de la base restaurada no se pueden leer y habría que volver a enrolar a todos.
     3. Prueba la copia con 7-Zip, la copia al destino externo si hay uno configurado (OneDrive, Google Drive o un
        disco USB) y borra las copias viejas de las dos carpetas.
 
@@ -215,6 +217,18 @@ try {
     $totalFilas = [long]0
     foreach ($valor in $conteosAntes.Values) { $totalFilas += $valor }
 
+    # Ingreso facial: la clave de los vectores va dentro de la copia cifrada (restaurar-copia.ps1 la repone)
+    $claveFacial = $null
+    try { $claveFacial = Get-SummitPropiedad -Ruta (Get-SummitRutaConfigApp $cfg) -Nombre 'FACIAL_CLAVE' } catch {
+        $avisos.Add("No se pudo leer la clave del ingreso facial: $($_.Exception.Message)")
+        Write-SummitRegistro $avisos[$avisos.Count - 1] 'AVISO'
+    }
+    if ($claveFacial) {
+        $carpetaClaves = Join-Path $contenido 'claves'
+        New-Item -ItemType Directory -Path $carpetaClaves -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $carpetaClaves 'facial.txt'), "FACIAL_CLAVE=$claveFacial`r`n", $script:SummitUtf8SinBom)
+    }
+
     $versionMysqldump = (Invoke-SummitPrograma -Programa $mysqldump -Argumentos @('--version')).Salida.Trim()
     $manifiesto = [ordered]@{
         formato           = 'summit-copia-1'
@@ -236,6 +250,7 @@ try {
             archivos         = $cantidadUploads
             bytes            = $bytesUploads
         }
+        claveFacial       = [bool]$claveFacial
         versionScripts    = $script:SummitVersionScripts
     }
     Write-SummitJson -Ruta (Join-Path $contenido 'manifiesto.json') -Objeto $manifiesto
@@ -253,6 +268,7 @@ Contenido:
   base\$($cfg.Base).sql    la base de datos ($($tablas.Count) tablas, $totalFilas filas), volcada con mysqldump
   $(Split-Path $carpetaUploads -Leaf)\    los archivos subidos ($cantidadUploads archivos)
   manifiesto.json           detalle técnico para verificar una restauración (filas y huellas de cada tabla)
+$(if ($claveFacial) { "  claves\facial.txt         la clave que cifra los vectores del ingreso facial (la repone restaurar-copia.ps1)`r`n" })
 
 Cómo restaurarla: con restaurar-copia.ps1 de SUMMIT (INSTALACION.md, "Restaurar una copia"). Primero se prueba en
 una base nueva; la base real se reemplaza solo si lo confirmás escribiendo REEMPLAZAR.
@@ -262,6 +278,7 @@ una base nueva; la base real se reemplaza solo si lo confirmás escribiendo REEM
     Write-SummitRegistro "Comprimiendo y cifrando: base ($(Format-SummitTamano $manifiesto.bytesSql)) y $cantidadUploads archivos ($(Format-SummitTamano $bytesUploads))..."
     $parcial = "$destino.parcial"
     $entradas = @('manifiesto.json', 'LEEME.txt', 'base')
+    if ($claveFacial) { $entradas += 'claves' }
     if ($hayUploads) { $entradas += $carpetaUploads }
     $resultado = Invoke-Summit7Zip -SieteZip $sieteZip -Clave $secretos['ClaveCifrado'] -Directorio $contenido `
         -Argumentos (@('a', '-t7z', '-mx=5', '-mhe=on', '-mmt=on', '-ssw', '-p', $parcial) + $entradas)

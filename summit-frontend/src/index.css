@@ -1,8 +1,8 @@
 @import 'tailwindcss';
 
-/* tactil: celulares y tablets (el dedo es el puntero principal). Ahí los botones van de 44 px o más y los campos con
+/* tactil: celulares, tablets y PCs con pantalla táctil (any-pointer: también las de recepción que además tienen mouse). Ahí los botones van de 44 px o más y los campos con
    letra de 16 px (con menos, el iPhone agranda la pantalla al escribir). En la PC no cambia nada. */
-@custom-variant tactil (@media (pointer: coarse));
+@custom-variant tactil (@media (pointer: coarse), (any-pointer: coarse));
 
 @theme {
   /* Colores de la marca: bordó oscuro y bronce. Para texto: blanco sobre bordo-700 (12:1), bronce-300 sobre bordo-700
@@ -32,6 +32,15 @@
   --color-bronce-900: #57391b;
   --color-bronce-950: #301e0e;
 
+  /* Textos sobre la barra bordó de la marca (logo, menú, íconos de arriba): no cambian en modo oscuro, porque la barra
+     tampoco cambia. Son los mismos tonos que bronce-50/200/300, pero esos sí se oscurecen en modo oscuro. */
+  --color-marca-crema: #fbf6ef;
+  --color-marca-arena: #ebd2ae;
+  --color-marca-cobre: #d9a066;
+
+  /* Sombra suave de las tarjetas */
+  --shadow-tarjeta: 0 2px 10px -4px rgb(0 0 0 / 0.05);
+
   /* Botones verdes (cobrar): el mismo verde en modo claro y oscuro, porque llevan texto blanco (5,4:1; con el mouse
      encima, 7,6:1). emerald-600 no llegaba al mínimo (3,7:1) y emerald-700 en modo oscuro pasa a ser un verde claro. */
   --color-exito: #007a55;
@@ -44,20 +53,25 @@
      cyan-600 no llegaba (3,6:1). */
   --color-info: #007595;
   --color-info-oscuro: #005f78;
+  /* Rojo con texto blanco (no pudo pasar, cámara apagada): igual en los dos modos (6:1; con el mouse encima, 7,6:1).
+     rose-700 en modo oscuro pasa a ser un rosado claro. */
+  --color-peligro: #c70036;
+  --color-peligro-oscuro: #a50036;
 
-  /* Paleta del logo (bordó, cobre y carbón). El acento del panel (botones, links, pestañas, el menú) se escribe
-     blue-* en todas las pantallas: acá pasa a ser el bordó del logo, así cambia en un solo lugar. */
-  --color-blue-50: #fbf3f5;
-  --color-blue-100: #f5e1e6;
-  --color-blue-200: #ebc3cd;
-  --color-blue-300: #da97a8;
-  --color-blue-400: #c2617a;
-  --color-blue-500: #a33654;
-  --color-blue-600: #861d3a;
-  --color-blue-700: #6b1027;
-  --color-blue-800: #4a0b1b;
-  --color-blue-900: #330812;
-  --color-blue-950: #1c0a10;
+  /* Acento del panel (botones, links, pestañas, el menú): acento-* en todas las pantallas. Hoy es el bordó del logo;
+     si cambia la marca, cambia acá. (Hasta noviembre de 2026 se llamaba blue-*, redefinido como bordó: el nombre no
+     decía el color y confundía.) bordo-* queda para las superficies de la marca que no cambian (barra, login). */
+  --color-acento-50: #fbf3f5;
+  --color-acento-100: #f5e1e6;
+  --color-acento-200: #ebc3cd;
+  --color-acento-300: #da97a8;
+  --color-acento-400: #c2617a;
+  --color-acento-500: #a33654;
+  --color-acento-600: #861d3a;
+  --color-acento-700: #6b1027;
+  --color-acento-800: #4a0b1b;
+  --color-acento-900: #330812;
+  --color-acento-950: #1c0a10;
 
   /* Grises cálidos (como el carbón del fondo del logo) en lugar de los azulados */
   --color-slate-50: oklch(98.5% 0.002 30); --color-slate-100: oklch(96.8% 0.003 30); --color-slate-200: oklch(92.4% 0.005 30);
@@ -80,16 +94,16 @@
 
 /* Barra de arriba con la marca: bordó del logo con un filete de cobre abajo */
 .barra-marca {
-  background: linear-gradient(90deg, #330812 0%, #4a0b1b 45%, #6b1027 100%);
-  box-shadow: inset 0 -2px 0 #cd7f32;
+  background: linear-gradient(90deg, var(--color-bordo-900) 0%, var(--color-bordo-800) 45%, var(--color-bordo-700) 100%);
+  box-shadow: inset 0 -2px 0 var(--color-bronce-500);
 }
 
 /* Fondo de las pantallas de la cuenta (login): bordó con luz de cobre, como el logo */
 .fondo-marca {
   background:
-    radial-gradient(ellipse at 50% 0%, rgb(205 127 50 / 0.22), transparent 55%),
-    radial-gradient(ellipse at 50% 120%, #1c0a10 10%, transparent 60%),
-    linear-gradient(160deg, #6b1027 0%, #4a0b1b 55%, #1c0a10 100%);
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--color-bronce-500) 22%, transparent), transparent 55%),
+    radial-gradient(ellipse at 50% 120%, var(--color-bordo-950) 10%, transparent 60%),
+    linear-gradient(160deg, var(--color-bordo-700) 0%, var(--color-bordo-800) 55%, var(--color-bordo-950) 100%);
 }
 
 /* Tailwind 4 cambió algunos valores por defecto de la versión 3: así el panel se sigue viendo igual */
@@ -104,7 +118,7 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: var(--color-gray-500); /* 4,8:1 sobre blanco (gray-400 daba 2,6:1) */
   }
 
   button:not(:disabled),
@@ -142,6 +156,33 @@
 }
 @keyframes entrar {
   from { opacity: 0; transform: translateY(8px); }
+}
+
+/* El botón de la cámara mientras se prende o se apaga: va y viene entre el verde y el rojo (sin movimiento, solo
+   color; con menos movimiento pedido, más lento) */
+.camara-cambiando { animation: camara-oscila 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .camara-cambiando { animation-duration: 2.4s; }
+}
+@keyframes camara-oscila {
+  0%, 100% { background-color: var(--color-exito); }
+  50% { background-color: var(--color-peligro); }
+}
+
+/* El aviso de un ingreso en la barra de arriba: baja y deja un anillo que se expande una vez */
+@media (prefers-reduced-motion: no-preference) {
+  .aviso-baja { animation: aviso-baja 260ms ease-out backwards; }
+  .aviso-anillo::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    animation: aviso-anillo 900ms ease-out 2;
+  }
+}
+@keyframes aviso-baja {
+  from { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes aviso-anillo {
+  from { box-shadow: 0 0 0 0 rgb(255 255 255 / 0.7); }
+  to { box-shadow: 0 0 0 10px rgb(255 255 255 / 0); }
 }
 @keyframes crecer-y {
   from { transform: scaleY(0); }
@@ -187,7 +228,7 @@
   --color-sky-50: oklch(25.5% 0.040 243.2); --color-sky-100: oklch(29.0% 0.054 240.9); --color-sky-200: oklch(36.0% 0.072 240.8); --color-sky-700: oklch(82.8% 0.111 230.318); --color-sky-800: oklch(90.1% 0.058 230.902); --color-sky-900: oklch(95.1% 0.026 236.824); --color-sky-950: oklch(97.7% 0.013 236.62);
   /* El bordó del acento: tintes oscuros de fondo, un bordó más vivo para botones e íconos (se lee sobre el carbón) y
      rosados claros para los textos */
-  --color-blue-50: oklch(25.5% 0.055 8); --color-blue-100: oklch(29.0% 0.075 8); --color-blue-200: oklch(36.0% 0.09 8); --color-blue-300: oklch(45% 0.12 8); --color-blue-400: oklch(68% 0.14 8); --color-blue-500: oklch(63% 0.17 8); --color-blue-600: oklch(56% 0.18 8); --color-blue-700: oklch(80% 0.11 8); --color-blue-800: oklch(88% 0.06 8); --color-blue-900: oklch(93.5% 0.03 8); --color-blue-950: oklch(97% 0.014 8);
+  --color-acento-50: oklch(25.5% 0.055 8); --color-acento-100: oklch(29.0% 0.075 8); --color-acento-200: oklch(36.0% 0.09 8); --color-acento-300: oklch(45% 0.12 8); --color-acento-400: oklch(68% 0.14 8); --color-acento-500: oklch(63% 0.17 8); --color-acento-600: oklch(56% 0.18 8); --color-acento-700: oklch(80% 0.11 8); --color-acento-800: oklch(88% 0.06 8); --color-acento-900: oklch(93.5% 0.03 8); --color-acento-950: oklch(97% 0.014 8);
   --color-indigo-50: oklch(25.5% 0.054 281.3); --color-indigo-100: oklch(29.0% 0.086 278.7); --color-indigo-200: oklch(36.0% 0.090 277.4); --color-indigo-700: oklch(78.5% 0.115 274.713); --color-indigo-800: oklch(87% 0.065 274.039); --color-indigo-900: oklch(93% 0.034 272.788); --color-indigo-950: oklch(96.2% 0.018 272.314);
   --color-violet-50: oklch(25.5% 0.085 291.1); --color-violet-100: oklch(29.0% 0.090 293.7); --color-violet-200: oklch(36.0% 0.090 292.8); --color-violet-700: oklch(81.1% 0.111 293.571); --color-violet-800: oklch(89.4% 0.057 293.283); --color-violet-900: oklch(94.3% 0.029 294.588); --color-violet-950: oklch(96.9% 0.016 293.756);
   --color-purple-50: oklch(25.5% 0.089 302.7); --color-purple-100: oklch(29.0% 0.090 305.0); --color-purple-200: oklch(36.0% 0.090 303.7); --color-purple-700: oklch(82.7% 0.119 306.383); --color-purple-800: oklch(90.2% 0.063 306.703); --color-purple-900: oklch(94.6% 0.033 307.174); --color-purple-950: oklch(97.7% 0.014 308.299);
@@ -202,9 +243,9 @@
    ventanas */
 @layer utilities {
   .dark .text-white { color: #fff; }
-  /* blue-600 es el bordó de los botones con texto blanco: como color de texto sobre el carbón no se lee (3,5:1), así
-     que los textos y links en blue-600 usan el rosado claro de blue-700 (9,2:1) */
-  .dark .text-blue-600 { color: var(--color-blue-700); }
+  /* acento-600 es el bordó de los botones con texto blanco: como color de texto sobre el carbón no se lee (3,5:1), así
+     que los textos y links en acento-600 usan el rosado claro de acento-700 (9,2:1) */
+  .dark .text-acento-600 { color: var(--color-acento-700); }
   .dark .border-white { border-color: #fff; }
   .dark .ring-white { --tw-ring-color: #fff; }
   .dark .text-white\/80 { color: rgb(255 255 255 / 0.8); }
@@ -213,7 +254,7 @@
   .dark .after\:bg-white::after { background-color: #fff; }
   .dark .after\:border-white::after { border-color: #fff; }
   .dark .hover\:bg-amber-700:hover { background-color: oklch(55.5% 0.163 48.998); }
-  .dark .hover\:bg-blue-700:hover { background-color: oklch(49% 0.17 8); }
+  .dark .hover\:bg-acento-700:hover { background-color: oklch(49% 0.17 8); }
   .dark .hover\:bg-cyan-700:hover { background-color: oklch(52% 0.105 223.128); }
   .dark .hover\:bg-emerald-700:hover { background-color: oklch(50.8% 0.118 165.612); }
   .dark .hover\:bg-rose-700:hover { background-color: oklch(51.4% 0.222 16.935); }

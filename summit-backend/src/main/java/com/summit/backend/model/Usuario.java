@@ -29,7 +29,8 @@ public class Usuario {
     @Column(name = "nombre_completo", nullable = false, length = 100)
     private String nombreCompleto;
 
-    @Column(name = "email", unique = true, nullable = false, length = 100)
+    // Obligatorio para el personal (es su usuario para entrar); los socios pueden no tenerlo (V9)
+    @Column(name = "email", unique = true, length = 100)
     private String email;
 
     @JsonIgnore // el hash nunca sale en las respuestas de la API

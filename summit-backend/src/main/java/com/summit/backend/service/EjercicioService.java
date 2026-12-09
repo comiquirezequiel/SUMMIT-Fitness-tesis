@@ -147,7 +147,7 @@ public class EjercicioService {
 
     private Ejercicio buscar(Long id) {
         return ejercicioRepository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("Ejercicio no encontrado con ID: " + id));
+                .orElseThrow(() -> new NoSuchElementException("Ese ejercicio ya no está en el catálogo: actualizá la pantalla"));
     }
 
     private static String validarNombre(String nombre) {

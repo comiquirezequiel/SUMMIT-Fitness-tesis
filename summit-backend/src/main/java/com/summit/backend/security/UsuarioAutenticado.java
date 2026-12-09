@@ -24,7 +24,7 @@ public class UsuarioAutenticado extends User {
     private final LocalDateTime passwordCambiada;
 
     public UsuarioAutenticado(Usuario usuario, Collection<? extends GrantedAuthority> autoridades) {
-        // Una cuenta que no está ACTIVO (dada de baja, desactivada, suspendida) queda deshabilitada:
+        // Una cuenta que no está ACTIVO (dada de baja o desactivada) queda deshabilitada:
         // el filtro JWT deja de aceptar sus tokens aunque todavía no hayan vencido
         super(usuario.getEmail(), usuario.getPassword(), usuario.getEstado() == EstadoUsuario.ACTIVO,
                 true, true, true, autoridades);

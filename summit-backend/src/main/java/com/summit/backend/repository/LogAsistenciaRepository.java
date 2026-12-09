@@ -2,6 +2,7 @@ package com.summit.backend.repository;
 
 import com.summit.backend.model.LogAsistencia;
 import com.summit.backend.model.ResultadoAsistencia;
+import com.summit.backend.model.Rol;
 import com.summit.backend.model.TipoEventoAsistencia;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -24,6 +25,9 @@ public interface LogAsistenciaRepository extends JpaRepository<LogAsistencia, Lo
             TipoEventoAsistencia tipoEvento, LocalDateTime inicio, LocalDateTime fin);
 
     long countByTipoEventoNotAndFechaHoraBetween(TipoEventoAsistencia tipoEvento, LocalDateTime desde, LocalDateTime hasta);
+    // Lo mismo sin los anulados (no fueron ingresos)
+    long countByTipoEventoNotAndResultadoNotAndFechaHoraBetween(TipoEventoAsistencia tipoEvento, ResultadoAsistencia resultado,
+                                                                LocalDateTime desde, LocalDateTime hasta);
     long countByResultadoAndTipoEventoNotAndFechaHoraBetween(ResultadoAsistencia resultado, TipoEventoAsistencia tipoEvento,
                                                              LocalDateTime desde, LocalDateTime hasta);
 
@@ -37,9 +41,17 @@ public interface LogAsistenciaRepository extends JpaRepository<LogAsistencia, Lo
     @Query("SELECT l FROM LogAsistencia l WHERE l.idLog = :idLog AND l.usuario.idUsuario = :idUsuario "
             + "AND l.tipoEvento = com.summit.backend.model.TipoEventoAsistencia.INGRESO_MOLINETE "
             + "AND l.resultado <> com.summit.backend.model.ResultadoAsistencia.PERMITIDO "
+            + "AND l.resultado <> com.summit.backend.model.ResultadoAsistencia.ANULADO "
             + "AND l.fechaHora >= :desde")
     Optional<LogAsistencia> intentoDenegado(@Param("idLog") Long idLog, @Param("idUsuario") Long idUsuario,
                                             @Param("desde") LocalDateTime desde);
+
+    boolean existsByIdLogAndUsuarioRolNot(Long idLog, Rol rol);
+
+    // Renovación del alta facial: si recepción le anuló a esta persona un ingreso por la cámara desde una fecha
+    boolean existsByUsuarioIdUsuarioAndMetodoAndResultadoAndFechaAnulacionAfter(
+            Long idUsuario, com.summit.backend.model.MetodoIngreso metodo, ResultadoAsistencia resultado,
+            LocalDateTime desde);
 
     // Métricas: ingresos efectivos de socios (permitidos, sin contar las salidas ni el presentismo del personal) de un
     // rango, como filas [fechaHora, idUsuario, tipoEvento]

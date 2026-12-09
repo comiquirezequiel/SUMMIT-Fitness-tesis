@@ -2,8 +2,8 @@
 // la cola de confirmaciones. Corren en Node, sin navegador.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatFecha, formatMoneda, textoVencimiento, diasHasta, hoyIso } from '../src/utils/formato.js';
-import { fechaIso } from '../src/utils/planilla.js';
+import { formatFecha, formatMoneda, textoVencimiento, diasHasta, hoyIso, celdaCsv } from '../src/utils/formato.js';
+import { fechaIso, sociosDePlanilla } from '../src/utils/planilla.js';
 import { confirmar, pedirTexto, avisar, registrarConfirmaciones } from '../src/utils/confirmar.js';
 
 test('las fechas de Java se muestran día/mes/año', () => {
@@ -35,6 +35,25 @@ test('las fechas de una planilla se entienden como día/mes/año', () => {
   assert.equal(fechaIso(''), null);
 });
 
+test('la planilla de socios no exige el email: si viene, tiene que ser válido', () => {
+  const sinColumna = sociosDePlanilla([['Nombre y apellido', 'DNI'], ['Juana Pérez', '30111222']]);
+  assert.deepEqual(sinColumna.faltan, []);
+  assert.equal(sinColumna.socios.length, 1);
+  assert.deepEqual(sinColumna.socios[0].problemas, []);
+  assert.equal(sinColumna.socios[0].email, '');
+
+  const conColumna = sociosDePlanilla([
+    ['Nombre y apellido', 'DNI', 'Email'],
+    ['Juana Pérez', '30111222', ''],
+    ['Pedro Gómez', '30111223', 'pedro@'],
+    ['Ana Díaz', '30111224', 'Ana@Correo.com'],
+  ]);
+  assert.deepEqual(conColumna.socios.map((s) => s.problemas), [[], ['Email inválido'], []]);
+  assert.equal(conColumna.socios[2].email, 'ana@correo.com');
+
+  assert.deepEqual(sociosDePlanilla([['Email'], ['a@b.com']]).faltan, ['DNI', 'Nombre y apellido']);
+});
+
 test('las confirmaciones esperan a que se monte la ventana y se responden de a una', async () => {
   const recibidos = [];
   // Un pedido antes de que exista la ventana queda en espera
@@ -61,5 +80,27 @@ test('las confirmaciones esperan a que se monte la ventana y se responden de a u
   assert.equal(recibidos[3].peligro, false);
   recibidos[3].resolver(false);
   assert.equal(await comun, false);
+
+  // Si la pregunta es sobre cancelar algo, el botón que cierra no dice también "Cancelar"
+  const reserva = confirmar('¿Cancelar la reserva de Ana?', { confirmar: 'Sí, cancelar reserva' });
+  assert.equal(recibidos[4].confirmar, 'Sí, cancelar reserva');
+  assert.equal(recibidos[4].cancelar, 'Volver');
+  recibidos[4].resolver(false);
+  await reserva;
+  // El texto propio del botón que cierra se respeta
+  const propia = confirmar('¿Cancelar la reserva de Ana?', { confirmar: 'Sí, cancelar', cancelar: 'No, mantenerla' });
+  assert.equal(recibidos[5].cancelar, 'No, mantenerla');
+  recibidos[5].resolver(false);
+  await propia;
   desregistrar();
+});
+
+test('el CSV no deja pasar fórmulas de Excel en los textos', () => {
+  assert.equal(celdaCsv('=HYPERLINK("http://x","clic")'), `"'=HYPERLINK(""http://x"",""clic"")"`);
+  assert.equal(celdaCsv('+54 11 5555-0000'), `"'+54 11 5555-0000"`);
+  assert.equal(celdaCsv('@SUMA(A1)'), `"'@SUMA(A1)"`);
+  assert.equal(celdaCsv('Juana Pérez'), '"Juana Pérez"');
+  // Los números quedan como números, también los negativos
+  assert.equal(celdaCsv(-500), '"-500"');
+  assert.equal(celdaCsv(null), '""');
 });

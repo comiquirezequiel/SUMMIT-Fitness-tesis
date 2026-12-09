@@ -20,8 +20,8 @@ const ESTILOS = {
   },
   panel: {
     etiqueta: 'block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide',
-    campo: 'w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm text-slate-800 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-100 focus:border-blue-400',
-    boton: 'w-full px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 rounded-lg',
+    campo: 'w-full px-3 py-2.5 border border-slate-200 rounded-lg text-sm text-slate-800 bg-white focus:outline-hidden focus:ring-2 focus:ring-acento-100 focus:border-acento-400',
+    boton: 'w-full px-4 py-2.5 text-sm font-semibold text-white bg-acento-600 hover:bg-acento-700 disabled:bg-acento-300 rounded-lg',
   },
 };
 

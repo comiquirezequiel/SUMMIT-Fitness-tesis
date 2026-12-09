@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { FileText, RefreshCw, Send, AlertTriangle, Settings, FlaskConical } from 'lucide-react';
 import { useCarga } from '../../hooks/useCarga';
-import Paginador from './Paginador';
+import Paginador from '../Paginador';
 import DetalleComprobante from '../facturacion/DetalleComprobante';
 import { botonHerramienta } from '../Campo';
 import {
@@ -109,7 +109,7 @@ const TablaFacturas = () => {
             <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-800">
               <span><b>{esperando}</b> {esperando === 1 ? 'factura esperando' : 'facturas esperando'} a ARCA</span>
               {estado.ultimoError && <span className="text-amber-700 truncate max-w-xs" title={estado.ultimoError}>· {estado.ultimoError}</span>}
-              <button onClick={mandarAhora} className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-700">
+              <button onClick={mandarAhora} className="inline-flex items-center gap-1 font-semibold text-acento-600 hover:text-acento-700">
                 <Send className="w-3 h-3" /> Mandar ahora
               </button>
             </span>

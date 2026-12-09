@@ -80,7 +80,9 @@ const DebitoSocio = ({ socio }) => {
     const pregunta = debito.estado === 'PENDIENTE_AUTORIZACION'
       ? '¿Cancelar esta adhesión? El link de autorización deja de servir.'
       : `¿Dar de baja el débito automático de ${socio.nombreCompleto}? Mercado Pago deja de cobrarle.`;
-    if (!await confirmar(pregunta)) return;
+    if (!await confirmar(pregunta, debito.estado === 'PENDIENTE_AUTORIZACION'
+      ? { confirmar: 'Cancelar adhesión', cancelar: 'Volver' }
+      : { confirmar: 'Dar de baja el débito', cancelar: 'Volver' })) return;
     const datos = await pedir(`/debitos/${debito.idDebito}/baja`, { method: 'POST' }, 'No se pudo dar de baja');
     if (datos) setEstado(e => ({ ...e, debito: datos }));
   };

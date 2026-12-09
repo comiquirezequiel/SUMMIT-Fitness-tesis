@@ -62,3 +62,13 @@ ARCA_CERTIFICADO_PASSWORD=
 # usuarios. Después de cargarlos conviene volver a DEMO=false.
 DEMO=false
 DEMO_PASSWORD=
+# Ingreso por reconocimiento facial (opcional, ver summit-facial/README.md). Vacías = apagado.
+# FACIAL_TOKEN: la clave con que el servicio de la cámara se identifica (la misma va en summit-facial/config.local.json
+# como "summit_token"). FACIAL_CLAVE: la clave con que se cifran los vectores faciales en la base; si se pierde o se
+# cambia, hay que volver a enrolar a todos. Generá cada una con este comando y pegá el resultado:
+#   $b = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+FACIAL_TOKEN=
+FACIAL_CLAVE=
+# Solo en desarrollo (opcional): la carpeta de summit-facial, por ejemplo C:/Users/vos/SUMMIT-Fitness/summit-facial.
+# Con ella, el botón de la cámara en Control de acceso abre el programa de la cámara si no está corriendo.
+FACIAL_CARPETA_SERVICIO=

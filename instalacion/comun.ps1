@@ -77,6 +77,8 @@ function New-SummitConfigBase {
         UrlBackend            = 'http://127.0.0.1:8080'
         UrlWeb                = 'https://localhost'
         TareaCopia            = 'SUMMIT - Copia de seguridad'
+        CarpetaFacial         = Join-Path $Raiz 'facial'
+        TareaCamara           = 'SUMMIT - Camara'
         UrlOllama             = 'http://127.0.0.1:11434'
         ModeloIa              = 'qwen3-vl:2b-instruct'
         ModeloIaTexto         = 'qwen2.5:1.5b'
@@ -523,7 +525,8 @@ function Get-Summit7Zip {
 
 # Ejecuta 7-Zip pasándole la clave por la entrada estándar: así no queda escrita en la línea de comandos. Para crear
 # una copia, $Argumentos lleva "-p" sin valor (7-Zip pide la clave); para abrirla, no lleva -p (7-Zip la pide sola al
-# ver que está cifrada). Si Windows no deja mandar la clave así, se pasa con -p como último recurso.
+# ver que está cifrada). Si Windows no deja mandar la clave así, la copia no se hace: antes se pasaba con -p como último
+# recurso, pero en la línea de comandos cualquier programa de la PC puede leerla (lista de procesos).
 function Invoke-Summit7Zip {
     param(
         [Parameter(Mandatory)][string]$SieteZip,
@@ -536,9 +539,9 @@ function Invoke-Summit7Zip {
         return Invoke-SummitPrograma -Programa $SieteZip -Argumentos $completos -Entrada ($Clave + "`n") -Directorio $Directorio
     } catch {
         if ($_.Exception.Message -ne 'SUMMIT_ENTRADA_CON_BOM') { throw }
-        Write-SummitRegistro 'No se pudo pasar la clave a 7-Zip por la entrada estándar: se pasa en la línea de comandos.' 'AVISO'
-        $conClave = @($completos | Where-Object { $_ -ne '-p' }) + @("-p$Clave")
-        return Invoke-SummitPrograma -Programa $SieteZip -Argumentos $conClave -Directorio $Directorio
+        throw ('No se pudo pasar la clave de las copias a 7-Zip de forma segura (la consola de Windows agrega una marca ' +
+            'BOM a la entrada estándar). No se usa la línea de comandos porque ahí la clave queda a la vista de otros ' +
+            'programas. Probá correr la copia desde una ventana nueva de PowerShell o con doctor.cmd.')
     }
 }
 
@@ -671,6 +674,34 @@ function Initialize-SummitConfigApp {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# Ingreso facial (opcional, instalar-facial.ps1)
+# ---------------------------------------------------------------------------------------------------------------
+
+# Ruta de la configuración privada del backend (donde están FACIAL_TOKEN y FACIAL_CLAVE)
+function Get-SummitRutaConfigApp {
+    param([Parameter(Mandatory)][Collections.IDictionary]$Cfg)
+    return Join-Path $Cfg.Raiz 'app\config\application.properties'
+}
+
+# Genera las claves del ingreso facial si faltan: FACIAL_TOKEN (con el que se identifica el servicio de la cámara) y
+# FACIAL_CLAVE (AES-256, cifra los vectores en la base). Una FACIAL_CLAVE que ya existe NUNCA se cambia: los vectores
+# guardados quedarían ilegibles. Devuelve @{ Token; Nuevas = $true si se generó alguna }.
+function Initialize-SummitClavesFaciales {
+    param([Parameter(Mandatory)][string]$RutaApp)
+    if (-not (Test-Path -LiteralPath $RutaApp)) { throw "No existe ${RutaApp}: primero preparar-pc.ps1 (INSTALACION.md, paso 3)." }
+    $nuevas = $false
+    foreach ($nombre in @('FACIAL_TOKEN', 'FACIAL_CLAVE')) {
+        if (-not (Get-SummitPropiedad -Ruta $RutaApp -Nombre $nombre)) {
+            $bytes = New-Object byte[] 32
+            [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+            Set-SummitPropiedad -Ruta $RutaApp -Nombre $nombre -Valor ([Convert]::ToBase64String($bytes))
+            $nuevas = $true
+        }
+    }
+    return @{ Token = (Get-SummitPropiedad -Ruta $RutaApp -Nombre 'FACIAL_TOKEN'); Nuevas = $nuevas }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 # Programas de la PC (Java) y versiones de SUMMIT
 # ---------------------------------------------------------------------------------------------------------------
 
@@ -722,6 +753,99 @@ function Copy-SummitWeb {
         if ($relativo.StartsWith('assets\') -and $archivo.LastWriteTime -gt $limite) { continue }
         Remove-Item -LiteralPath $archivo.FullName -Force
     }
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Ajustes de versiones nuevas en una instalación que ya existe
+# ---------------------------------------------------------------------------------------------------------------
+# Las plantillas (Caddyfile, application.properties) solo se copian al instalar: lo que cambia en ellas después lo
+# aplica actualizar.ps1 con estas funciones, sin pisar lo que el gimnasio haya ajustado a mano.
+
+# Los ajustes de seguridad del Caddyfile (auditoría de noviembre de 2026), sobre el texto. Devuelve @{ Texto; Cambios }:
+# Cambios vacío si ya estaba todo. Se puede correr las veces que haga falta.
+function Update-SummitCaddyfileTexto {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Texto)
+    $cambios = New-Object System.Collections.Generic.List[string]
+    $salto = if ($Texto -match "`r`n") { "`r`n" } else { "`n" }
+    # 1. La política de seguridad de contenido (CSP) pasa de "solo informar" a bloquear
+    if ($Texto -match 'Content-Security-Policy-Report-Only(\s+")') {
+        $Texto = $Texto -replace 'Content-Security-Policy-Report-Only(\s+")', 'Content-Security-Policy$1'
+        $cambios.Add('la política de seguridad de contenido (CSP) bloquea, ya no solo informa')
+    }
+    # 2. La librería de los PDF carga su módulo WebAssembly desde un data: (no sale a ningún servidor)
+    if ($Texto -match "connect-src 'self'(?! data:)") {
+        $Texto = $Texto -replace "connect-src 'self'(?! data:)", "connect-src 'self' data:"
+        $cambios.Add('la CSP permite data: en connect-src (lo usan los PDF)')
+    }
+    # 3. Las rutas del servicio de la cámara no se publican en la red: la cámara le habla directo al backend
+    if ($Texto -notmatch '/api/facial/dispositivo/') {
+        $m = [regex]::Match($Texto, '(?m)^(?<sangria>[ \t]*)handle /api/\* \{')
+        if (-not $m.Success) { throw 'No encontré "handle /api/* {" en el Caddyfile: agregá a mano el bloqueo de /api/facial/dispositivo/* (INSTALACION.md, apéndice "Ajustes de seguridad").' }
+        $s = $m.Groups['sangria'].Value
+        $bloque = "$s# Las rutas del servicio de la cámara no se publican en la red: la cámara le habla directo al backend$salto" +
+            "${s}handle /api/facial/dispositivo/* {$salto$s`trespond 404$salto$s}$salto$salto"
+        $Texto = $Texto.Insert($m.Index, $bloque)
+        $cambios.Add('las rutas del servicio de la cámara (/api/facial/dispositivo/*) ya no se publican en la red')
+    }
+    return [pscustomobject]@{ Texto = $Texto; Cambios = $cambios.ToArray() }
+}
+
+# Aplica Update-SummitCaddyfileTexto al Caddyfile instalado. Guarda una copia, valida con caddy.exe y reinicia
+# SUMMIT-Web; si no valida o la app deja de responder, vuelve al anterior y lo avisa (SUMMIT sigue como estaba).
+function Update-SummitCaddyfile {
+    param([Parameter(Mandatory)][Collections.IDictionary]$Cfg)
+    $caddyfile = Join-Path $Cfg.Raiz 'caddy\Caddyfile'
+    $caddy = Join-Path $Cfg.Raiz 'caddy\caddy.exe'
+    if (-not (Test-Path -LiteralPath $caddyfile)) { Write-SummitRegistro "No hay $caddyfile`: no se ajustó." 'AVISO'; return }
+    $original = [IO.File]::ReadAllText($caddyfile, [Text.Encoding]::UTF8)
+    try { $ajuste = Update-SummitCaddyfileTexto -Texto $original } catch { Write-SummitRegistro $_.Exception.Message 'AVISO'; return }
+    if ($ajuste.Cambios.Count -eq 0) { Write-SummitRegistro 'El Caddyfile ya tiene los ajustes de seguridad de esta versión.'; return }
+
+    $copia = "$caddyfile.antes-" + (Get-Date -Format 'yyyy-MM-dd_HHmmss')
+    Copy-Item -LiteralPath $caddyfile -Destination $copia -Force
+    [IO.File]::WriteAllText($caddyfile, $ajuste.Texto, $script:SummitUtf8SinBom)
+    $volver = {
+        param([string]$Motivo)
+        Copy-Item -LiteralPath $copia -Destination $caddyfile -Force
+        if (Get-Service -Name $Cfg.ServicioWeb -ErrorAction SilentlyContinue) { Restart-Service -Name $Cfg.ServicioWeb -ErrorAction SilentlyContinue }
+        Write-SummitRegistro "No se aplicaron los ajustes del Caddyfile ($Motivo): quedó el anterior. Revisalo a mano (INSTALACION.md, apéndice `"Ajustes de seguridad`")." 'AVISO'
+    }
+    if (Test-Path -LiteralPath $caddy) {
+        $validacion = Invoke-SummitPrograma -Programa $caddy -Argumentos @('validate', '--config', $caddyfile, '--adapter', 'caddyfile')
+        if ($validacion.Codigo -ne 0) { & $volver "caddy validate: $((Get-SummitLineas $validacion.Errores | Select-Object -Last 1) -join ' ')"; return }
+    }
+    if (Get-Service -Name $Cfg.ServicioWeb -ErrorAction SilentlyContinue) {
+        Restart-Service -Name $Cfg.ServicioWeb
+        $responde = $false
+        for ($i = 0; $i -lt 15 -and -not $responde; $i++) {
+            Start-Sleep -Seconds 2
+            $r = Get-SummitRespuestaHttp -Url ($Cfg.UrlWeb.TrimEnd('/') + '/') -Segundos 5
+            $responde = $r.Responde -and $r.Estado -eq 200
+        }
+        if (-not $responde) { & $volver "la app no respondió en $($Cfg.UrlWeb) después de reiniciar $($Cfg.ServicioWeb)"; return }
+    }
+    foreach ($cambio in $ajuste.Cambios) { Write-SummitRegistro "Caddyfile: $cambio." 'OK' }
+    Write-SummitRegistro "La versión anterior del Caddyfile quedó en $copia."
+}
+
+# Pasa el esquema de la base a "validate" (lo arma solo Flyway; Hibernate ya no lo cambia). Se llama con la versión
+# nueva ya funcionando: ese primer arranque (con "update") completó las columnas que le faltaban a una base armada con
+# versiones anteriores a Flyway. Si con "validate" no arranca, vuelve a "update" y lo avisa.
+function Set-SummitEsquemaValidado {
+    param([Parameter(Mandatory)][Collections.IDictionary]$Cfg, [Parameter(Mandatory)][scriptblock]$EsperarBackend)
+    $app = Get-SummitRutaConfigApp -Cfg $Cfg
+    if (-not (Test-Path -LiteralPath $app)) { return }
+    $actual = Get-SummitPropiedad -Ruta $app -Nombre 'spring.jpa.hibernate.ddl-auto'
+    if ($actual -eq 'validate') { return }
+    Write-SummitRegistro 'Esquema de la base: pasa a "validate" (solo lo cambian las migraciones de Flyway)...'
+    Set-SummitPropiedad -Ruta $app -Nombre 'spring.jpa.hibernate.ddl-auto' -Valor 'validate'
+    Restart-Service -Name $Cfg.ServicioBackend
+    if (& $EsperarBackend) { Write-SummitRegistro 'El backend arrancó con el esquema validado.' 'OK'; return }
+    Set-SummitPropiedad -Ruta $app -Nombre 'spring.jpa.hibernate.ddl-auto' -Valor 'update'
+    Restart-Service -Name $Cfg.ServicioBackend
+    [void](& $EsperarBackend)
+    Write-SummitRegistro ("Con `"validate`" el backend no arrancó: la base no coincide con el programa. Quedó en `"update`" (como antes) " +
+        "y SUMMIT funciona. El motivo está en $($Cfg.CarpetaRegistros)\summit-backend_rCURRENT.log (buscá `"Schema validation`").") 'AVISO'
 }
 
 # ¿Responde una dirección? Cualquier respuesta HTTP (también 401 o 404) quiere decir que el programa está andando.

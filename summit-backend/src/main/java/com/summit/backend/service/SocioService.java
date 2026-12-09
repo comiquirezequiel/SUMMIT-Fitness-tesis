@@ -53,6 +53,7 @@ public class SocioService {
     private final PagoHistorialRepository pagoHistorialRepository;
     private final DebitoAutomaticoService debitoAutomaticoService;
     private final com.summit.backend.repository.CertificadoMedicoRepository certificadoMedicoRepository;
+    private final com.summit.backend.service.facial.ReconocimientoFacialService reconocimientoFacialService;
 
     public List<SocioResponseDTO> listarTodos() {
         ConfiguracionAcceso config = configService.obtenerConfiguracionGlobal();
@@ -88,7 +89,8 @@ public class SocioService {
 
     @Transactional
     public SocioResponseDTO crearSocio(SocioRequestDTO request) {
-        if (usuarioRepository.existsByEmail(request.email())) {
+        String email = textoOpcional(request.email()); // opcional: sin email queda en null (la columna admite varios)
+        if (email != null && usuarioRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("El email ya se encuentra registrado");
         }
         if (usuarioRepository.existsByDni(request.dni())) {
@@ -98,7 +100,7 @@ public class SocioService {
         Usuario nuevoSocio = Usuario.builder()
                 .dni(request.dni())
                 .nombreCompleto(request.nombreCompleto().trim())
-                .email(request.email().trim())
+                .email(email)
                 // Los socios no entran al sistema: la columna es obligatoria, así que lleva una al azar que nadie conoce
                 .password(passwordEncoder.encode(passwordService.alAzar()))
                 .telefono(textoOpcional(request.telefono()))
@@ -125,13 +127,14 @@ public class SocioService {
     public SocioResponseDTO actualizarSocio(Long id, SocioUpdateRequestDTO request) {
         Usuario socio = buscarSocio(id);
 
-        // Verificar si se cambia el email, que no exista ya
-        if (!socio.getEmail().equals(request.email()) && usuarioRepository.existsByEmail(request.email())) {
+        // Si se cambia el email (es opcional), que no lo use otro
+        String email = textoOpcional(request.email());
+        if (email != null && !email.equalsIgnoreCase(socio.getEmail()) && usuarioRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("El nuevo email ya se encuentra registrado por otro usuario");
         }
 
         socio.setNombreCompleto(request.nombreCompleto().trim());
-        socio.setEmail(request.email().trim());
+        socio.setEmail(email);
         socio.setTelefono(textoOpcional(request.telefono()));
         socio = usuarioRepository.save(socio);
 
@@ -163,7 +166,7 @@ public class SocioService {
     }
 
     /**
-     * Baja lógica del socio (pasa a CANCELADO). Si tiene un débito automático vigente, primero se da de baja en
+     * Baja lógica del socio (pasa a CANCELADO) y borrado de sus datos faciales. Si tiene un débito automático vigente, primero se da de baja en
      * Mercado Pago: si no, le seguiría cobrando todos los meses. Si Mercado Pago no confirma, el socio no se da de baja.
      *
      * @param emailQuien quien lo da de baja (queda en la adhesión)
@@ -183,6 +186,8 @@ public class SocioService {
         }
         socio.setEstado(EstadoUsuario.CANCELADO);
         usuarioRepository.save(socio);
+        // Dato biométrico (Ley 25.326): con la baja se borran sus vectores faciales y su consentimiento queda retirado
+        reconocimientoFacialService.borrarDatosFaciales(id, emailQuien);
         // Sin la credencial de Mercado Pago el sistema no puede cancelar el débito allá: se avisa para hacerlo a mano
         return debito != DebitoAutomaticoService.BajaDelDebito.SOLO_EN_EL_SISTEMA ? null
                 : socio.getNombreCompleto() + " quedó dado de baja y su débito automático también, pero solo en el "
@@ -203,7 +208,7 @@ public class SocioService {
     private Usuario buscarSocio(Long id) {
         return usuarioRepository.findById(id)
                 .filter(u -> u.getRol() == Rol.SOCIO)
-                .orElseThrow(() -> new NoSuchElementException("Socio no encontrado con ID: " + id));
+                .orElseThrow(() -> new NoSuchElementException("No encontramos a ese socio: puede que lo hayan dado de baja. Actualizá la pantalla"));
     }
 
     private static String textoOpcional(String valor) {

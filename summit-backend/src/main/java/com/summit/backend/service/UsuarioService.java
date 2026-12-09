@@ -25,6 +25,7 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordService passwordService;
+    private final com.summit.backend.service.facial.ReconocimientoFacialService reconocimientoFacialService;
 
     /**
      * Alta de personal (ADMIN, RECEPCION o PROFESOR).
@@ -72,7 +73,7 @@ public class UsuarioService {
      */
     public String restablecerPassword(Long id, String emailAdmin) {
         Usuario usuario = buscarPorId(id);
-        if (usuario.getEmail().equalsIgnoreCase(emailAdmin)) {
+        if (emailAdmin.equalsIgnoreCase(usuario.getEmail())) {
             throw new IllegalArgumentException("Tu propia contraseña la cambiás desde tu perfil, con la actual");
         }
         return passwordService.restablecerConTemporal(usuario);
@@ -94,12 +95,12 @@ public class UsuarioService {
 
     public Usuario buscarPorId(Long id) {
         return usuarioRepository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("Usuario no encontrado con ID: " + id));
+                .orElseThrow(() -> new NoSuchElementException("No encontramos a esa persona: puede que la hayan dado de baja. Actualizá la pantalla"));
     }
 
     public Usuario buscarPorDni(String dni) {
         return usuarioRepository.findByDni(dni)
-                .orElseThrow(() -> new NoSuchElementException("Usuario no encontrado con DNI: " + dni));
+                .orElseThrow(() -> new NoSuchElementException("No hay nadie registrado con el DNI " + dni));
     }
 
     /**
@@ -129,8 +130,9 @@ public class UsuarioService {
 
     /**
      * Baja lógica del personal: cambia el estado a INACTIVO sin borrar el registro. No se puede con la propia cuenta
-     * ni con el único administrador activo (nadie podría volver a entrar a gestionar el sistema). Los socios se dan
-     * de baja desde su ficha (SocioService), que además corta su débito automático.
+     * ni con el único administrador activo (nadie podría volver a entrar a gestionar el sistema). Si es un profesor con
+     * ingreso facial, se borran sus datos faciales. Los socios se dan de baja desde su ficha (SocioService), que además
+     * corta su débito automático.
      *
      * @param emailQuien quien lo pide
      */
@@ -140,7 +142,7 @@ public class UsuarioService {
         if (usuario.getRol() == Rol.SOCIO) {
             throw new IllegalArgumentException("Los socios se dan de baja desde su ficha");
         }
-        if (usuario.getEmail().equalsIgnoreCase(emailQuien)) {
+        if (emailQuien.equalsIgnoreCase(usuario.getEmail())) {
             throw new IllegalStateException("No podés desactivar tu propia cuenta: pedíselo a otro administrador");
         }
         if (usuario.getRol() == Rol.ADMIN && usuario.getEstado() == EstadoUsuario.ACTIVO
@@ -149,6 +151,8 @@ public class UsuarioService {
         }
         usuario.setEstado(EstadoUsuario.INACTIVO);
         usuarioRepository.save(usuario);
+        // Dato biométrico (Ley 25.326): ya no hace falta
+        reconocimientoFacialService.borrarDatosFaciales(id, emailQuien);
     }
 
     /**

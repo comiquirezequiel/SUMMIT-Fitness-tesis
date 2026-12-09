@@ -31,6 +31,7 @@ public class ConflictosExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, String>> conflicto(IllegalStateException e) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error",
+                GlobalExceptionHandler.mensajeParaElUsuario(e, GlobalExceptionHandler.CAMBIO_A_LA_VEZ)));
     }
 }

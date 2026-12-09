@@ -57,11 +57,22 @@ public final class Fotos {
         if (archivo == null || archivo.isEmpty()) {
             throw new IllegalArgumentException("Adjuntá la foto");
         }
+        ArchivoService.controlarTamano(archivo);
         byte[] contenido;
         try {
             contenido = archivo.getBytes();
         } catch (IOException e) {
             throw new RuntimeException("No se pudo leer la foto", e);
+        }
+        return normalizar(contenido);
+    }
+
+    /**
+     * Lo mismo con los bytes de la imagen: por ejemplo, la foto que saca el servicio de la cámara (ingreso facial).
+     */
+    public static byte[] normalizar(byte[] contenido) {
+        if (contenido == null || contenido.length == 0) {
+            throw new IllegalArgumentException("Adjuntá la foto");
         }
         // Se mira el contenido, no la extensión ni el tipo que declara el navegador (ver ArchivoService.tipoDe)
         String tipo = ArchivoService.tipoDe(Arrays.copyOf(contenido, Math.min(12, contenido.length)));
@@ -151,6 +162,7 @@ public final class Fotos {
         if (archivo == null || archivo.isEmpty()) {
             throw new IllegalArgumentException("Adjuntá el logo");
         }
+        ArchivoService.controlarTamano(archivo);
         byte[] contenido;
         try {
             contenido = archivo.getBytes();

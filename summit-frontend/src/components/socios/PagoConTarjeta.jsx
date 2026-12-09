@@ -58,12 +58,13 @@ const FormularioDePrueba = ({ total, onCobrar }) => {
  * onListo(pago): cobrado (aprobado, o a verificar si Mercado Pago lo dejó en proceso). onVolver: elegir otro medio.
  * onTotalCambiado: cambió un precio y no se llegó a cobrar.
  */
-const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado }) => {
+const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado, onCobrando = () => {} }) => {
   const [config, setConfig] = useState(null);
   const [error, setError] = useState('');
   const [clave, setClave] = useState(claveNueva);
   // Al socio ya le cobraron hace instantes (otro puesto): 'AVISO' mientras recepción lo lee, 'CONFIRMADO' si es otro cobro
   const [repetido, setRepetido] = useState(null);
+  const [cobrando, setCobrando] = useState(false);
 
   useEffect(() => {
     configTarjeta().then(setConfig).catch((err) => setError(err.message));
@@ -71,6 +72,8 @@ const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado }) =
 
   const cobrar = async (tarjeta) => {
     setError('');
+    setCobrando(true);
+    onCobrando(true);
     try {
       onListo(await cobrarConTarjeta({
         cobro: { ...pedido, confirmarRepetido: repetido === 'CONFIRMADO' }, tarjeta, idempotencia: clave,
@@ -83,6 +86,9 @@ const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado }) =
       // Un rechazo termina ese intento: el próximo es otro cobro
       if (err.status === 402) setClave(claveNueva());
       throw err;
+    } finally {
+      setCobrando(false);
+      onCobrando(false);
     }
   };
 
@@ -103,7 +109,7 @@ const PagoConTarjeta = ({ pedido, total, onListo, onVolver, onTotalCambiado }) =
         </button>
       )}
       {repetido === 'CONFIRMADO' && <p className="text-sm text-slate-600">Confirmado: volvé a tocar el botón de pagar para cobrar.</p>}
-      <button type="button" onClick={onVolver} className={`${botonSecundario} w-full justify-center`}>Elegir otro medio de pago</button>
+      <button type="button" onClick={onVolver} disabled={cobrando} className={`${botonSecundario} w-full justify-center disabled:opacity-50`}>Elegir otro medio de pago</button>
     </div>
   );
 };

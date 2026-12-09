@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Search, MessageCircle, Plus, RefreshCw, X, Check } from 'lucide-react';
 import Modal from '../components/Modal';
+import Pestanas from '../components/Pestanas';
 import Campo, { inputClass, botonPrimario, botonSecundario, sinSugerencias } from '../components/Campo';
 import {
   CANALES, TIPOS_TAREA, actualizarTareasPendientes, crearTarea, generarTareas, listarTareas, mensajeTarea, resolverTarea,
@@ -15,13 +16,13 @@ import { diasHasta, formatFecha, formatFechaHora, hoyIso } from '../utils/format
 const ESTADOS_RESUELTA = {
   HECHA: { texto: 'Hecha', clase: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   DESCARTADA: { texto: 'Descartada', clase: 'bg-slate-100 text-slate-600 border-slate-200' },
-  RESUELTA: { texto: 'Se resolvió sola', clase: 'bg-blue-50 text-blue-700 border-blue-200' },
+  RESUELTA: { texto: 'Se resolvió sola', clase: 'bg-acento-50 text-acento-700 border-acento-200' },
 };
 
 // "Para hoy", "Atrasada (era para el 20/10)" o "Para el 30/10"
 const textoVence = (vence) => {
   const dias = diasHasta(vence);
-  if (dias === 0) return { texto: 'Para hoy', clase: 'text-blue-700' };
+  if (dias === 0) return { texto: 'Para hoy', clase: 'text-acento-700' };
   if (dias < 0) return { texto: `Atrasada (era para el ${formatFecha(vence)})`, clase: 'text-rose-700' };
   return { texto: `Para el ${formatFecha(vence)}`, clase: 'text-slate-500' };
 };
@@ -158,7 +159,7 @@ const TareasCRM = () => {
       <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-blue-600" /> Tareas de seguimiento
+            <CheckCircle2 className="w-5 h-5 text-acento-600" /> Tareas de seguimiento
           </h1>
           <p className="text-sm text-slate-500 mt-1">A quién hay que contactar y por qué. Las automáticas se cierran solas cuando el socio renueva, trae el apto o vuelve.</p>
           {vista === 'pendientes' && tareas && (
@@ -172,7 +173,7 @@ const TareasCRM = () => {
           <button onClick={() => cargar(true)} className="flex items-center gap-2 px-3 py-1.5 border border-slate-200 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 bg-white">
             <RefreshCw className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`} /> Actualizar
           </button>
-          <button onClick={() => setNueva(true)} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 shadow-xs">
+          <button onClick={() => setNueva(true)} className="bg-acento-600 hover:bg-acento-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 shadow-xs">
             <Plus className="w-4 h-4" /> Nueva tarea
           </button>
         </div>
@@ -181,21 +182,16 @@ const TareasCRM = () => {
       {error && <div className="p-3 rounded-lg bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
 
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-4 pt-3 border-b border-slate-200 flex gap-1" role="tablist">
-          {[['pendientes', 'Pendientes'], ['resueltas', 'Resueltas']].map(([id, texto]) => (
-            <button key={id} role="tab" aria-selected={vista === id} onClick={() => { setVista(id); setResolviendo(null); }}
-              className={`px-3 py-1.5 text-sm font-semibold border-b-2 -mb-px ${vista === id ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
-              {texto}
-            </button>
-          ))}
-        </div>
+        <Pestanas className="px-4 pt-1.5" etiqueta="Tareas" activa={vista}
+          pestanas={[{ id: 'pendientes', texto: 'Pendientes' }, { id: 'resueltas', texto: 'Resueltas' }]}
+          onCambiar={(id) => { setVista(id); setResolviendo(null); }} />
         <div className="p-3 border-b border-slate-200 flex flex-col md:flex-row gap-3 md:items-center justify-between">
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setTipo(null)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${!tipo ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'}`}>Todas</button>
+              className={`px-3 py-1.5 tactil:min-h-11 rounded-lg text-xs font-semibold border ${!tipo ? 'bg-acento-600 text-white border-acento-600' : 'bg-white text-slate-600 border-slate-200'}`}>Todas</button>
             {Object.entries(TIPOS_TAREA).filter(([, t]) => !t.sinFiltro).map(([clave, t]) => (
               <button key={clave} onClick={() => setTipo(clave)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${tipo === clave ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'}`}>
+                className={`px-3 py-1.5 tactil:min-h-11 rounded-lg text-xs font-semibold border ${tipo === clave ? 'bg-acento-600 text-white border-acento-600' : 'bg-white text-slate-600 border-slate-200'}`}>
                 {t.texto}
               </button>
             ))}
@@ -203,7 +199,7 @@ const TareasCRM = () => {
           <div className="relative md:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input {...sinSugerencias} value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar por socio o tarea..."
-              className="pl-8 pr-3 py-1.5 w-full border border-slate-200 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-100" />
+              className="pl-8 pr-3 py-1.5 w-full border border-slate-200 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-acento-100" />
           </div>
         </div>
 
@@ -258,7 +254,7 @@ const TareasCRM = () => {
                     )}
                   </div>
                   {resolviendo?.idTarea === t.idTarea && (
-                    <div className="mt-2 p-3 rounded-lg bg-blue-50/50 border border-blue-100">
+                    <div className="mt-2 p-3 rounded-lg bg-acento-50/50 border border-acento-100">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-slate-700">¿Cómo lo contactaste?</span>
                         <select value={resolviendo.canal} onChange={e => setResolviendo(r => ({ ...r, canal: e.target.value }))}
@@ -269,7 +265,7 @@ const TareasCRM = () => {
                           onChange={e => setResolviendo(r => ({ ...r, nota: e.target.value }))}
                           className="flex-1 min-w-48 px-3 py-1.5 border border-slate-200 rounded-lg text-sm bg-white" />
                         <button onClick={() => resolver(t, 'HECHA')} disabled={resolviendo.enviando}
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold disabled:opacity-50">
+                          className="px-3 py-1.5 rounded-lg bg-acento-600 hover:bg-acento-700 text-white text-sm font-bold disabled:opacity-50">
                           {resolviendo.enviando ? 'Guardando...' : 'Marcar como hecha'}
                         </button>
                         <button onClick={() => setResolviendo(null)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-sm font-semibold bg-white">

@@ -51,6 +51,38 @@ public class LogAsistencia {
     @Column(name = "motivo_excepcion", length = 200)
     private String motivoExcepcion;
 
+    // Cómo se identificó a quien entró: DNI en recepción o reconocimiento facial
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "metodo", nullable = false, length = 10)
+    private MetodoIngreso metodo;
+
+    // Reconocimiento facial: similitud con que se lo reconoció (para auditar y calibrar). Null con DNI
+    @Column(name = "puntaje_facial")
+    private Double puntajeFacial;
+
+    // Ingreso anulado por recepción (resultado ANULADO): qué resultado tenía, quién lo anuló, cuándo y por qué
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "resultado_anulado", length = 35)
+    private ResultadoAsistencia resultadoAnulado;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "anulado_por_id")
+    private Usuario anuladoPor;
+
+    @Column(name = "fecha_anulacion")
+    private LocalDateTime fechaAnulacion;
+
+    @Column(name = "motivo_anulacion", length = 200)
+    private String motivoAnulacion;
+
+    @JsonProperty("anuladoPorNombre")
+    public String nombreAnuladoPor() {
+        return anuladoPor != null ? anuladoPor.getNombreCompleto() : null;
+    }
+
     @JsonProperty("autorizadoPorNombre")
     public String nombreAutorizadoPor() {
         return autorizadoPor != null ? autorizadoPor.getNombreCompleto() : null;
@@ -59,5 +91,6 @@ public class LogAsistencia {
     @PrePersist
     public void prePersist() {
         if (this.fechaHora == null) this.fechaHora = LocalDateTime.now();
+        if (this.metodo == null) this.metodo = MetodoIngreso.DNI;
     }
 }

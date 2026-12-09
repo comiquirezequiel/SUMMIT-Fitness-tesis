@@ -98,7 +98,7 @@ const AjustesFacturacion = () => {
 
       {/* Los datos fiscales a la izquierda; el estado de la conexión y la prueba, al costado */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
-        <Tarjeta icon={Receipt} color="bg-blue-50 text-blue-600" titulo="Datos fiscales" className="lg:col-span-2">
+        <Tarjeta icon={Receipt} color="bg-acento-50 text-acento-600" titulo="Datos fiscales" className="lg:col-span-2">
           <form onSubmit={guardar} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Campo label="CUIT" required ayuda="11 números, con o sin guiones">
@@ -114,7 +114,7 @@ const AjustesFacturacion = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {CONDICIONES_IVA.map((c) => (
                   <label key={c.valor}
-                    className={`px-2.5 py-2 rounded-lg border cursor-pointer transition-colors ${datos.condicionIva === c.valor ? 'border-blue-400 bg-blue-50/50 ring-2 ring-blue-100' : 'border-slate-200 hover:bg-slate-50'}`}>
+                    className={`px-2.5 py-2 rounded-lg border cursor-pointer transition-colors ${datos.condicionIva === c.valor ? 'border-acento-400 bg-acento-50/50 ring-2 ring-acento-100' : 'border-slate-200 hover:bg-slate-50'}`}>
                     <input type="radio" name="condicionIva" value={c.valor} checked={datos.condicionIva === c.valor}
                       onChange={() => cambiar('condicionIva', c.valor)} className="sr-only" />
                     <span className="block text-sm font-semibold text-slate-800">{c.texto}</span>

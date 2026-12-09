@@ -52,8 +52,9 @@ public class DashboardService {
                 ? usuarioRepository.countConMembresiaAlDia(Rol.SOCIO, EstadoUsuario.ACTIVO,
                         hoy.minusDays(config.getDiasGraciaMembresia()))
                 : usuarioRepository.countByRolAndEstado(Rol.SOCIO, EstadoUsuario.ACTIVO);
-        // Las salidas del personal (CHECKOUT) no son ingresos
-        long ingresosHoy = logAsistenciaRepository.countByTipoEventoNotAndFechaHoraBetween(SALIDA, inicioDia, finDia);
+        // Las salidas del personal (CHECKOUT) no son ingresos, y los anulados por recepción tampoco
+        long ingresosHoy = logAsistenciaRepository
+                .countByTipoEventoNotAndResultadoNotAndFechaHoraBetween(SALIDA, ResultadoAsistencia.ANULADO, inicioDia, finDia);
         long permitidosHoy = logAsistenciaRepository
                 .countByResultadoAndTipoEventoNotAndFechaHoraBetween(ResultadoAsistencia.PERMITIDO, SALIDA, inicioDia, finDia);
 
@@ -68,7 +69,8 @@ public class DashboardService {
                 .ingresosHoy(ingresosHoy)
                 .permitidosHoy(permitidosHoy)
                 .denegadosHoy(ingresosHoy - permitidosHoy)
-                .ingresosUltimaHora(logAsistenciaRepository.countByTipoEventoNotAndFechaHoraBetween(SALIDA, ahora.minusHours(1), ahora))
+                .ingresosUltimaHora(logAsistenciaRepository.countByTipoEventoNotAndResultadoNotAndFechaHoraBetween(
+                        SALIDA, ResultadoAsistencia.ANULADO, ahora.minusHours(1), ahora))
                 .build();
     }
 
@@ -80,8 +82,11 @@ public class DashboardService {
         LocalDate hoy = LocalDate.now();
         LocalDateTime inicio = hoy.atStartOfDay();
         LocalDateTime fin = hoy.atTime(LocalTime.MAX);
+        // Los anulados por recepción no fueron ingresos: desaparecen de la actividad (quedan en la ficha del socio)
         List<LogAsistencia> logs = logAsistenciaRepository
-                .findByTipoEventoNotAndFechaHoraBetweenOrderByFechaHoraDesc(SALIDA, inicio, fin);
+                .findByTipoEventoNotAndFechaHoraBetweenOrderByFechaHoraDesc(SALIDA, inicio, fin).stream()
+                .filter(log -> log.getResultado() != ResultadoAsistencia.ANULADO)
+                .toList();
         Map<Long, Long> fotos = fotoSocioService.versiones(
                 logs.stream().map(log -> log.getUsuario().getIdUsuario()).collect(Collectors.toSet()));
         return logs.stream()
@@ -94,6 +99,7 @@ public class DashboardService {
                             .rol(log.getUsuario().getRol().name())
                             .resultado(log.getResultado().name())
                             .tipoEvento(log.getTipoEvento() != null ? log.getTipoEvento().name() : null)
+                            .metodo(log.getMetodo() != null ? log.getMetodo().name() : null)
                             .fotoVersion(fotos.get(log.getUsuario().getIdUsuario()))
                             .build())
                 .toList();

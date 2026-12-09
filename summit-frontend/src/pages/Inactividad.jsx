@@ -17,7 +17,7 @@ const NIVELES = {
 
 const Tarjeta = ({ titulo, valor, detalle, icono: Icono, color, onClick, activa }) => (
   <button type="button" onClick={onClick} disabled={!onClick}
-    className={`text-left bg-white px-3 py-2.5 rounded-xl border shadow-xs flex items-center justify-between gap-2 transition-all ${onClick ? 'hover:shadow-md' : 'cursor-default'} ${activa ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200'}`}>
+    className={`text-left bg-white px-3 py-2.5 rounded-xl border shadow-xs flex items-center justify-between gap-2 transition-all ${onClick ? 'hover:shadow-md' : 'cursor-default'} ${activa ? 'border-acento-300 ring-2 ring-acento-100' : 'border-slate-200'}`}>
     <div className="min-w-0">
       <p className="text-xs font-medium text-slate-500">{titulo}</p>
       <p className="text-xl font-bold text-slate-800 leading-tight mt-0.5">{valor}</p>
@@ -89,7 +89,7 @@ const Inactividad = () => {
         ))}
         <Tarjeta titulo="Vinieron esta semana" valor={datos ? `${porcentaje} %` : '—'}
           detalle={datos ? `${datos.vinieronSemana} de ${datos.sociosAlDia} socios con la cuota al día` : ''}
-          icono={Users} color="bg-blue-50 text-blue-600" />
+          icono={Users} color="bg-acento-50 text-acento-600" />
       </div>
 
       {error && <div className="px-3 py-2 rounded-lg bg-rose-50 text-rose-700 text-sm font-medium">{error}</div>}
@@ -98,10 +98,10 @@ const Inactividad = () => {
         <div className="px-3 py-2 border-b border-slate-200 flex flex-col md:flex-row gap-2 md:items-center justify-between">
           <div className="flex flex-wrap gap-1.5">
             <button onClick={() => setNivel(null)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${!nivel ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'}`}>Todos</button>
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${!nivel ? 'bg-acento-600 text-white border-acento-600' : 'bg-white text-slate-600 border-slate-200'}`}>Todos</button>
             {Object.entries(NIVELES).map(([clave, n]) => (
               <button key={clave} onClick={() => setNivel(clave)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 ${nivel === clave ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'}`}>
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 ${nivel === clave ? 'bg-acento-600 text-white border-acento-600' : 'bg-white text-slate-600 border-slate-200'}`}>
                 <span className={`w-2 h-2 rounded-full ${n.punto}`} /> {n.texto}
               </button>
             ))}
@@ -175,7 +175,7 @@ const Inactividad = () => {
                       </td>
                     </tr>
                     {contacto?.idSocio === s.idSocio && (
-                      <tr className="bg-blue-50/40">
+                      <tr className="bg-acento-50/40">
                         <td colSpan={6} className="px-4 py-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-semibold text-slate-700">Registrar el contacto:</span>
@@ -187,7 +187,7 @@ const Inactividad = () => {
                               onChange={e => setContacto(c => ({ ...c, nota: e.target.value }))}
                               className="flex-1 min-w-48 px-3 py-1.5 border border-slate-200 rounded-lg text-sm bg-white" />
                             <button onClick={guardarContacto} disabled={contacto.enviando}
-                              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold disabled:opacity-50">
+                              className="px-3 py-1.5 rounded-lg bg-acento-600 hover:bg-acento-700 text-white text-sm font-bold disabled:opacity-50">
                               {contacto.enviando ? 'Guardando...' : `Registrar (${textoCanal(contacto.canal)})`}
                             </button>
                             <button onClick={() => setContacto(null)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-sm font-semibold bg-white">

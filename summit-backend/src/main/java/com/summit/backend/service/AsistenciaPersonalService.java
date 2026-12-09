@@ -13,6 +13,7 @@ import com.summit.backend.model.AccionCorreccion;
 import com.summit.backend.model.CorreccionTurno;
 import com.summit.backend.model.EstadoUsuario;
 import com.summit.backend.model.LogAsistencia;
+import com.summit.backend.model.MetodoIngreso;
 import com.summit.backend.model.OrigenTurno;
 import com.summit.backend.model.ResultadoAsistencia;
 import com.summit.backend.model.Rol;
@@ -21,6 +22,7 @@ import com.summit.backend.model.TurnoPersonal;
 import com.summit.backend.model.Usuario;
 import com.summit.backend.repository.CorreccionTurnoRepository;
 import com.summit.backend.repository.LogAsistenciaRepository;
+import com.summit.backend.repository.PlantillaFacialRepository;
 import com.summit.backend.repository.TurnoPersonalRepository;
 import com.summit.backend.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
@@ -41,9 +43,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Asistencia del personal (fase 9 del desarrollo): entradas y salidas del equipo, horas trabajadas y correcciones.
@@ -51,7 +55,8 @@ import java.util.stream.Collectors;
  * <p>El equipo (recepción, profesores y administradores) ficha en el mismo control de acceso que los socios, sin
  * pasos de más: si la persona tiene un turno en curso, su paso por recepción es la salida; si no, es una entrada.
  * Cada paso queda además en logs_asistencia, como el presentismo de antes: INGRESO_MOLINETE la entrada y CHECKOUT la
- * salida (el tablero y las métricas no cuentan las salidas como ingresos).</p>
+ * salida (el tablero y las métricas no cuentan las salidas como ingresos). Los profesores también pueden pasar por la
+ * cámara (ingreso facial): vale lo mismo que el DNI.</p>
  *
  * <p>Casos raros:</p>
  * <ul>
@@ -63,7 +68,10 @@ import java.util.stream.Collectors;
  *   <li>El sistema lo tomó al revés (por ejemplo, se olvidó de marcar la salida al mediodía y a la tarde vuelve: su
  *       paso cierra el turno de la mañana): recepción lo corrige en el momento, durante MINUTOS_PARA_INVERTIR minutos,
  *       con "Es una entrada" o "Es una salida". Queda como corrección de quien la hizo.</li>
- *   <li>El mismo DNI dos veces seguidas (el lector leyó dos veces): dentro de MINUTOS_REPETIDA no se registra nada.</li>
+ *   <li>El mismo DNI dos veces seguidas (el lector leyó dos veces), o la cámara que lo vuelve a ver enseguida: dentro de
+ *       MINUTOS_REPETIDA no se registra nada.</li>
+ *   <li>La cámara lo confundió con otra persona: recepción deshace ese paso durante MINUTOS_PARA_INVERTIR minutos ("No es
+ *       esta persona"). Queda como corrección de quien lo hizo y la cámara no aprende de esa lectura.</li>
  * </ul>
  *
  * <p>El admin carga turnos olvidados, corrige horas y anula turnos: cada cambio guarda quién lo hizo, cuándo, por qué
@@ -87,6 +95,7 @@ public class AsistenciaPersonalService {
     private static final int DIAS_SIN_SALIDA = 31;
     private static final int MAX_DIAS_PERIODO = 366;
     private static final int LARGO_MAXIMO_MOTIVO = 200;
+    private static final String MOTIVO_NO_ERA = "En recepción: la cámara lo confundió con otra persona";
 
     static final String ENTRADA = "ENTRADA";
     static final String SALIDA = "SALIDA";
@@ -104,6 +113,7 @@ public class AsistenciaPersonalService {
     private final CorreccionTurnoRepository correccionRepository;
     private final LogAsistenciaRepository logAsistenciaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final PlantillaFacialRepository plantillaFacialRepository;
     private final TransactionTemplate transacciones;
 
     // Los cambios en los turnos van de a uno, cada uno en su transacción: dos pasos del mismo DNI casi a la vez, o
@@ -119,11 +129,21 @@ public class AsistenciaPersonalService {
      */
     public CheckInResponse ficharEnRecepcion(Usuario persona) {
         synchronized (candado) {
-            return transacciones.execute(estado -> fichar(persona.getIdUsuario()));
+            return transacciones.execute(estado -> fichar(persona.getIdUsuario(), MetodoIngreso.DNI, null));
         }
     }
 
-    private CheckInResponse fichar(Long idUsuario) {
+    /**
+     * La cámara reconoció a un profesor (ingreso facial): lo mismo que si hubiera marcado con el DNI. El registro queda con
+     * el método y la similitud con que se lo reconoció.
+     */
+    public CheckInResponse ficharPorCamara(Usuario persona, double puntaje) {
+        synchronized (candado) {
+            return transacciones.execute(estado -> fichar(persona.getIdUsuario(), MetodoIngreso.FACIAL, puntaje));
+        }
+    }
+
+    private CheckInResponse fichar(Long idUsuario, MetodoIngreso metodo, Double puntaje) {
         Usuario persona = usuarioRepository.findById(idUsuario)
                 .orElseThrow(() -> new NoSuchElementException("Usuario no encontrado"));
         LocalDateTime ahora = LocalDateTime.now();
@@ -137,31 +157,99 @@ public class AsistenciaPersonalService {
                     ? fichaSalida(persona, ultimo, ahora)
                     : fichaEntrada(persona, ultimo, anteriorSinSalida(ultimo), ahora);
             ficha.setFichadaRepetida(true);
+            ficha.setMetodo(metodo.name());
+            ficha.setPuntajeFacial(puntaje);
             ficha.getAvisos().add(0, "Ya se había registrado su " + (fueSalida ? "salida" : "entrada") + " a las "
                     + pasoAnterior.format(HORA) + ": no se registró otra vez");
             return ficha;
         }
 
         if (ultimo != null && enCurso(ultimo, ahora)) {
+            LogAsistencia paso = registrarLog(persona, TipoEventoAsistencia.CHECKOUT, ResultadoAsistencia.PERMITIDO, ahora,
+                    metodo, puntaje);
             ultimo.setSalida(ahora);
-            ultimo.setLogSalida(registrarLog(persona, TipoEventoAsistencia.CHECKOUT, ResultadoAsistencia.PERMITIDO, ahora));
-            return fichaSalida(persona, ultimo, ahora);
+            ultimo.setLogSalida(paso);
+            return conPaso(fichaSalida(persona, ultimo, ahora), paso);
         }
 
         if (persona.getEstado() != EstadoUsuario.ACTIVO) {
-            registrarLog(persona, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.DENEGADO_CUENTA_INACTIVA, ahora);
-            return fichaCuentaInactiva(persona, ahora);
+            LogAsistencia paso = registrarLog(persona, TipoEventoAsistencia.INGRESO_MOLINETE,
+                    ResultadoAsistencia.DENEGADO_CUENTA_INACTIVA, ahora, metodo, puntaje);
+            return conPaso(fichaCuentaInactiva(persona, ahora), paso);
         }
 
         // Si el último turno no tiene salida (y ya no está en curso), se olvidó de marcarla: queda incompleto
         TurnoPersonal sinSalida = ultimo != null && ultimo.getSalida() == null ? ultimo : null;
+        LogAsistencia paso = registrarLog(persona, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.PERMITIDO,
+                ahora, metodo, puntaje);
         TurnoPersonal turno = turnoRepository.save(TurnoPersonal.builder()
                 .usuario(persona)
                 .entrada(ahora)
                 .origen(OrigenTurno.RECEPCION)
-                .logEntrada(registrarLog(persona, TipoEventoAsistencia.INGRESO_MOLINETE, ResultadoAsistencia.PERMITIDO, ahora))
+                .logEntrada(paso)
                 .build());
-        return fichaEntrada(persona, turno, sinSalida, ahora);
+        return conPaso(fichaEntrada(persona, turno, sinSalida, ahora), paso);
+    }
+
+    /** Si ese registro de asistencia es el paso de alguien del equipo (y no el ingreso de un socio). */
+    public boolean esPasoDelPersonal(Long idLog) {
+        return logAsistenciaRepository.existsByIdLogAndUsuarioRolNot(idLog, Rol.SOCIO);
+    }
+
+    /**
+     * Recepción deshace el paso de un profesor que la cámara tomó mal (era otra persona): si fue una entrada, el turno que
+     * abrió se anula; si fue una salida, el turno que cerró sigue en curso. Se borra la lectura que se hubiera guardado, para
+     * que la cámara no aprenda del error. Solo su último paso, si fue por la cámara y durante MINUTOS_PARA_INVERTIR
+     * minutos; después (y los pasos por DNI) lo corrige el admin.
+     */
+    public AsistenciaService.AnulacionDTO anularPasoDeCamara(Long idLog, String emailOperador) {
+        synchronized (candado) {
+            return transacciones.execute(estado -> anularPaso(idLog, emailOperador));
+        }
+    }
+
+    private AsistenciaService.AnulacionDTO anularPaso(Long idLog, String emailOperador) {
+        LogAsistencia paso = logAsistenciaRepository.findById(idLog)
+                .orElseThrow(() -> new NoSuchElementException("No existe el ingreso " + idLog));
+        if (paso.getResultado() == ResultadoAsistencia.ANULADO) {
+            throw new IllegalStateException("Ese paso ya estaba anulado");
+        }
+        if (paso.getMetodo() != MetodoIngreso.FACIAL) {
+            throw new IllegalStateException("Los pasos del personal se corrigen en Asistencia del personal");
+        }
+        LocalDateTime ahora = LocalDateTime.now();
+        if (paso.getFechaHora().isBefore(ahora.minusMinutes(MINUTOS_PARA_INVERTIR))) {
+            throw new IllegalStateException("Pasaron más de " + MINUTOS_PARA_INVERTIR + " minutos: la corrección la hace "
+                    + "el administrador en Asistencia del personal");
+        }
+        Usuario persona = paso.getUsuario();
+        TurnoPersonal turno = ultimoTurno(persona.getIdUsuario());
+        boolean fueSalida = turno != null && esElPaso(turno.getLogSalida(), paso);
+        boolean fueEntrada = turno != null && turno.getSalida() == null && esElPaso(turno.getLogEntrada(), paso);
+        if (!fueSalida && !fueEntrada) {
+            throw new IllegalStateException("Después hubo otro paso por recepción: la corrección la hace el administrador "
+                    + "en Asistencia del personal");
+        }
+        Usuario operador = usuario(emailOperador);
+        if (fueEntrada) {
+            registrarCorreccion(turno, AccionCorreccion.ANULACION, null, null, MOTIVO_NO_ERA, operador);
+            turno.setAnulado(true);
+        } else {
+            registrarCorreccion(turno, AccionCorreccion.CAMBIO, turno.getEntrada(), null, MOTIVO_NO_ERA, operador);
+            turno.setSalida(null);
+            turno.setLogSalida(null);
+        }
+        paso.setResultadoAnulado(paso.getResultado());
+        paso.setResultado(ResultadoAsistencia.ANULADO);
+        paso.setAnuladoPor(operador);
+        paso.setFechaAnulacion(ahora);
+        paso.setMotivoAnulacion(MOTIVO_NO_ERA);
+        boolean lecturaBorrada = plantillaFacialRepository.borrarDelIngreso(idLog) > 0;
+        return new AsistenciaService.AnulacionDTO(idLog, persona.getIdUsuario(), persona.getNombreCompleto(), lecturaBorrada);
+    }
+
+    private static boolean esElPaso(LogAsistencia delTurno, LogAsistencia paso) {
+        return delTurno != null && delTurno.getIdLog().equals(paso.getIdLog());
     }
 
     /**
@@ -225,7 +313,7 @@ public class AsistenciaPersonalService {
                 .origen(OrigenTurno.RECEPCION)
                 .logEntrada(paso)
                 .build());
-        return fichaEntrada(persona, nuevo, turno, ahora);
+        return conPaso(fichaEntrada(persona, nuevo, turno, ahora), paso);
     }
 
     // La ficha dice ENTRADA pero se está yendo: el turno que abrió su paso se borra y el paso cierra el anterior, que
@@ -249,7 +337,7 @@ public class AsistenciaPersonalService {
         anterior.setLogSalida(paso);
         paso.setTipoEvento(TipoEventoAsistencia.CHECKOUT);
         turnoRepository.delete(turno);
-        return fichaSalida(anterior.getUsuario(), anterior, ahora);
+        return conPaso(fichaSalida(anterior.getUsuario(), anterior, ahora), paso);
     }
 
     // ---------- Admin: reporte ----------
@@ -410,6 +498,9 @@ public class AsistenciaPersonalService {
                 }
                 registrarCorreccion(turno, AccionCorreccion.ANULACION, null, null, motivo(motivo), usuario(emailAdmin));
                 turno.setAnulado(true);
+                // Si lo abrió o lo cerró la cámara, pudo ser otra persona: que no aprenda de esas lecturas
+                Stream.of(turno.getLogEntrada(), turno.getLogSalida()).filter(Objects::nonNull)
+                        .forEach(paso -> plantillaFacialRepository.borrarDelIngreso(paso.getIdLog()));
                 return turnoDTO(turno);
             });
         }
@@ -591,12 +682,14 @@ public class AsistenciaPersonalService {
     }
 
     private LogAsistencia registrarLog(Usuario persona, TipoEventoAsistencia tipo, ResultadoAsistencia resultado,
-                                       LocalDateTime momento) {
+                                       LocalDateTime momento, MetodoIngreso metodo, Double puntaje) {
         return logAsistenciaRepository.save(LogAsistencia.builder()
                 .usuario(persona)
                 .tipoEvento(tipo)
                 .resultado(resultado)
                 .fechaHora(momento)
+                .metodo(metodo)
+                .puntajeFacial(puntaje)
                 .build());
     }
 
@@ -657,6 +750,14 @@ public class AsistenciaPersonalService {
                 .rol(persona.getRol().name())
                 .fechaHora(momento.format(FECHA_HORA))
                 .build();
+    }
+
+    // El registro de este paso: cómo se lo identificó y, si fue la cámara, con qué id lo puede deshacer recepción
+    private static CheckInResponse conPaso(CheckInResponse ficha, LogAsistencia paso) {
+        ficha.setIdLog(paso.getIdLog());
+        ficha.setMetodo(paso.getMetodo().name());
+        ficha.setPuntajeFacial(paso.getPuntajeFacial());
+        return ficha;
     }
 
     private static CheckInResponse fichaEntrada(Usuario persona, TurnoPersonal turno, TurnoPersonal sinSalida, LocalDateTime ahora) {

@@ -14,7 +14,7 @@ export const DentroDeSeccion = ({ children }) => <Contexto.Provider value="secci
  * Dentro de una pestaña (DentroDePestana) queda solo la ayuda y las acciones, en una fila; dentro de una sección
  * (DentroDeSeccion), el título va más chico, como subtítulo de la vista.
  */
-const Encabezado = ({ titulo, subtitulo, icono: Icono, colorIcono = 'text-blue-600', acciones }) => {
+const Encabezado = ({ titulo, subtitulo, icono: Icono, colorIcono = 'text-acento-600', acciones }) => {
   const lugar = useContext(Contexto);
   if (lugar === 'pestana') {
     if (!subtitulo && !acciones) return null;

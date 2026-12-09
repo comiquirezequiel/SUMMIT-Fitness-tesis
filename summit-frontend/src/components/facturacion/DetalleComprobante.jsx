@@ -152,7 +152,7 @@ const DetalleComprobante = ({ idComprobante, onClose, onCambio }) => {
           )}
 
           {accion === 'facturar' && (
-            <form className="p-3 rounded-xl border border-blue-100 bg-blue-50/40 space-y-3"
+            <form className="p-3 rounded-xl border border-acento-100 bg-acento-50/40 space-y-3"
               onSubmit={(e) => { e.preventDefault(); ejecutar(() => facturarCobro(c.idPago, conDni)); }}>
               <p className="text-sm text-slate-700">Se emite una factura nueva para el mismo cobro.</p>
               <label className="flex items-center gap-2 text-sm text-slate-700">

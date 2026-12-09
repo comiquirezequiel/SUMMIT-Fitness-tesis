@@ -1,5 +1,6 @@
 package com.summit.backend.config;
 
+import com.summit.backend.security.DispositivoFacialFilter;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +21,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * - Contraseñas (cambiarla, "¿Olvidaste tu contraseña?" y su link): máximo 5 peticiones por minuto por IP
  * - Fotos de socios (GET .../foto): máximo 600 peticiones por minuto por IP
  * - Cómo sigue la lectura de un certificado (GET /api/ia/lecturas/...): máximo 300 por minuto por IP
+ * - Servicio de la cámara (/api/facial/dispositivo/...): máximo 600 por minuto por IP
+ * - Ingreso facial desde el panel (el resto de /api/facial/...): máximo 600 por minuto por IP
+ * - Aviso de ingresos de la barra de arriba (GET /api/asistencia/avisos): máximo 300 por minuto por IP
  * - General: máximo 120 peticiones por minuto por IP
  * Cada categoría cuenta por separado: navegar el panel no bloquea el login.
  *
@@ -44,6 +48,15 @@ public class RateLimitingFilter implements Filter {
     // La página pregunta cada pocos segundos cómo sigue la lectura de un certificado (puede tardar más de un
     // minuto): con su propio contador no le quita lugar al resto del panel
     private static final int LECTURAS_MAX_REQUESTS_PER_MINUTE = 300;
+    // Ingreso facial: cada panel deja abierta una consulta que contesta apenas la cámara reconoce a alguien o cambia su
+    // estado (vuelve a preguntar enseguida). Con su propio contador no le quita lugar al resto del panel
+    private static final int FACIAL_MAX_REQUESTS_PER_MINUTE = 600;
+    // El servicio de la cámara corre en la misma PC que el panel (misma IP): consulta cada segundo si hay pedidos, manda
+    // su estado y avisa los ingresos. Va aparte: varios paneles abiertos no le pueden hacer perder un ingreso
+    private static final int DISPOSITIVO_MAX_REQUESTS_PER_MINUTE = 600;
+    // El aviso de ingresos de la barra de arriba: cada pestaña visible del panel deja una consulta abierta que contesta
+    // apenas se registra un ingreso, y vuelve a preguntar enseguida
+    private static final int AVISOS_MAX_REQUESTS_PER_MINUTE = 300;
 
     // Ventana de tiempo en milisegundos (1 minuto)
     private static final long WINDOW_MS = 60_000L;
@@ -80,6 +93,15 @@ public class RateLimitingFilter implements Filter {
         } else if ("GET".equalsIgnoreCase(request.getMethod()) && uri.contains("/api/ia/lecturas/")) {
             maxRequests = LECTURAS_MAX_REQUESTS_PER_MINUTE;
             categoria = "lecturas";
+        } else if ("GET".equalsIgnoreCase(request.getMethod()) && uri.endsWith("/api/asistencia/avisos")) {
+            maxRequests = AVISOS_MAX_REQUESTS_PER_MINUTE;
+            categoria = "avisos";
+        } else if (uri.startsWith(DispositivoFacialFilter.RUTAS)) {
+            maxRequests = DISPOSITIVO_MAX_REQUESTS_PER_MINUTE;
+            categoria = "dispositivo";
+        } else if (uri.startsWith("/api/facial/")) {
+            maxRequests = FACIAL_MAX_REQUESTS_PER_MINUTE;
+            categoria = "facial";
         } else {
             maxRequests = MAX_REQUESTS_PER_MINUTE;
             categoria = "general";
@@ -106,7 +128,7 @@ public class RateLimitingFilter implements Filter {
             response.setHeader("Retry-After", String.valueOf(WINDOW_MS / 1000));
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write(
-                    "{\"error\": \"Demasiadas solicitudes. Intente de nuevo en un momento.\", \"codigo\": 429}"
+                    "{\"error\": \"Hiciste muchos pedidos seguidos. Esperá un minuto y volvé a intentar.\", \"codigo\": 429}"
             );
             return;
         }

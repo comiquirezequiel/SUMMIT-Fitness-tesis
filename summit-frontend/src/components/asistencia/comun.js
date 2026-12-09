@@ -2,7 +2,7 @@
 
 export const ROLES_PERSONAL = {
   ADMIN: { texto: 'Administrador', clase: 'bg-violet-50 text-violet-700 border-violet-200' },
-  RECEPCION: { texto: 'Recepción', clase: 'bg-blue-50 text-blue-700 border-blue-200' },
+  RECEPCION: { texto: 'Recepción', clase: 'bg-acento-50 text-acento-700 border-acento-200' },
   PROFESOR: { texto: 'Profesor', clase: 'bg-amber-50 text-amber-700 border-amber-200' },
 };
 

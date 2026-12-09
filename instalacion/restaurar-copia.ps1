@@ -15,7 +15,9 @@
       4. Restaura en una base temporal y la verifica: si algo no coincide, se detiene sin tocar la base real.
       5. Reemplaza la base real, y la carpeta de archivos: la anterior queda renombrada (uploads-antes-de-restaurar-...),
          no se borra.
-      6. Vuelve a arrancar el backend.
+      6. Si la copia trae la clave del ingreso facial (FACIAL_CLAVE), la repone en app\config\application.properties:
+         sin ella, los vectores de las caras de la base restaurada no se pueden leer.
+      7. Vuelve a arrancar el backend.
 
     Pide la contraseña de un administrador de MySQL (root): no se guarda. La clave de cifrado sale del archivo de
     secretos de esta PC; en otra PC (o con -PedirClave) se pide la anotada.
@@ -265,6 +267,13 @@ try {
         if ($verificacion.Problemas -gt 0) { throw "La base restaurada NO coincide con la copia en $($verificacion.Problemas) tabla(s) (detalle arriba)." }
         Write-SummitRegistro "Base de prueba $BaseDestino restaurada y verificada: $($verificacion.Detalle)." 'OK'
         if ($uploadsExtraidos) { Write-SummitRegistro "Archivos subidos restaurados y contados: $($manifiesto.uploads.archivos) en $uploadsExtraidos." 'OK' }
+        $clavesExtraidas = Join-Path $trabajo 'claves'
+        if (Test-Path -LiteralPath (Join-Path $clavesExtraidas 'facial.txt')) {
+            Write-SummitRegistro 'La copia incluye la clave del ingreso facial (con ella se leen los vectores de las caras).' 'OK'
+            Remove-Item -LiteralPath $clavesExtraidas -Recurse -Force
+        } elseif ($manifiesto.claveFacial) {
+            Write-SummitRegistro 'El manifiesto dice que la copia tiene la clave del ingreso facial, pero no está.' 'AVISO'
+        }
         Remove-Item -LiteralPath (Split-Path $sql -Parent) -Recurse -Force
         if ($BorrarAlTerminar) {
             [void](Invoke-SummitMysql -Cfg $cfg -Opciones $opciones -Sql "DROP DATABASE ``$BaseDestino``")
@@ -354,6 +363,26 @@ try {
             $permisos = Invoke-SummitPrograma -Programa 'icacls.exe' -Argumentos @($carpetaReal, '/reset', '/T', '/Q')
             if ($permisos.Codigo -ne 0) { Write-SummitRegistro "No se pudieron ajustar los permisos de $carpetaReal ($($permisos.Salida.Trim()))." 'AVISO' }
             Write-SummitRegistro "Archivos subidos restaurados en $carpetaReal ($($manifiesto.uploads.archivos) archivos)." 'OK'
+        }
+
+        # Ingreso facial: los vectores de la base restaurada están cifrados con la clave de la copia (por ejemplo, al
+        # pasar SUMMIT a otra PC, la de la PC nueva es otra): se repone antes de arrancar el backend
+        $archivoClaveFacial = Join-Path $trabajo 'claves\facial.txt'
+        if (Test-Path -LiteralPath $archivoClaveFacial) {
+            $claveCopia = Get-SummitPropiedad -Ruta $archivoClaveFacial -Nombre 'FACIAL_CLAVE'
+            $rutaApp = Get-SummitRutaConfigApp $cfg
+            if (-not (Test-Path -LiteralPath $rutaApp)) {
+                Write-SummitRegistro "No existe ${rutaApp}: no se pudo reponer la clave del ingreso facial. Corré preparar-pc.ps1 y volvé a restaurar." 'AVISO'
+            } elseif ($claveCopia -and $claveCopia -cne (Get-SummitPropiedad -Ruta $rutaApp -Nombre 'FACIAL_CLAVE')) {
+                Set-SummitPropiedad -Ruta $rutaApp -Nombre 'FACIAL_CLAVE' -Valor $claveCopia
+                [void](Initialize-SummitClavesFaciales -RutaApp $rutaApp)  # el token, si faltaba (la clave ya está)
+                Write-SummitRegistro 'Clave del ingreso facial repuesta desde la copia: los vectores de las caras se pueden leer.' 'OK'
+                Write-SummitRegistro 'Si el servicio de la cámara está instalado en esta PC, corré instalar-facial.ps1 para que tome el token.' 'AVISO'
+            } elseif ($claveCopia) {
+                Write-SummitRegistro 'La clave del ingreso facial ya era la de la copia.' 'OK'
+            }
+        } elseif ($manifiesto.claveFacial) {
+            Write-SummitRegistro 'El manifiesto dice que la copia tiene la clave del ingreso facial, pero no está: los vectores restaurados pueden no leerse (habría que volver a enrolar).' 'AVISO'
         }
 
         if ($servicioDetenido) {

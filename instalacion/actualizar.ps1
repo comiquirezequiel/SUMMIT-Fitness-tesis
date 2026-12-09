@@ -8,7 +8,12 @@
     3. Guarda la versión actual en C:\SUMMIT\versiones\anterior (para volver atrás).
     4. Detiene el backend, pone la versión nueva y lo vuelve a arrancar. Al arrancar, la versión nueva agrega sola
        las tablas o columnas que necesite (los datos no se tocan).
-    5. Espera a que responda y corre el chequeo (doctor.ps1).
+    5. Espera a que responda y aplica los ajustes de configuración que trae la versión (las plantillas solo se copian al
+       instalar): los de seguridad del Caddyfile (con copia, validación y vuelta atrás si algo falla) y el esquema de la
+       base en "validate" (si así no arranca, vuelve a "update" y lo avisa).
+    6. Si el ingreso facial está instalado, actualiza también el servicio de la cámara (instalar-facial.ps1 -Actualizar)
+       y borra su registro viejo (camara.log.1, con nombres de socios).
+    7. Corre el chequeo (doctor.ps1).
 
     Antes de correrlo, traé el código nuevo a C:\SUMMIT\codigo (por ejemplo, con "git pull" en esa carpeta).
 
@@ -69,6 +74,12 @@ try {
         Write-SummitRegistro '=== Volver a la versión anterior'
         if (-not (Test-Path -LiteralPath (Join-Path $anterior 'app\summit-backend.jar'))) { throw "No hay una versión anterior guardada en $anterior." }
         if ($Simular) { Write-SummitRegistro "[simulación] volvería a la versión de $anterior" 'AVISO'; $codigoSalida = 0; exit 0 }
+        # Una versión anterior puede esperar un esquema algo distinto: con "update" arranca seguro (como antes)
+        $configApp = Get-SummitRutaConfigApp -Cfg $cfg
+        if ((Get-SummitPropiedad -Ruta $configApp -Nombre 'spring.jpa.hibernate.ddl-auto') -eq 'validate') {
+            Set-SummitPropiedad -Ruta $configApp -Nombre 'spring.jpa.hibernate.ddl-auto' -Valor 'update'
+            Write-SummitRegistro 'Esquema de la base: vuelve a "update" para la versión anterior.'
+        }
         Switch-SummitVersion -Cfg $cfg -Origen $anterior -Titulo 'la versión anterior'
         if (-not (Wait-SummitBackend -Cfg $cfg)) { throw "El backend no respondió. Mirá $($cfg.CarpetaRegistros)\summit-backend_rCURRENT.log." }
         Write-SummitRegistro 'Volvió la versión anterior y el backend responde.' 'OK'
@@ -112,6 +123,28 @@ try {
         Write-SummitRegistro 'Versión nueva funcionando.' 'OK'
         $version = Join-Path $raiz 'app\version.txt'
         if (Test-Path -LiteralPath $version) { Get-Content -LiteralPath $version -Encoding UTF8 | ForEach-Object { Write-SummitRegistro "  $_" } }
+
+        # Ajustes de configuración de esta versión (las plantillas solo se copian al instalar). Cada uno vuelve atrás
+        # solo si algo falla: SUMMIT queda funcionando igual
+        Write-SummitRegistro 'Ajustes de configuración de la versión nueva...'
+        Update-SummitCaddyfile -Cfg $cfg
+        Set-SummitEsquemaValidado -Cfg $cfg -EsperarBackend { Wait-SummitBackend -Cfg $cfg }
+
+        # Ingreso facial (si está instalado): el servicio de la cámara se actualiza con el mismo código
+        if (Test-Path -LiteralPath (Join-Path $cfg.CarpetaFacial 'servicio.py')) {
+            Write-SummitRegistro 'Actualizando el servicio de la cámara (ingreso facial)...'
+            $parametrosFacial = @{ Actualizar = $true; Codigo = $Codigo }
+            if ($cfg.RutaConfig) { $parametrosFacial.Config = $cfg.RutaConfig }
+            & (Join-Path $PSScriptRoot 'instalar-facial.ps1') @parametrosFacial
+            if ($LASTEXITCODE -ne 0) { Write-SummitRegistro "No se pudo actualizar el servicio de la cámara: mirá $($cfg.CarpetaRegistros)\facial.log. SUMMIT y el ingreso por DNI andan igual." 'AVISO' }
+            Start-SummitRegistro -Carpeta $cfg.CarpetaRegistros -Nombre 'actualizaciones.log'
+            # El registro de antes se cortaba por tamaño y anotaba nombres: ahora es uno por día, con ids, y dura 30 días
+            $registroViejo = Join-Path $cfg.CarpetaFacial 'logs\camara.log.1'
+            if (Test-Path -LiteralPath $registroViejo) {
+                Remove-Item -LiteralPath $registroViejo -Force
+                Write-SummitRegistro 'Se borró el registro viejo de la cámara (camara.log.1, con nombres de socios).' 'OK'
+            }
+        }
     }
     & (Join-Path $PSScriptRoot 'doctor.ps1') -Config $cfg.RutaConfig
     $codigoSalida = 0

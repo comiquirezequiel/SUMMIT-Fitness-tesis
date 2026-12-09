@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Chequeo rápido de SUMMIT: ¿están funcionando MySQL, el backend y la app?, ¿cuándo fue la última copia?, ¿hay lugar
     en el disco?
@@ -120,6 +120,27 @@ if ($respuestaWeb.Responde -and $respuestaWeb.Estado -eq 200 -and $respuestaWeb.
     Add-Resultado 'ERROR' 'App' "no responde bien en $($cfg.UrlWeb)" "Mirá $($cfg.CarpetaRegistros)\summit-web_rCURRENT.log."
 }
 
+# --- Ajustes de seguridad de la configuración (los aplica actualizar.ps1; las plantillas solo se copian al instalar)
+$caddyfileInstalado = Join-Path $cfg.Raiz 'caddy\Caddyfile'
+if (Test-Path -LiteralPath $caddyfileInstalado) {
+    try {
+        $pendientes = (Update-SummitCaddyfileTexto -Texto ([IO.File]::ReadAllText($caddyfileInstalado, [Text.Encoding]::UTF8))).Cambios
+        if ($pendientes.Count -eq 0) {
+            Add-Resultado 'OK' 'Seguridad web' 'CSP activa y rutas de la cámara cerradas a la red'
+        } else {
+            Add-Resultado 'AVISO' 'Seguridad web' ("faltan ajustes en el Caddyfile: " + ($pendientes -join '; ')) 'Corré actualizar.ps1, que los aplica solo, o seguí INSTALACION.md, apéndice "Ajustes de seguridad".'
+        }
+    } catch {
+        Add-Resultado 'AVISO' 'Seguridad web' $_.Exception.Message 'INSTALACION.md, apéndice "Ajustes de seguridad".'
+    }
+}
+$esquema = Get-SummitPropiedad -Ruta (Get-SummitRutaConfigApp -Cfg $cfg) -Nombre 'spring.jpa.hibernate.ddl-auto'
+if ($esquema -eq 'validate') {
+    Add-Resultado 'OK' 'Esquema' 'la base la cambian solo las migraciones (validate)'
+} elseif (Test-Path -LiteralPath (Get-SummitRutaConfigApp -Cfg $cfg)) {
+    Add-Resultado 'INFO' 'Esquema' "spring.jpa.hibernate.ddl-auto está en $(if ($esquema) { $esquema } else { 'update (el valor del programa)' })" 'actualizar.ps1 lo pasa a validate después de arrancar bien la versión nueva.'
+}
+
 # --- Copias de seguridad
 $copias = @()
 $sinPermiso = $false
@@ -237,6 +258,59 @@ if ($unidadDatos) {
         Add-Resultado 'AVISO' 'Cifrado' "$letra NO está cifrado: quien se lleve la PC o el disco puede leer los certificados médicos y la base" `
             'Activá BitLocker (o el cifrado de dispositivo) en esa unidad y guardá la clave de recuperación fuera de la PC.'
     }
+}
+
+# --- Ingreso facial (opcional)
+$claveFacial = $null
+try { $claveFacial = Get-SummitPropiedad -Ruta (Get-SummitRutaConfigApp $cfg) -Nombre 'FACIAL_CLAVE' } catch { }
+$tareaCamara = Get-ScheduledTask -TaskPath '\SUMMIT\' -TaskName $cfg.TareaCamara -ErrorAction SilentlyContinue
+if (-not $claveFacial -and -not $tareaCamara) {
+    Add-Resultado 'INFO' 'Facial' 'el ingreso por reconocimiento facial no está instalado (es opcional: se instala con instalar-facial.ps1)'
+} elseif (-not $claveFacial) {
+    Add-Resultado 'ERROR' 'Facial' 'la tarea de la cámara existe pero el backend no tiene FACIAL_CLAVE' 'Corré instalar-facial.ps1 de nuevo: genera las claves y reinicia el backend.'
+} elseif (-not $tareaCamara) {
+    Add-Resultado 'AVISO' 'Facial' 'el backend tiene las claves pero el servicio de la cámara no está programado' 'Corré instalar-facial.ps1 -Usuario <usuario de recepción>.'
+} else {
+    $usuarioCamara = $tareaCamara.Principal.UserId
+    if ($tareaCamara.State -eq 'Running') {
+        Add-Resultado 'OK' 'Facial' "el servicio de la cámara está funcionando (usuario $usuarioCamara)"
+    } elseif ($tareaCamara.State -eq 'Disabled') {
+        Add-Resultado 'ERROR' 'Facial' 'el servicio de la cámara está deshabilitado' 'Programador de tareas > SUMMIT > SUMMIT - Camara > clic derecho > Habilitar.'
+    } else {
+        Add-Resultado 'AVISO' 'Facial' "el servicio de la cámara no está funcionando: arranca cuando $usuarioCamara inicia sesión" 'Iniciá sesión con ese usuario, o arrancalo ya: Programador de tareas > SUMMIT > SUMMIT - Camara > Ejecutar. El ingreso por DNI sigue andando.'
+    }
+    $logCamara = Join-Path $cfg.CarpetaFacial 'logs\camara.log'
+    if (Test-Path -LiteralPath $logCamara) {
+        $ultima = @(Get-Content -LiteralPath $logCamara -Tail 1 -Encoding UTF8)
+        if ($ultima.Count -and $ultima[0] -match 'no responde|no entrega|No se pudo abrir|Sin conexión') {
+            Add-Resultado 'AVISO' 'Facial' "último mensaje del servicio: $($ultima[0])" 'Revisá que la cámara esté enchufada y que ningún otro programa la esté usando.'
+        } elseif ($ultima.Count) {
+            Add-Resultado 'INFO' 'Facial' "último mensaje del servicio: $($ultima[0])"
+        }
+    }
+    # El botón de la cámara del panel abre el programa pidiéndole la tarea a Windows: hace falta que el backend la conozca
+    # y tenga permiso para correrla (instalar-facial.ps1, paso 5)
+    $tareaEnConfig = $null
+    try { $tareaEnConfig = Get-SummitPropiedad -Ruta (Get-SummitRutaConfigApp $cfg) -Nombre 'FACIAL_TAREA_SERVICIO' } catch { }
+    $puedeCorrerla = $false
+    try {
+        $cuentaBackend = [string](Get-CimInstance -ClassName Win32_Service -Filter "Name='$($cfg.ServicioBackend)'" -ErrorAction Stop).StartName
+        if ($cuentaBackend -in @('LocalSystem', '.\LocalSystem', 'NT AUTHORITY\SYSTEM')) {
+            $puedeCorrerla = $true
+        } elseif ($cuentaBackend) {
+            $sidBackend = (New-Object Security.Principal.NTAccount($cuentaBackend)).Translate([Security.Principal.SecurityIdentifier]).Value
+            $planificador = New-Object -ComObject 'Schedule.Service'
+            $planificador.Connect()
+            $permisos = $planificador.GetFolder('\SUMMIT').GetTask($cfg.TareaCamara).GetSecurityDescriptor(4)
+            $puedeCorrerla = $permisos -like "*;;;$sidBackend)*"
+        }
+    } catch { }
+    if ($tareaEnConfig -and $puedeCorrerla) {
+        Add-Resultado 'OK' 'Facial' 'el botón de la cámara del panel puede abrir el programa si no está corriendo'
+    } else {
+        Add-Resultado 'AVISO' 'Facial' 'el botón de la cámara del panel prende y apaga la cámara, pero no puede abrir el programa si se cerró' 'Corré instalar-facial.ps1 -Actualizar como administrador: le da permiso al backend para pedir la tarea de la cámara.'
+    }
+    Add-Resultado 'INFO' 'Facial' 'FACIAL_CLAVE va dentro de cada copia de seguridad: restaurar-copia.ps1 la repone'
 }
 
 # --- Memoria y asistente de IA (opcional)

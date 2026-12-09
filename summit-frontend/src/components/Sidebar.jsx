@@ -47,7 +47,7 @@ const opcionActiva = (opciones, activePath) => opciones
   .sort((a, b) => b.path.length - a.path.length)[0]?.path;
 
 const Globito = ({ cantidad }) => (
-  <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center">
+  <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-acento-600 text-white text-xs font-bold flex items-center justify-center">
     {cantidad > 99 ? '99+' : cantidad}
   </span>
 );
@@ -56,8 +56,8 @@ const Opcion = ({ opcion, activa, contadores, onNavigate }) => {
   const Icono = opcion.icon;
   return (
     <NavLink to={opcion.path} onClick={onNavigate}
-      className={`w-full flex items-center gap-2.5 px-2.5 py-2 tactil:min-h-11 rounded-lg text-sm transition-colors ${activa ? 'text-blue-700 bg-blue-50 font-semibold shadow-[inset_3px_0_0_#cd7f32]' : 'text-slate-700 hover:bg-slate-100'}`}>
-      <Icono className={`w-4 h-4 shrink-0 ${activa ? 'text-blue-600' : 'text-slate-500'}`} />
+      className={`w-full flex items-center gap-2.5 px-2.5 py-2 tactil:min-h-11 rounded-lg text-sm transition-colors ${activa ? 'text-acento-700 bg-acento-50 font-semibold shadow-[inset_3px_0_0_var(--color-bronce-500)]' : 'text-slate-700 hover:bg-slate-100'}`}>
+      <Icono className={`w-4 h-4 shrink-0 ${activa ? 'text-acento-600' : 'text-slate-500'}`} />
       <span className="truncate">{opcion.text}</span>
       {opcion.contador && contadores[opcion.contador] > 0 && <Globito cantidad={contadores[opcion.contador]} />}
     </NavLink>
@@ -91,7 +91,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
         <NavLink
           to="/"
           onClick={alNavegar}
-          className={({isActive}) => `px-3 py-2.5 flex items-center gap-2.5 border-b border-slate-100 transition-colors ${isActive ? 'bg-blue-50/60 shadow-[inset_3px_0_0_#cd7f32]' : 'hover:bg-slate-50'}`}
+          className={({isActive}) => `px-3 py-2.5 flex items-center gap-2.5 border-b border-slate-100 transition-colors ${isActive ? 'bg-acento-50/60 shadow-[inset_3px_0_0_var(--color-bronce-500)]' : 'hover:bg-slate-50'}`}
         >
           <div className="w-7 h-7 bg-linear-to-br from-bordo-600 to-bordo-800 rounded-lg flex items-center justify-center shadow-xs">
             <LayoutDashboard className="w-4 h-4 text-bronce-300" />

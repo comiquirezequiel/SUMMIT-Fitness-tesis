@@ -54,8 +54,8 @@ const MetricasSocios = ({ periodo, graficos }) => {
       </FilaKpis>
 
       {hayVisitas && (
-        <p className="flex items-start gap-2 px-3 py-2 rounded-lg bg-blue-50/70 border border-blue-100 text-xs text-slate-700">
-          <Sparkles className="w-3.5 h-3.5 text-blue-500 shrink-0 mt-px" />
+        <p className="flex items-start gap-2 px-3 py-2 rounded-lg bg-acento-50/70 border border-acento-100 text-xs text-slate-700">
+          <Sparkles className="w-3.5 h-3.5 text-acento-500 shrink-0 mt-px" />
           <span>
             En promedio vienen <b>{decimal(ind.promedioDiario.valor)} personas por día abierto</b>.
             {diaPico.valor > 0 && <> Los <b>{DIAS_LARGOS[diaPico.clave]}</b> son los días con más gente</>}

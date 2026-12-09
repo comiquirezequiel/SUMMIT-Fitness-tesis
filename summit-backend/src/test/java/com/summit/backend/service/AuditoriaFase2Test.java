@@ -251,6 +251,25 @@ class AuditoriaFase2Test extends PruebaIntegracion {
     }
 
     @Test
+    void elBloqueoEsPorLugarSalvoQueLosFallosVenganDeMuchosLados() {
+        String email = "lugar" + System.nanoTime() + "@test.summit";
+        // Alguien prueba 5 contraseñas desde su celular: queda bloqueado ahí...
+        for (int i = 0; i < 5; i++) {
+            intentosDeLogin.anotarFallo(email, "192.168.1.77");
+        }
+        assertThat(intentosDeLogin.minutosDeEspera(email, "192.168.1.77")).isBetween(1L, 15L);
+        // ...pero el dueño de la cuenta sigue entrando desde recepción
+        assertThat(intentosDeLogin.minutosDeEspera(email, "192.168.1.50")).isZero();
+        // Con 20 fallos desde distintos lugares, la cuenta se bloquea en todas las PC
+        for (int i = 0; i < 15; i++) {
+            intentosDeLogin.anotarFallo(email, "10.0.0." + i);
+        }
+        assertThat(intentosDeLogin.minutosDeEspera(email, "192.168.1.50")).isBetween(1L, 15L);
+        intentosDeLogin.anotarExito(email, "192.168.1.50");
+        assertThat(intentosDeLogin.minutosDeEspera(email, "192.168.1.50")).isZero();
+    }
+
+    @Test
     void cerrarSesionDejaSinEfectoElToken() throws Exception {
         Usuario recepcion = usuario(Rol.RECEPCION);
         String token = token(recepcion);

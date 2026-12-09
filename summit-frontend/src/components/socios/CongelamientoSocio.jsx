@@ -66,7 +66,7 @@ const CongelamientoSocio = ({ socio, onCambio }) => {
     const pregunta = c.estado === 'PROGRAMADO'
       ? `¿Anular el congelamiento del ${formatFecha(c.desde)} al ${formatFecha(c.hasta)}? Se le descuentan los ${c.dias} días que se le habían sumado al vencimiento.`
       : '¿Terminar el congelamiento hoy? Se le descuentan del vencimiento los días que no usó y ya puede ingresar.';
-    if (!await confirmar(pregunta)) return;
+    if (!await confirmar(pregunta, { confirmar: c.estado === 'PROGRAMADO' ? 'Anular congelamiento' : 'Terminar hoy', cancelar: 'Volver' })) return;
     setProcesando(true);
     try {
       const r = await terminarCongelamiento(socio.idSocio, c.idCongelamiento);

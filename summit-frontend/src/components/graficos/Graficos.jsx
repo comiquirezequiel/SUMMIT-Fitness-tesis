@@ -146,7 +146,7 @@ export const GraficoLinea = ({ datos, alto = 260, color = SERIES[0], formatoValo
     <div ref={ref} className="relative" style={{ height: alto }}>
       {ancho > 0 && datos.length > 0 && (
         <svg width={ancho} height={alto} role="img" aria-label={descripcion} tabIndex={0}
-          className="outline-hidden focus-visible:ring-2 focus-visible:ring-blue-200 rounded-sm"
+          className="outline-hidden focus-visible:ring-2 focus-visible:ring-acento-200 rounded-sm"
           onPointerMove={mover} onPointerLeave={salir}
           onFocus={() => setActivo(a => a ?? ultimo)} onBlur={salir} onKeyDown={teclado}>
           {ticks.map(t => (

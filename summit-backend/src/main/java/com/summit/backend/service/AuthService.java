@@ -43,7 +43,15 @@ public class AuthService {
      * @throws BadCredentialsException si las credenciales son inválidas, la cuenta no está activa o es de un socio
      */
     public AuthResponse login(LoginRequest request) {
-        long espera = intentosDeLogin.minutosDeEspera(request.email());
+        return login(request, "");
+    }
+
+    /**
+     * Como {@link #login(LoginRequest)}, sabiendo desde qué PC (IP) se intenta: el bloqueo por contraseñas
+     * equivocadas es por cuenta y lugar (ver IntentosDeLogin).
+     */
+    public AuthResponse login(LoginRequest request, String ip) {
+        long espera = intentosDeLogin.minutosDeEspera(request.email(), ip);
         if (espera > 0) {
             throw new BadCredentialsException("Demasiados intentos fallidos con esta cuenta: probá de nuevo en "
                     + espera + (espera == 1 ? " minuto" : " minutos"));
@@ -56,10 +64,10 @@ public class AuthService {
         boolean coincide = passwordEncoder.matches(request.password(),
                 usuario != null ? usuario.getPassword() : hashDeRelleno());
         if (usuario == null || !coincide) {
-            intentosDeLogin.anotarFallo(request.email());
+            intentosDeLogin.anotarFallo(request.email(), ip);
             throw new BadCredentialsException("Credenciales inválidas");
         }
-        intentosDeLogin.anotarExito(request.email());
+        intentosDeLogin.anotarExito(request.email(), ip);
 
         if (usuario.getEstado() != EstadoUsuario.ACTIVO) {
             throw new BadCredentialsException("La cuenta está " + textoEstado(usuario.getEstado()) + ": comunicate con el administrador");
@@ -105,7 +113,6 @@ public class AuthService {
         return switch (estado) {
             case INACTIVO -> "inactiva";
             case PENDIENTE -> "pendiente de activación";
-            case SUSPENDIDO -> "suspendida";
             case CANCELADO -> "dada de baja";
             default -> estado.name().toLowerCase();
         };

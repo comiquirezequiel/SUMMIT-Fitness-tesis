@@ -32,11 +32,13 @@
 		Strict-Transport-Security "max-age=31536000"
 		# Política de seguridad de contenido: de dónde puede cargar scripts, imágenes y conexiones la app. Si alguna
 		# vez se colara un script ajeno, no podría ejecutarse ni mandar la sesión a otro lado.
-		# Arranca en modo "solo informar" (Report-Only): no bloquea nada, y lo que bloquearía aparece en la consola
-		# del navegador (F12). Para activarla: usar el sistema un día normal (cobro con tarjeta, PDF de una rutina,
-		# factura, GIF de ejercicios), confirmar que la consola no muestra avisos de "Content Security Policy" y
-		# cambiar el nombre del encabezado a Content-Security-Policy. Después, reiniciar SUMMIT-Web.
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://sdk.mercadopago.com https://http2.mlstatic.com; connect-src 'self' https://api.mercadopago.com https://*.mercadopago.com https://*.mercadolibre.com https://*.mlstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob: https://*.mercadopago.com https://*.mercadolibre.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# Bloquea (no solo informa). Se probó con el build: tablero, ingreso por DNI, cobro, PDF del comprobante, caja,
+		# clases y los videos de ejercicios, sin avisos en la consola. connect-src lleva data: porque la librería de
+		# los PDF carga su módulo WebAssembly desde un data: (no sale a ningún servidor). Si algo deja de andar, la
+		# consola del navegador (F12) muestra "Content Security Policy" con lo que se bloqueó: para volver al modo
+		# "solo informar" mientras se corrige, cambiar el nombre a Content-Security-Policy-Report-Only y reiniciar
+		# SUMMIT-Web. Pendiente de probar con Mercado Pago real (MP_TARJETA=MERCADO_PAGO): el formulario de tarjeta.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://sdk.mercadopago.com https://http2.mlstatic.com; connect-src 'self' data: https://api.mercadopago.com https://*.mercadopago.com https://*.mercadolibre.com https://*.mlstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob: https://*.mercadopago.com https://*.mercadolibre.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 
@@ -59,6 +61,14 @@
 	# pone sus propias reglas (no guardar nada)
 	@revisar not path /assets/* /api/* /ejercicios/* /gym-exercises/*
 	header @revisar Cache-Control "no-cache"
+
+	# Las rutas del servicio de la cámara no se publican en la red: la cámara corre en esta PC y le habla directo al
+	# backend (127.0.0.1:8080). Por acá se bajan los vectores faciales y se registran ingresos (el backend también las
+	# rechaza si no vienen de esta PC: DispositivoFacialFilter). Con la ruta escrita en el handle (y no con un matcher con
+	# nombre) Caddy lo ordena antes que /api/*, por ser la ruta más larga
+	handle /api/facial/dispositivo/* {
+		respond 404
+	}
 
 	# La API va al backend, que solo escucha en esta PC
 	handle /api/* {

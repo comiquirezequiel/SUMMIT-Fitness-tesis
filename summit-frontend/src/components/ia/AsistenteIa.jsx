@@ -88,10 +88,11 @@ const Apto = ({ apto }) => {
  * acciones: botones que decide quien lo usa (ej. "Usar estos datos" / "Descartar").
  *
  * Recibe el AnalisisCertificadoDTO del backend tal cual. El orden de la tarjeta es intencional:
- * 1) advertencias en rojo arriba (lo más importante: otra persona, no apto, vencido, fecha imposible, sin matrícula);
+ * 0) el aviso de que la IA puede equivocarse (arriba: se lee antes que los datos);
+ * 1) advertencias en rojo (lo más importante: otra persona, no apto, vencido, fecha imposible, sin matrícula);
  * 2) señales de un posible certificado falso, en naranja (las juzga la IA, por eso van aparte de las advertencias);
  * 3) de quién es el certificado y quién lo firma; 4) apto y fecha; 5) patologías; 6) indicaciones; 7) resumen;
- * 8) el aviso de que la IA puede equivocarse; 9) los botones de la pantalla que la usa.
+ * 8) los botones de la pantalla que la usa.
  */
 export const ResultadoAnalisis = ({ analisis, acciones }) => {
   // PARCIAL: ya están los datos críticos (los leyó el OCR); el médico, las patologías y las indicaciones
@@ -107,6 +108,12 @@ export const ResultadoAnalisis = ({ analisis, acciones }) => {
         {' · '}{analisis.modelo} · {analisis.segundos} s
       </p>
     </div>
+    {/* Aviso permanente, arriba de todo: se lee antes que los datos, cuando todavía no se decidió guardarlos. Son datos
+        de salud que alimentan las alertas de lesión de las rutinas */}
+    <p className="text-sm font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+      Lo propone la IA y puede equivocarse: comparalo con el certificado antes de guardarlo.
+    </p>
     {/* Advertencias calculadas por el backend (no por la IA). "?." por si el campo no viniera. */}
     {analisis.advertencias?.length > 0 && (
       <ul className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 space-y-1 text-rose-800 font-medium">
@@ -165,10 +172,6 @@ export const ResultadoAnalisis = ({ analisis, acciones }) => {
         <p className="text-slate-700">{analisis.resumen}</p>
       </div>
     )}
-    {/* Aviso permanente: recuerda que es una propuesta y que la decisión es de la persona. */}
-    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-      Lo propone la IA y puede equivocarse: comparalo con el certificado antes de guardarlo.
-    </p>
     {acciones && !parcial && <div className="flex flex-wrap justify-end gap-2">{acciones}</div>}
   </div>
   );

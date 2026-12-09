@@ -37,6 +37,24 @@ class PermisosTest extends PruebaIntegracion {
     }
 
     @Test
+    void elProfesorRecibeLaFichaDelSocioSinContactoNiCobros() throws Exception {
+        Usuario socio = socio();
+        String profesor = token(usuario(Rol.PROFESOR));
+        mvc.perform(get("/api/socios/" + socio.getIdUsuario()).header("Authorization", profesor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nombreCompleto").value(socio.getNombreCompleto()))
+                .andExpect(jsonPath("$.dni").value(socio.getDni()))
+                .andExpect(jsonPath("$.email").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.telefono").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(get("/api/socios").header("Authorization", profesor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.idSocio == " + socio.getIdUsuario() + ")].telefono").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
+        // Recepción sí ve el contacto
+        mvc.perform(get("/api/socios/" + socio.getIdUsuario()).header("Authorization", token(usuario(Rol.RECEPCION))))
+                .andExpect(jsonPath("$.telefono").value(socio.getTelefono()));
+    }
+
+    @Test
     void recepcionCobraYVeLaCajaPeroNoCambiaReglasNiImporta() throws Exception {
         String recepcion = token(usuario(Rol.RECEPCION));
         mvc.perform(get("/api/caja/turno").header("Authorization", recepcion)).andExpect(status().isOk());

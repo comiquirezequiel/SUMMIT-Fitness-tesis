@@ -33,7 +33,7 @@ class LimiteDeErrores extends Component {
             : 'Ocurrió un error inesperado. Lo que ya guardaste no se pierde. Volvé a cargar la página; si se repite, avisale al administrador.'}
         </p>
         <button type="button" onClick={() => window.location.reload()}
-          className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 tactil:min-h-11 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">
+          className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 tactil:min-h-11 text-sm font-semibold text-white bg-acento-600 hover:bg-acento-700 rounded-lg">
           <RefreshCw className="w-4 h-4" /> Volver a cargar
         </button>
       </div>

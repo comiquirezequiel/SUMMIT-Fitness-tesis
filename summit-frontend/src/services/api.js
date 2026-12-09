@@ -68,6 +68,55 @@ const pedir = async (path, options) => {
  * - Si no hay respuesta (sin conexión, o pasó el tiempo máximo), lanza un ErrorDeRed con el mensaje para mostrar.
  * Devuelve la Response igual que fetch: cada pantalla sigue usando response.ok y response.json().
  */
+/**
+ * Consulta que queda abierta hasta que el backend tiene algo nuevo o pasan esperaS() segundos (long polling), y vuelve a
+ * preguntar enseguida: el panel se entera al instante sin preguntar a cada rato. Solo con la pestaña visible: al
+ * ocultarse corta la consulta abierta (el navegador tiene pocas conexiones por servidor y las necesita el resto del
+ * panel) y retoma al volver. ruta() arma cada consulta; alRespuesta(datos) recibe cada respuesta; pausaMs() es cuánto
+ * esperar antes de la próxima (0: enseguida). Devuelve la función que la detiene.
+ */
+export const consultarSinParar = ({ ruta, esperaS, alRespuesta, pausaMs = () => 0 }) => {
+  let vigente = true;
+  let temporizador;
+  let control = null;
+
+  const vuelta = async () => {
+    let pausa = 500; // pestaña oculta: se vuelve a mirar en un rato, sin consultar
+    if (document.visibilityState === 'visible') {
+      control = new AbortController();
+      try {
+        const res = await apiFetch(ruta(), { tiempoMaximo: (esperaS() + 10) * 1000, signal: control.signal });
+        if (!vigente) return;
+        pausa = 1000; // un error (o un 429): no insistir enseguida
+        if (res.ok) {
+          alRespuesta(await res.json());
+          pausa = pausaMs();
+        }
+      } catch {
+        pausa = 1000; // sin conexión, o se cortó al ocultarse la pestaña
+      } finally {
+        control = null;
+      }
+    }
+    if (vigente) temporizador = setTimeout(vuelta, pausa);
+  };
+  const alCambiarVisibilidad = () => {
+    if (document.visibilityState === 'hidden') control?.abort();
+    else if (!control) {
+      clearTimeout(temporizador);
+      temporizador = setTimeout(vuelta, 0); // al volver, sin esperar el medio segundo
+    }
+  };
+  document.addEventListener('visibilitychange', alCambiarVisibilidad);
+  vuelta();
+  return () => {
+    vigente = false;
+    clearTimeout(temporizador);
+    control?.abort();
+    document.removeEventListener('visibilitychange', alCambiarVisibilidad);
+  };
+};
+
 export const apiFetch = async (path, options = {}) => {
   // Cambiar la propia contraseña es el único /auth que va con el token: para él, un 401 es una sesión vencida
   const esAuth = path.startsWith('/auth/') && path !== '/auth/password' && path !== '/auth/logout';

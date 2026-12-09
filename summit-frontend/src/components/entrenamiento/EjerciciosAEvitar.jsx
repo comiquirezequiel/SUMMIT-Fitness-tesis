@@ -98,7 +98,7 @@ const EjerciciosAEvitar = ({ idSocio, patologias = [], resumen = '', onCargados 
 
       {hayDetalle && (
         <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto}
-          className="text-xs font-semibold text-blue-700 hover:underline flex items-center gap-1 tactil:min-h-11">
+          className="text-xs font-semibold text-acento-700 hover:underline flex items-center gap-1 tactil:min-h-11">
           {abierto ? 'Ocultar detalle' : 'Ver detalle'}
           {!abierto && avisos.length > 0 && <span className="font-normal text-slate-500">· cuidados: {avisos.map(nombreAviso).join(', ')}</span>}
           <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${abierto ? 'rotate-180' : ''}`} />

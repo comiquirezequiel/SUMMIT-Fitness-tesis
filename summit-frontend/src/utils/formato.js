@@ -52,9 +52,17 @@ export const edad = (fechaNacimientoIso) => {
 };
 
 // Descarga un CSV que Excel abre bien en español (separador ";" y BOM UTF-8)
+// Una celda del CSV. Un texto que empieza con = + - @ (o tabulación / retorno) Excel lo toma como fórmula: un nombre o
+// una observación cargados así (a mano o desde una planilla importada) se ejecutarían al abrir el CSV. Con un apóstrofo
+// adelante, Excel lo muestra como texto. Los números (montos negativos) no se tocan: no son texto que alguien escribió.
+export const celdaCsv = (valor) => {
+  let texto = String(valor ?? '');
+  if (typeof valor === 'string' && /^[=+\-@\t\r]/.test(texto)) texto = `'${texto}`;
+  return `"${texto.replace(/"/g, '""')}"`;
+};
+
 export const descargarCsv = (nombreArchivo, columnas, filas) => {
-  const escapar = (valor) => `"${String(valor ?? '').replace(/"/g, '""')}"`;
-  const contenido = [columnas, ...filas].map(fila => fila.map(escapar).join(';')).join('\r\n');
+  const contenido = [columnas, ...filas].map(fila => fila.map(celdaCsv).join(';')).join('\r\n');
   const url = URL.createObjectURL(new Blob(['﻿' + contenido], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;

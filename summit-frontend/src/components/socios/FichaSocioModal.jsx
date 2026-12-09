@@ -8,6 +8,7 @@ import { apiFetch } from '../../services/api';
 import { subirFotoSocio, quitarFotoSocio } from '../../services/fotos';
 import DebitoSocio from '../debito/DebitoSocio';
 import CongelamientoSocio from './CongelamientoSocio';
+import IngresoFacialSocio from './IngresoFacialSocio';
 import CertificadoItem from './CertificadoItem';
 import { subirCertificado, validarArchivoApto } from '../../services/certificados';
 import { analizarArchivo } from '../../services/ia';
@@ -26,7 +27,7 @@ const Dato = ({ label, valor }) => (
 const Seccion = ({ icon: Icon, titulo, children }) => (
   <section className="space-y-3">
     <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2 border-b border-slate-100 pb-2">
-      <Icon className="w-4 h-4 text-blue-500" /> {titulo}
+      <Icon className="w-4 h-4 text-acento-500" /> {titulo}
     </h4>
     {children}
   </section>
@@ -66,8 +67,15 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
     return r;
   };
 
+  // El alta facial guardó la mejor captura como foto del socio: se lee la versión nueva
+  const releerFoto = async () => {
+    const res = await apiFetch(`/socios/${socio.idSocio}`).catch(() => null);
+    if (res?.ok) setFotoVersion((await res.json()).fotoVersion ?? null);
+    onActualizado?.();
+  };
+
   const quitarFoto = async () => {
-    if (!await confirmar('¿Quitar la foto? Recepción deja de verla en cada ingreso.')) return;
+    if (!await confirmar('¿Quitar la foto? Recepción deja de verla en cada ingreso.', { confirmar: 'Quitar foto' })) return;
     const r = await quitarFotoSocio(socio.idSocio);
     if (r.ok) {
       setFotoVersion(null);
@@ -173,7 +181,7 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
               {puedeEditar && (
                 <div className="flex sm:flex-col gap-2">
                   <button onClick={() => setSacandoFoto(true)}
-                    className="px-3 py-1.5 text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 flex items-center justify-center gap-1.5">
+                    className="px-3 py-1.5 text-xs font-semibold text-acento-600 bg-acento-50 border border-acento-200 rounded-lg hover:bg-acento-100 flex items-center justify-center gap-1.5">
                     <Camera className="w-3.5 h-3.5" /> {fotoVersion ? 'Cambiar foto' : 'Sacar foto'}
                   </button>
                   {fotoVersion && (
@@ -187,11 +195,12 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
             </div>
             <div className="flex-1 min-w-0 space-y-3">
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                <Dato label="Email" valor={socio.email} />
-                <Dato label="Teléfono" valor={socio.telefono} />
+                {/* El profesor recibe la ficha sin contacto ni domicilio (SocioResponseDTO.paraEntrenamiento) */}
+                {puedeEditar && <Dato label="Email" valor={socio.email} />}
+                {puedeEditar && <Dato label="Teléfono" valor={socio.telefono} />}
                 <Dato label="Nacimiento" valor={socio.fechaNacimiento && `${formatFecha(socio.fechaNacimiento)} (${anios} años)`} />
                 <Dato label="Género" valor={socio.genero} />
-                <Dato label="Domicilio" valor={[socio.domicilio, socio.ciudad].filter(Boolean).join(', ')} />
+                {puedeEditar && <Dato label="Domicilio" valor={[socio.domicilio, socio.ciudad].filter(Boolean).join(', ')} />}
                 <Dato label="Objetivo" valor={socio.objetivo} />
               </div>
               {socio.observaciones && <p className="text-sm text-slate-600 bg-slate-50 rounded-lg p-3">{socio.observaciones}</p>}
@@ -212,6 +221,7 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
           </div>
           {puedeEditar && <CongelamientoSocio socio={socio} onCambio={onActualizado} />}
           {puedeEditar && <DebitoSocio socio={socio} />}
+          {puedeEditar && <IngresoFacialSocio socio={socio} tieneFoto={Boolean(fotoVersion)} onFotoNueva={releerFoto} />}
         </Seccion>
 
         <Seccion icon={HeartPulse} titulo="Certificados médicos">
@@ -308,7 +318,9 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
                   <li key={i.idLog}>
                     <div className="flex justify-between gap-3">
                       <span className="text-slate-600">{formatFechaHora(i.fechaHora)}</span>
-                      {i.tipoEvento === 'INGRESO_EXCEPCION' ? (
+                      {i.resultado === 'ANULADO' ? (
+                        <span className="text-slate-500 font-medium line-through">Anulado</span>
+                      ) : i.tipoEvento === 'INGRESO_EXCEPCION' ? (
                         <span className="text-amber-700 font-medium">Por excepción</span>
                       ) : (
                         <span className={i.resultado === 'PERMITIDO' ? 'text-emerald-700 font-medium' : 'text-rose-700 font-medium'}>
@@ -316,9 +328,15 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
                         </span>
                       )}
                     </div>
-                    {i.tipoEvento === 'INGRESO_EXCEPCION' && (
+                    {i.tipoEvento === 'INGRESO_EXCEPCION' && i.resultado !== 'ANULADO' && (
                       <p className="text-xs text-slate-500 mt-0.5">
                         Autorizó {i.autorizadoPorNombre || 'recepción'}: {i.motivoExcepcion}
+                      </p>
+                    )}
+                    {i.resultado === 'ANULADO' && (
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Lo anuló {i.anuladoPorNombre || 'recepción'}{i.metodo === 'FACIAL' ? ' (reconocimiento facial)' : ''}
+                        {i.motivoAnulacion ? `: ${i.motivoAnulacion}` : ''}
                       </p>
                     )}
                   </li>

@@ -59,16 +59,16 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
       : '¿Volver a aprobar este certificado? Vuelve a habilitar el ingreso hasta su vencimiento.';
     // Se cargó como NO APTO: aprobarlo es decir que se había leído mal
     if (c.aptoDeclarado === false) {
-      if (await confirmar('Este certificado se cargó como NO APTO. ¿Confirmás que lo leíste y que el médico SÍ autoriza la actividad física?')) {
+      if (await confirmar('Este certificado se cargó como NO APTO. ¿Confirmás que lo leíste y que el médico SÍ autoriza la actividad física?', { confirmar: 'Sí, el médico autoriza', cancelar: 'Volver' })) {
         cambiarEstado('VIGENTE', undefined, true);
       }
       return;
     }
-    if (await confirmar(pregunta)) cambiarEstado('VIGENTE');
+    if (await confirmar(pregunta, { confirmar: pendiente ? 'Aprobar certificado' : 'Volver a aprobar' })) cambiarEstado('VIGENTE');
   };
 
   const dejarPendiente = async () => {
-    if (await confirmar('¿Dejarlo pendiente para que lo revise un profesor? El socio sigue pudiendo ingresar.')) cambiarEstado(PENDIENTE);
+    if (await confirmar('¿Dejarlo pendiente para que lo revise un profesor? El socio sigue pudiendo ingresar.', { confirmar: 'Dejar pendiente' })) cambiarEstado(PENDIENTE);
   };
 
   const analizar = async () => {
@@ -100,7 +100,7 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
         <div className="text-sm">
           <p className="font-semibold text-slate-800">
             Emitido {formatFecha(c.fechaEmision)} · vence {formatFecha(c.fechaVencimiento)}
-            {esActual && <span className={`${etiqueta} text-blue-600 bg-blue-50`}>ACTUAL</span>}
+            {esActual && <span className={`${etiqueta} text-acento-600 bg-acento-50`}>ACTUAL</span>}
             {pendiente && <span className={`${etiqueta} text-amber-700 bg-amber-50 border border-amber-200`}>PENDIENTE</span>}
             {rechazado && <span className={`${etiqueta} text-rose-700 bg-rose-50 border border-rose-200`}>RECHAZADO</span>}
           </p>
@@ -141,7 +141,7 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
             </BotonIa>
           )}
           <button type="button" onClick={verArchivo}
-            className={`${botonChico} text-blue-600 bg-blue-50 border border-blue-200 hover:bg-blue-100`}>
+            className={`${botonChico} text-acento-600 bg-acento-50 border border-acento-200 hover:bg-acento-100`}>
             <FileText className="w-3.5 h-3.5" /> Ver archivo
           </button>
           {revisa && !rechazado && (

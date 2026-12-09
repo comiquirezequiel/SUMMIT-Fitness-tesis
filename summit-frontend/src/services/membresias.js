@@ -63,7 +63,7 @@ export const MOTIVOS_CONGELAMIENTO = [
 export const textoMotivoCongelamiento = (valor) => MOTIVOS_CONGELAMIENTO.find(m => m.valor === valor)?.texto || valor;
 
 export const ESTADOS_CONGELAMIENTO = {
-  PROGRAMADO: { texto: 'Programado', clase: 'bg-blue-50 text-blue-700 border-blue-200' },
+  PROGRAMADO: { texto: 'Programado', clase: 'bg-acento-50 text-acento-700 border-acento-200' },
   EN_CURSO: { texto: 'En curso', clase: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
   TERMINADO: { texto: 'Terminado', clase: 'bg-slate-100 text-slate-600 border-slate-200' },
   ANULADO: { texto: 'Anulado', clase: 'bg-slate-50 text-slate-400 border-slate-200 line-through' },

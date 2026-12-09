@@ -27,7 +27,7 @@ const AvisoSesion = () => {
         Guardá lo que estés cargando: después vas a tener que volver a entrar con tu contraseña.
       </p>
       <button type="button" onClick={() => setCerrado(true)} aria-label="Cerrar el aviso"
-        className="p-1 -m-1 rounded-sm hover:bg-amber-100 shrink-0">
+        className="p-1 -m-1 tactil:p-3.5 tactil:-m-3 rounded-sm hover:bg-amber-100 shrink-0">
         <X className="w-4 h-4" />
       </button>
     </div>

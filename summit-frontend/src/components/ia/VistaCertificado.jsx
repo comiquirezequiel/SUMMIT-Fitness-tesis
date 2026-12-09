@@ -33,7 +33,7 @@ const VistaCertificado = ({ archivo }) => {
           <span className="truncate">Certificado original</span>
         </p>
         <a href={url} target="_blank" rel="noreferrer"
-          className="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1 shrink-0">
+          className="text-xs font-semibold text-acento-600 hover:underline flex items-center gap-1 shrink-0">
           Abrir en otra pestaña <ExternalLink className="w-3.5 h-3.5" />
         </a>
       </div>

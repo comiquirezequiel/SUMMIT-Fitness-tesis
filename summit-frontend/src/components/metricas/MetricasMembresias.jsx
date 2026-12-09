@@ -90,7 +90,7 @@ const MetricasMembresias = ({ graficos }) => {
               <>
                 <BarraApilada datos={estados} colores={COLORES_ESTADO} descripcion="Socios por estado de la membresía"
                   formatoValor={(v) => `${numero(v)} ${v === 1 ? 'socio' : 'socios'}`} />
-                <Link to="/socios/estado" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700">
+                <Link to="/socios/estado" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-acento-600 hover:text-acento-700">
                   Ver quiénes son <ArrowRight className="w-3 h-3" />
                 </Link>
               </>

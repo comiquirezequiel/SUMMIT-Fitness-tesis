@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Users, UserPlus, Save, Power, KeyRound } from 'lucide-react';
+import { Users, UserPlus, Save, Power, KeyRound, ScanFace } from 'lucide-react';
 import Modal from '../components/Modal';
 import Campo, { inputClass, botonPrimario, botonSecundario } from '../components/Campo';
 import Encabezado from '../components/Encabezado';
 import RestablecerPasswordModal from '../components/RestablecerPasswordModal';
+import IngresoFacialSocio from '../components/socios/IngresoFacialSocio';
 import { apiFetch } from '../services/api';
+import { estadoCamara } from '../services/facial';
 import { usuarioActual } from '../utils/formato';
 import { ESTADOS_USUARIO } from '../utils/constantes';
 import { confirmar } from '../utils/confirmar';
@@ -12,7 +14,7 @@ import { notificar } from '../utils/notificar';
 
 const ROLES = {
   ADMIN: { texto: 'Administrador', clase: 'bg-violet-50 text-violet-700 border-violet-200' },
-  RECEPCION: { texto: 'Recepción', clase: 'bg-blue-50 text-blue-700 border-blue-200' },
+  RECEPCION: { texto: 'Recepción', clase: 'bg-acento-50 text-acento-700 border-acento-200' },
   PROFESOR: { texto: 'Profesor', clase: 'bg-amber-50 text-amber-700 border-amber-200' },
 };
 
@@ -90,6 +92,8 @@ const AjustesEquipo = () => {
   const [error, setError] = useState('');
   const [modalAbierto, setModalAbierto] = useState(false);
   const [restableciendo, setRestableciendo] = useState(null); // miembro al que se le da una contraseña temporal
+  const [facial, setFacial] = useState(null); // profesor del que se ve el ingreso facial
+  const [hayFacial, setHayFacial] = useState(false); // el ingreso facial está prendido en este gimnasio
 
   const cargar = useCallback(async () => {
     try {
@@ -105,10 +109,16 @@ const AjustesEquipo = () => {
   }, []);
 
   useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => {
+    let vigente = true;
+    estadoCamara().then((camara) => { if (vigente) setHayFacial(camara !== null); });
+    return () => { vigente = false; };
+  }, []);
 
   const cambiarEstado = async (m) => {
     const activo = m.estado === 'ACTIVO';
-    if (activo && !await confirmar(`¿Desactivar a ${m.nombreCompleto}? No podrá iniciar sesión.`)) return;
+    const borraCara = hayFacial && m.rol === 'PROFESOR' ? ' Si marca con la cara, también se borran sus datos faciales.' : '';
+    if (activo && !await confirmar(`¿Desactivar a ${m.nombreCompleto}? No podrá iniciar sesión.${borraCara}`, { confirmar: 'Desactivar' })) return;
     const res = activo
       ? await apiFetch(`/usuarios/${m.idUsuario}`, { method: 'DELETE' })
       : await apiFetch(`/usuarios/${m.idUsuario}/activar`, { method: 'PATCH' });
@@ -182,9 +192,16 @@ const AjustesEquipo = () => {
                     </td>
                     {esAdmin && (
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        {hayFacial && m.rol === 'PROFESOR' && m.estado === 'ACTIVO' && (
+                          <button onClick={() => setFacial(m)} title="Ingreso facial: marcar la entrada y la salida con la cara"
+                            aria-label={`Ingreso facial de ${m.nombreCompleto}`}
+                            className="mr-2 p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-violet-700 hover:border-violet-200 transition-colors">
+                            <ScanFace className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        )}
                         {!esYo && (
                           <button onClick={() => setRestableciendo(m)} title="Restablecer contraseña"
-                            className="mr-2 p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-blue-600 hover:border-blue-200 transition-colors">
+                            className="mr-2 p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-acento-600 hover:border-acento-200 transition-colors">
                             <KeyRound className="w-4 h-4" />
                           </button>
                         )}
@@ -205,6 +222,18 @@ const AjustesEquipo = () => {
       </div>
 
       {modalAbierto && <NuevoMiembroModal onClose={() => setModalAbierto(false)} onGuardado={() => { setModalAbierto(false); cargar(); }} />}
+      {facial && (
+        <Modal titulo="Ingreso facial" subtitulo={facial.nombreCompleto} onClose={() => setFacial(null)}
+          pie={<button type="button" onClick={() => setFacial(null)} className={botonSecundario}>Cerrar</button>}>
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">
+              Cuando la cámara de recepción lo reconoce, marca su entrada; la próxima vez, su salida. Con el DNI sigue
+              funcionando igual. Si la cámara lo confunde, recepción lo anula en el momento.
+            </p>
+            <IngresoFacialSocio profesor socio={{ idSocio: facial.idUsuario, nombreCompleto: facial.nombreCompleto }} />
+          </div>
+        </Modal>
+      )}
       {restableciendo && (
         <RestablecerPasswordModal nombre={restableciendo.nombreCompleto} ruta={`/usuarios/${restableciendo.idUsuario}`}
           onClose={() => setRestableciendo(null)} onListo={cargar} />

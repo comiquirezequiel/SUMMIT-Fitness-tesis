@@ -90,13 +90,13 @@ const ImportarSocios = () => {
 
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-4 space-y-3">
         <div className="text-sm text-slate-600 space-y-1">
-          <p><span className="font-semibold text-slate-800">Columnas obligatorias:</span> Nombre y apellido (o Nombre y Apellido por separado), DNI y Email.</p>
-          <p><span className="font-semibold text-slate-800">Opcionales:</span> Teléfono, Fecha de nacimiento, Género, Domicilio, Ciudad, Objetivo y Observaciones. Con <span className="font-semibold">Plan</span> (el nombre de uno de tus planes) y <span className="font-semibold">Vence</span> (la fecha), el socio queda con su membresía hasta ese día, sin cobro.</p>
+          <p><span className="font-semibold text-slate-800">Columnas obligatorias:</span> Nombre y apellido (o Nombre y Apellido por separado) y DNI.</p>
+          <p><span className="font-semibold text-slate-800">Opcionales:</span> Email, Teléfono, Fecha de nacimiento, Género, Domicilio, Ciudad, Objetivo y Observaciones. Con <span className="font-semibold">Plan</span> (el nombre de uno de tus planes) y <span className="font-semibold">Vence</span> (la fecha), el socio queda con su membresía hasta ese día, sin cobro.</p>
           <p>Un DNI que ya está registrado no se modifica.</p>
         </div>
         <input ref={entrada} type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => elegir(e.target.files?.[0])} />
         <button onClick={() => entrada.current?.click()} disabled={importando}
-          className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white px-4 py-1.5 rounded-lg text-sm font-semibold flex items-center gap-2">
+          className="bg-acento-600 hover:bg-acento-700 disabled:bg-acento-300 text-white px-4 py-1.5 rounded-lg text-sm font-semibold flex items-center gap-2">
           <Upload className="w-4 h-4" /> {archivo ? 'Elegir otra planilla' : 'Elegir la planilla'}
         </button>
         {archivo && <p className="text-sm text-slate-500">Archivo: <span className="font-medium text-slate-700">{archivo}</span></p>}

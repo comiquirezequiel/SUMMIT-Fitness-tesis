@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { apiFetch, pedirJson, conJson } from './api';
 
 export const TIPOS_APTO = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+// Igual que ArchivoService.MAX_MB_DOCUMENTO en el backend
 export const MAX_MB_APTO = 5;
 
 // Validación previa en el navegador (el backend vuelve a validar el contenido real del archivo)

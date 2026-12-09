@@ -47,6 +47,7 @@ public class AsistenciaService {
     private final FotoSocioService fotoSocioService;
     private final CongelamientoService congelamientoService;
     private final AsistenciaPersonalService asistenciaPersonalService;
+    private final PlantillaFacialRepository plantillaFacialRepository;
 
     // Con cuántos días de anticipación se avisa que algo está por vencer
     private static final int DIAS_AVISO_CUOTA = 7;
@@ -157,7 +158,20 @@ public class AsistenciaService {
             // Personal del gimnasio: cada paso por recepción es su entrada o su salida
             return asistenciaPersonalService.ficharEnRecepcion(usuario);
         }
-        return validarAccesoInterno(usuario, idLogAnterior);
+        return validarAccesoInterno(usuario, idLogAnterior, MetodoIngreso.DNI, null);
+    }
+
+    /**
+     * Ingreso por reconocimiento facial (ReconocimientoFacialService): lo mismo que con el DNI, y el registro queda con el
+     * método y la similitud con que se lo reconoció. Un socio pasa por las mismas reglas; el paso de un profesor es la
+     * entrada o la salida de su turno. El resto del personal marca con el DNI.
+     */
+    public CheckInResponse verificarAccesoFacial(Usuario persona, double puntaje) {
+        return switch (persona.getRol()) {
+            case SOCIO -> validarAccesoInterno(persona, null, MetodoIngreso.FACIAL, puntaje);
+            case PROFESOR -> asistenciaPersonalService.ficharPorCamara(persona, puntaje);
+            default -> throw new IllegalStateException("El ingreso facial es para los socios y los profesores");
+        };
     }
 
     /**
@@ -220,16 +234,23 @@ public class AsistenciaService {
      * Evalúa las reglas, arma la ficha del monitor de recepción y registra el intento en el log (o actualiza el intento
      * denegado que se está volviendo a verificar).
      */
-    private CheckInResponse validarAccesoInterno(Usuario usuario, Long idLogAnterior) {
+    // Un intento que se vuelve a verificar conserva cómo llegó el socio (por ejemplo, lo reconoció la cámara, tenía la
+    // cuota vencida y recepción le cobró y lo verificó con el DNI)
+    private CheckInResponse validarAccesoInterno(Usuario usuario, Long idLogAnterior, MetodoIngreso metodo,
+                                                 Double puntaje) {
         EvaluacionAcceso evaluacion = evaluarAcceso(usuario);
         CheckInResponse respuesta = fichaRecepcion(evaluacion);
         LogAsistencia intento = intentoDenegado(usuario, idLogAnterior)
                 .orElseGet(() -> LogAsistencia.builder()
                         .usuario(usuario)
                         .tipoEvento(TipoEventoAsistencia.INGRESO_MOLINETE)
+                        .metodo(metodo)
+                        .puntajeFacial(puntaje)
                         .build());
         intento.setResultado(evaluacion.resultado());
         respuesta.setIdLog(logAsistenciaRepository.save(intento).getIdLog());
+        respuesta.setMetodo(intento.getMetodo().name());
+        respuesta.setPuntajeFacial(intento.getPuntajeFacial());
         return respuesta;
     }
 
@@ -405,8 +426,8 @@ public class AsistenciaService {
      * Ingreso por excepción: recepción deja pasar a un socio con la cuota vencida o sin días de su plan esta semana
      * (ej. "pagó por transferencia y todavía no se acreditó"). Queda registrado quién lo autorizó y por qué.
      *
-     * <p>Nunca se puede con el apto médico vencido o faltante (es una exigencia legal) ni con la cuenta inactiva,
-     * suspendida o dada de baja. El registro queda como PERMITIDO: cuenta como visita y como día usado de la
+     * <p>Nunca se puede con el apto médico vencido o faltante (es una exigencia legal) ni con la cuenta inactiva
+     * o dada de baja. El registro queda como PERMITIDO: cuenta como visita y como día usado de la
      * semana, igual que cualquier ingreso.</p>
      *
      * <p>idLog es el intento denegado de la ficha que recepción tiene en pantalla: ese mismo registro pasa a ser el
@@ -457,6 +478,8 @@ public class AsistenciaService {
 
         CheckInResponse respuesta = fichaRecepcion(evaluacion);
         respuesta.setIdLog(ingreso.getIdLog());
+        respuesta.setMetodo(ingreso.getMetodo().name());
+        respuesta.setPuntajeFacial(ingreso.getPuntajeFacial());
         // Lo que faltaba pasa a ser un aviso: el ingreso quedó permitido por excepción
         respuesta.getAvisos().addAll(0, respuesta.getFaltas());
         respuesta.getFaltas().clear();
@@ -466,6 +489,46 @@ public class AsistenciaService {
         respuesta.setMensaje("Ingreso por excepción autorizado por "
                 + (autorizante != null ? autorizante.getNombreCompleto() : "recepción") + ": " + motivoLimpio);
         return respuesta;
+    }
+
+    public record AnulacionDTO(Long idLog, Long idUsuario, String nombre, boolean lecturaFacialBorrada) {}
+
+    /**
+     * Recepción anula un ingreso de hoy: por ejemplo, la cámara reconoció mal a la persona, o se cargó el DNI de otro.
+     * Pasa a ANULADO, así no cuenta como día usado de la semana ni en los ingresos del día, y queda quién, cuándo y por
+     * qué. Si fue un reconocimiento facial que se había guardado como lectura reciente del socio, esa lectura se borra:
+     * si no, la cámara aprendería del error.
+     *
+     * <p>Solo ingresos de socios y del día: un día anterior ya puede haber decidido otros ingresos de la semana. El paso
+     * del personal se corrige en Asistencia del personal.</p>
+     */
+    @Transactional
+    public AnulacionDTO anularIngreso(Long idLog, String motivo, String emailQuien) {
+        LogAsistencia log = logAsistenciaRepository.findById(idLog)
+                .orElseThrow(() -> new NoSuchElementException("No existe el ingreso " + idLog));
+        Usuario socio = log.getUsuario();
+        if (socio.getRol() != Rol.SOCIO || log.getTipoEvento() == TipoEventoAsistencia.CHECKOUT) {
+            throw new IllegalStateException("Los pasos del personal se corrigen en Asistencia del personal");
+        }
+        if (log.getResultado() == ResultadoAsistencia.ANULADO) {
+            throw new IllegalStateException("Ese ingreso ya estaba anulado");
+        }
+        if (!log.getFechaHora().toLocalDate().equals(LocalDate.now())) {
+            throw new IllegalStateException("Solo se pueden anular los ingresos de hoy");
+        }
+        String motivoLimpio = motivo == null || motivo.isBlank() ? null : motivo.trim();
+        if (motivoLimpio != null && motivoLimpio.length() > 200) {
+            throw new IllegalArgumentException("El motivo no puede superar los 200 caracteres");
+        }
+        log.setResultadoAnulado(log.getResultado());
+        log.setResultado(ResultadoAsistencia.ANULADO);
+        log.setAnuladoPor(usuarioRepository.findByEmail(emailQuien).orElse(null));
+        log.setFechaAnulacion(LocalDateTime.now());
+        log.setMotivoAnulacion(motivoLimpio);
+        logAsistenciaRepository.save(log);
+        boolean lecturaBorrada = log.getMetodo() == MetodoIngreso.FACIAL
+                && plantillaFacialRepository.borrarDelIngreso(idLog) > 0;
+        return new AnulacionDTO(idLog, socio.getIdUsuario(), socio.getNombreCompleto(), lecturaBorrada);
     }
 
     // Faltas que recepción puede perdonar: la deuda o los días del plan. El apto médico y la cuenta, nunca.
@@ -506,7 +569,6 @@ public class AsistenciaService {
             case ACTIVO -> "activa";
             case INACTIVO -> "inactiva";
             case PENDIENTE -> "pendiente de activación";
-            case SUSPENDIDO -> "suspendida";
             case CANCELADO -> "dada de baja";
         };
     }

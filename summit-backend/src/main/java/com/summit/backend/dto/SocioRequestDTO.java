@@ -18,8 +18,9 @@ public record SocioRequestDTO(
         @Size(min = 3, max = 100, message = "El nombre debe tener entre 3 y 100 caracteres")
         String nombreCompleto,
 
-        @NotBlank(message = "El email es obligatorio")
+        // Opcional: el alta no lo pide (los socios no entran al sistema). Sirve, por ejemplo, para el débito automático
         @Email(message = "Formato de email inválido")
+        @Size(max = 100, message = "El email no puede exceder 100 caracteres")
         String email,
 
         @Size(max = 25, message = "El teléfono no puede exceder 25 caracteres")

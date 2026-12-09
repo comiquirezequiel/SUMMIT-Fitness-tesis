@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Calendar } from 'lucide-react';
-import Paginador from './Paginador';
+import Paginador from '../Paginador';
 import { anularGasto, listarGastos, textoCategoriaGasto } from '../../services/caja';
 import { formatFecha, formatHora, formatMoneda } from '../../utils/formato';
 import { textoMetodoPago } from '../../utils/constantes';

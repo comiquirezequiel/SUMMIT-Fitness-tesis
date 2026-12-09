@@ -29,8 +29,9 @@ public class AuthController {
     private final PasarelaTarjeta pasarelaTarjeta;
 
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
+    public AuthResponse login(@Valid @RequestBody LoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        // La IP real: detrás de Caddy, Tomcat la toma del encabezado solo si viene del proxy local (forward-headers-strategy)
+        return authService.login(request, http.getRemoteAddr());
     }
 
     /**

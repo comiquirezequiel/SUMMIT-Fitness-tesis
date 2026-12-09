@@ -37,7 +37,7 @@ const DetalleCobro = ({ presupuesto, calculando, error, bonificarMatricula, onBo
           </Fila>
           <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer">
             <input type="checkbox" checked={bonificarMatricula} onChange={e => onBonificarMatricula(e.target.checked)}
-              className="w-3.5 h-3.5 accent-blue-600" />
+              className="w-3.5 h-3.5 accent-acento-600" />
             Bonificar la matrícula (no cobrarla)
           </label>
         </div>

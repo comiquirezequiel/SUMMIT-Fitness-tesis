@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import {
   LayoutDashboard, Users, UserPlus, UserCheck, UserX, CalendarClock, DollarSign, AlertTriangle, Calendar, Activity, Clock, CheckCircle, XCircle,
+  ScanFace, IdCard, Undo2,
 } from 'lucide-react';
 import Encabezado from '../components/Encabezado';
 import Esqueleto from '../components/Esqueleto';
@@ -13,11 +14,27 @@ import CobroRapido from '../components/socios/CobroRapido';
 import FichaSocioModal from '../components/socios/FichaSocioModal';
 import EditarSocioModal from '../components/socios/EditarSocioModal';
 import { apiFetch } from '../services/api';
+import { anularIngreso } from '../services/asistencia';
 import { formatHora, usuarioActual } from '../utils/formato';
 import { notificar } from '../utils/notificar';
 import { resultadoIngreso } from '../utils/constantes';
 
 const ROLES = { ADMIN: 'Administración', RECEPCION: 'Recepción' };
+
+// Cómo entró: la cara (lo reconoció la cámara: compará la foto con la persona) o la tarjetita del DNI
+const METODOS = {
+  FACIAL: { Icono: ScanFace, texto: 'Por la cámara: compará la foto con la persona', clase: 'text-violet-700 bg-violet-50' },
+  DNI: { Icono: IdCard, texto: 'Con el DNI', clase: 'text-slate-500 bg-slate-100' },
+};
+const MetodoIngreso = ({ metodo }) => {
+  const m = METODOS[metodo] || METODOS.DNI;
+  return (
+    <span title={m.texto} className={`inline-flex items-center justify-center w-5 h-5 rounded-sm shrink-0 ${m.clase}`}>
+      <m.Icono className="w-3.5 h-3.5" aria-hidden="true" />
+      <span className="sr-only">{m.texto}</span>
+    </span>
+  );
+};
 const ACTUALIZAR_CADA_MS = 30000;
 
 // Un número del día en una línea: "23 ingresos hoy"
@@ -31,7 +48,7 @@ const Cifra = ({ icon: Icon, valor, texto, color = 'text-slate-500' }) => (
 // Cada uno con su color; alerta (hay membresías por vencer) lo resalta con un anillo
 const TONOS_RESUMEN = {
   verde: { caja: 'bg-emerald-50 border-emerald-200', icono: 'bg-exito', numero: 'text-emerald-700' },
-  azul: { caja: 'bg-blue-50 border-blue-200', icono: 'bg-blue-500', numero: 'text-blue-700' },
+  azul: { caja: 'bg-acento-50 border-acento-200', icono: 'bg-acento-500', numero: 'text-acento-700' },
   ambar: { caja: 'bg-amber-50 border-amber-200', icono: 'bg-alerta', numero: 'text-amber-700' },
   gris: { caja: 'bg-slate-100 border-slate-200', icono: 'bg-slate-500', numero: 'text-slate-700' },
 };
@@ -125,6 +142,22 @@ const Dashboard = () => {
     if (socio) setFicha(socio);
   };
 
+  // Desde la actividad: la cámara reconoció mal a alguien que ya pasó, o se cargó el DNI equivocado. Se anula de una y
+  // la fila desaparece (no fue un ingreso)
+  const [anulando, setAnulando] = useState(null); // idLog de la fila que se está anulando
+  const anularDesdeActividad = async (ingreso) => {
+    setAnulando(ingreso.idLog);
+    try {
+      await anularIngreso(ingreso);
+      setIngresos((lista) => lista.filter((i) => i.idLog !== ingreso.idLog));
+      cargarDatos();
+    } catch (err) {
+      notificar.error(err.message);
+    } finally {
+      setAnulando(null);
+    }
+  };
+
   const filtro = busqueda.trim().toLowerCase();
   const ingresosFiltrados = ingresos.filter(i =>
     !filtro || i.nombre.toLowerCase().includes(filtro) || i.dni.includes(filtro));
@@ -158,7 +191,7 @@ const Dashboard = () => {
           <ControlAcceso onIngreso={cargarDatos} acciones={(
             <>
               <button type="button" onClick={() => navigate('/socios/nuevo')}
-                className="px-3 py-1.5 tactil:min-h-11 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors">
+                className="px-3 py-1.5 tactil:min-h-11 rounded-lg bg-acento-600 hover:bg-acento-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors">
                 <UserPlus className="w-4 h-4" /> Nuevo socio
               </button>
               <button type="button" onClick={() => setCobro({})}
@@ -214,7 +247,7 @@ const Dashboard = () => {
                     const res = resultadoIngreso(ingreso.resultado);
                     const esUltimo = ingreso.idLog === ultimo;
                     return (
-                      <tr key={ingreso.idLog} className={`transition-colors ${esUltimo ? 'bg-blue-50/60' : 'hover:bg-slate-50'}`}>
+                      <tr key={ingreso.idLog} className={`transition-colors ${esUltimo ? 'bg-acento-50/60' : 'hover:bg-slate-50'}`}>
                         <td className="px-3 py-1.5 text-slate-600 font-medium tabular-nums">{formatHora(ingreso.fechaHora)}</td>
                         <td className="px-3 py-1.5 text-slate-800 font-medium whitespace-normal">
                           <div className="flex items-center gap-2">
@@ -223,20 +256,35 @@ const Dashboard = () => {
                             {ingreso.rol === 'SOCIO' ? (
                               <button type="button" onClick={() => abrirFicha(ingreso)} disabled={abriendo === ingreso.idLog}
                                 title="Ver la ficha completa del socio"
-                                className="font-medium text-slate-800 hover:text-blue-600 hover:underline underline-offset-2 disabled:opacity-60 disabled:cursor-wait">
+                                className="font-medium text-slate-800 hover:text-acento-600 hover:underline underline-offset-2 disabled:opacity-60 disabled:cursor-wait">
                                 {ingreso.nombre}
                               </button>
                             ) : <span>{ingreso.nombre}</span>}
-                            {ingreso.rol !== 'SOCIO' && <span className="text-xs font-bold text-blue-600 bg-blue-50 px-1 py-px rounded-sm">PERSONAL</span>}
+                            {ingreso.rol !== 'SOCIO' && <span className="text-xs font-bold text-acento-600 bg-acento-50 px-1 py-px rounded-sm">PERSONAL</span>}
+                            <MetodoIngreso metodo={ingreso.metodo} />
                             {esUltimo && <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1 py-px rounded-sm">ÚLTIMO</span>}
                           </div>
                         </td>
                         <td className="px-3 py-1.5 text-slate-500 tabular-nums">{ingreso.dni}</td>
                         <td className="px-3 py-1.5">
-                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-semibold border ${res.clase}`}>
-                            {ingreso.resultado === 'PERMITIDO' ? <CheckCircle className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                            {res.texto}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-semibold border ${res.clase}`}>
+                              {ingreso.resultado === 'PERMITIDO' ? <CheckCircle className="w-3 h-3" />
+                                : ingreso.resultado === 'ANULADO' ? <XCircle className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                              {res.texto}
+                            </span>
+                            {/* Del personal, solo lo que tomó la cámara (un profesor mal reconocido) y en los primeros minutos */}
+                            {(ingreso.rol === 'SOCIO' || ingreso.metodo === 'FACIAL') && ingreso.resultado !== 'ANULADO' && (
+                              <button type="button" onClick={() => anularDesdeActividad(ingreso)} disabled={anulando === ingreso.idLog}
+                                title={ingreso.rol === 'SOCIO'
+                                  ? 'Anular este ingreso: desaparece de la lista y no le cuenta como día (por ejemplo, la cámara reconoció a otra persona)'
+                                  : 'Anular esta entrada: la cámara reconoció a otra persona (solo en los primeros 15 minutos)'}
+                                aria-label={`Anular el ingreso de ${ingreso.nombre}`}
+                                className="p-1 tactil:p-2.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-40">
+                                <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

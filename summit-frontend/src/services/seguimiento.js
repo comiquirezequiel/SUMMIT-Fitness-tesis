@@ -21,7 +21,7 @@ export const TIPOS_TAREA = {
   CUOTA_VENCIDA: { texto: 'Cuota vencida', clase: 'bg-rose-50 text-rose-700 border-rose-200' },
   APTO_POR_VENCER: { texto: 'Apto por vencer', clase: 'bg-violet-50 text-violet-700 border-violet-200' },
   INACTIVO: { texto: 'No viene', clase: 'bg-orange-50 text-orange-700 border-orange-200' },
-  MANUAL: { texto: 'Tarea', clase: 'bg-blue-50 text-blue-700 border-blue-200' },
+  MANUAL: { texto: 'Tarea', clase: 'bg-acento-50 text-acento-700 border-acento-200' },
 };
 
 export const CANALES = [

@@ -161,7 +161,7 @@ const EntrenamientoPlanes = () => {
   const desactivar = async (fila) => {
     const { rutina, socio } = fila;
     if (!await confirmar(`¿Desactivar la rutina "${rutina.nombre}" de ${socio.nombreCompleto}?\n\n`
-      + 'No se borra: queda guardada como inactiva.')) return;
+      + 'No se borra: queda guardada como inactiva.', { confirmar: 'Desactivar rutina' })) return;
     setDesactivando(rutina.idRutina);
     const r = await enviarJson(`/rutinas/${rutina.idRutina}`, 'DELETE');
     setDesactivando(null);
@@ -194,7 +194,7 @@ const EntrenamientoPlanes = () => {
         <div className="flex justify-end">
           <button onClick={() => abrirConstructor({ nueva: '1', socio: String(socio.idSocio) })}
             title="Abre el constructor: ahí se puede partir de una rutina predeterminada"
-            className={`${boton} border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 whitespace-nowrap`}>
+            className={`${boton} border-acento-200 text-acento-700 bg-acento-50 hover:bg-acento-100 whitespace-nowrap`}>
             <Plus className="w-3.5 h-3.5" /> Asignar rutina
           </button>
         </div>
@@ -207,7 +207,7 @@ const EntrenamientoPlanes = () => {
         </button>
         {puedeEditar && (
           <button onClick={() => abrirConstructor({ rutina: String(rutina.idRutina) })}
-            className={`${boton} border-blue-200 text-blue-700 hover:bg-blue-50`}>
+            className={`${boton} border-acento-200 text-acento-700 hover:bg-acento-50`}>
             <Pencil className="w-3.5 h-3.5" /> Editar
           </button>
         )}
@@ -236,7 +236,7 @@ const EntrenamientoPlanes = () => {
 
       <div className="grid grid-cols-2 gap-2">
         <StatCard title="Rutinas activas" value={cargando ? '…' : String(conteo.CON)} icon={ClipboardList}
-          iconColor="text-blue-500" iconBg="bg-blue-50" subtitle="Una por socio" />
+          iconColor="text-acento-500" iconBg="bg-acento-50" subtitle="Una por socio" />
         <StatCard title="Socios sin rutina" value={cargando ? '…' : String(conteo.SIN)} icon={UserX}
           iconColor="text-slate-500" iconBg="bg-slate-100" subtitle="Socios activos" />
       </div>
@@ -298,7 +298,10 @@ const EntrenamientoPlanes = () => {
         ) : cargando && filas.length === 0 ? (
           <Cargando texto="Cargando rutinas..." />
         ) : visibles.length === 0 ? (
-          <Vacio icono={ClipboardList} titulo={filas.length === 0 ? 'Todavía no hay socios activos ni rutinas.' : 'Ningún socio coincide con el filtro.'}>
+          <Vacio icono={ClipboardList} titulo={filas.length === 0 ? 'Todavía no hay socios activos ni rutinas.' : 'Ningún socio coincide con el filtro.'}
+            accion={filas.length > 0
+              ? { texto: 'Limpiar búsqueda y filtro', onClick: () => { setBusqueda(''); setFiltro('TODOS'); } }
+              : puedeEditar ? { texto: 'Nueva rutina', onClick: () => abrirConstructor({ nueva: '1' }) } : undefined}>
             {filas.length > 0 && 'Probá con otra búsqueda u otro filtro.'}
           </Vacio>
         ) : (

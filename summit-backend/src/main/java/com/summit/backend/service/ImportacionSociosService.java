@@ -59,8 +59,14 @@ public class ImportacionSociosService {
             Integer numero = fila.numero() != null ? fila.numero() : i + 1;
             try {
                 resultados.add(importarFila(fila, numero, planes, dnisVistos, emailsVistos));
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                // Otra persona registró ese DNI o email mientras se importaba: el texto de la base no se muestra
+                resultados.add(error(numero, "Ese DNI o email lo acaba de registrar otra persona: revisá esta fila"));
             } catch (RuntimeException e) {
-                resultados.add(new ImportacionSociosDTO.Resultado(numero, "ERROR", String.valueOf(e.getMessage()), null, null));
+                // Los mensajes de SUMMIT (por ejemplo, "El email ya se encuentra registrado") se muestran; los de una
+                // librería, no (GlobalExceptionHandler.mensajeParaElUsuario)
+                resultados.add(error(numero, com.summit.backend.config.GlobalExceptionHandler.mensajeParaElUsuario(e,
+                        "No se pudo importar esta fila: revisá sus datos")));
             }
         }
         return resultados;
@@ -88,12 +94,15 @@ public class ImportacionSociosService {
         if (!problemas.isEmpty()) {
             return error(numero, String.join(" · ", problemas));
         }
-        if (emailsVistos.containsKey(email)) {
-            return error(numero, "El email está repetido en la planilla (fila " + emailsVistos.get(email) + ")");
-        }
-        emailsVistos.put(email, numero);
-        if (usuarioRepository.existsByEmail(email)) {
-            return error(numero, "El email ya lo usa otra persona registrada");
+        // El email es opcional: las filas sin email no se comparan entre sí
+        if (!email.isEmpty()) {
+            if (emailsVistos.containsKey(email)) {
+                return error(numero, "El email está repetido en la planilla (fila " + emailsVistos.get(email) + ")");
+            }
+            emailsVistos.put(email, numero);
+            if (usuarioRepository.existsByEmail(email)) {
+                return error(numero, "El email ya lo usa otra persona registrada");
+            }
         }
 
         // Membresía (opcional): con plan y vencimiento

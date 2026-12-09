@@ -1,11 +1,25 @@
 /* Updated for mobile */
-@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Inter:wght@300;400;500&display=swap');
+/* Letra de los títulos: Barlow Condensed, la misma de los PDF (archivos del proyecto). Antes se bajaba Rajdhani e Inter
+   de Google Fonts: sin internet en el gimnasio no cargaban, Google recibía la IP de cada puesto y la política de
+   seguridad de contenido (CSP, que solo deja cargar estilos de la propia app) rompía la pantalla de Ejercicios. */
+@font-face {
+    font-family: 'Barlow Condensed';
+    font-weight: 600;
+    font-display: swap;
+    src: url('./pdf/fuentes/BarlowCondensed-SemiBold.ttf') format('truetype');
+}
+@font-face {
+    font-family: 'Barlow Condensed';
+    font-weight: 700;
+    font-display: swap;
+    src: url('./pdf/fuentes/BarlowCondensed-Bold.ttf') format('truetype');
+}
 
 /* ─────────────────────────────────────────────
    CONTENEDOR CATÁLOGO (colores de la app: con el modo oscuro, var(--color-*) cambia solo)
 ───────────────────────────────────────────── */
 .catalogo-humano-wrapper {
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: inherit;
     background-color: var(--color-white, #fff);
     color: var(--color-slate-800, #1e293b);
     border-radius: 1rem;
@@ -114,8 +128,8 @@
     position: fixed;
     background: var(--color-white, #fff);
     border: 1px solid var(--color-slate-300, #cbd5e1);
-    color: var(--color-blue-700, #1d4ed8);
-    font-family: 'Rajdhani', sans-serif;
+    color: var(--color-acento-700, #6b1027);
+    font-family: 'Barlow Condensed', sans-serif;
     font-size: 0.85rem;
     font-weight: 700;
     letter-spacing: 0.06em;
@@ -143,10 +157,10 @@
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%) translateY(12px);
-    background: var(--color-blue-50, #eff6ff);
-    border: 1px solid var(--color-blue-200, #bfdbfe);
-    color: var(--color-blue-600, #2563eb);
-    font-family: 'Rajdhani', sans-serif;
+    background: var(--color-acento-50, #fbf3f5);
+    border: 1px solid var(--color-acento-200, #ebc3cd);
+    color: var(--color-acento-600, #861d3a);
+    font-family: 'Barlow Condensed', sans-serif;
     font-size: 0.8rem;
     font-weight: 700;
     letter-spacing: 0.1em;
@@ -178,7 +192,7 @@
     padding: 8px 16px;
     border-radius: 8px;
     cursor: pointer;
-    font-family: 'Rajdhani', sans-serif;
+    font-family: 'Barlow Condensed', sans-serif;
     font-size: 0.85rem;
     font-weight: 700;
     letter-spacing: 0.05em;
@@ -195,9 +209,9 @@
 }
 
 .btn-volver:hover {
-    background: var(--color-blue-600, #2563eb);
+    background: var(--color-acento-600, #861d3a);
     color: #ffffff;
-    border-color: var(--color-blue-600, #2563eb);
+    border-color: var(--color-acento-600, #861d3a);
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
 }
 
@@ -354,7 +368,7 @@
 
 .panel-titulo {
     margin: 0 0 4px 0;
-    font-family: 'Rajdhani', sans-serif;
+    font-family: 'Barlow Condensed', sans-serif;
     font-size: 1.7rem;
     font-weight: 700;
     color: var(--color-slate-800, #1e293b);

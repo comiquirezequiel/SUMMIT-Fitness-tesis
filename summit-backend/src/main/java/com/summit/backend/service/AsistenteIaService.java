@@ -172,8 +172,9 @@ public class AsistenteIaService {
         if (archivo == null || archivo.isEmpty()) {
             throw new IllegalArgumentException("Adjuntá el certificado (PDF o imagen)");
         }
+        ArchivoService.controlarTamano(archivo);
         try {
-            // getBytes(): el contenido completo del archivo en memoria (máximo 5 MB, lo limita Spring en la configuración).
+            // getBytes(): el contenido completo del archivo en memoria (máximo 5 MB: ArchivoService.controlarTamano).
             return analizar(archivo.getBytes(), dniEsperado);
         } catch (IOException e) {
             throw new IllegalArgumentException("No se pudo leer el archivo");

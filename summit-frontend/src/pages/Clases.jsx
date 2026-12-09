@@ -8,10 +8,10 @@ import { formatFecha, hoyIso, usuarioActual } from '../utils/formato';
 import { DIAS_SEMANA as DIAS } from '../utils/constantes';
 import { confirmar } from '../utils/confirmar';
 import { notificar } from '../utils/notificar';
-const COLORES = ['border-l-rose-500', 'border-l-indigo-500', 'border-l-pink-500', 'border-l-orange-500', 'border-l-blue-500', 'border-l-emerald-500'];
+const COLORES = ['border-l-rose-500', 'border-l-indigo-500', 'border-l-pink-500', 'border-l-orange-500', 'border-l-acento-500', 'border-l-emerald-500'];
 
 const ESTADOS_RESERVA = {
-  CONFIRMADA: { texto: 'Confirmada', clase: 'bg-blue-50 text-blue-700 border-blue-200' },
+  CONFIRMADA: { texto: 'Confirmada', clase: 'bg-acento-50 text-acento-700 border-acento-200' },
   ASISTIO: { texto: 'Asistió', clase: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   AUSENTE: { texto: 'Ausente', clase: 'bg-rose-50 text-rose-700 border-rose-200' },
   CANCELADA: { texto: 'Cancelada', clase: 'bg-slate-100 text-slate-600 border-slate-200' },
@@ -149,7 +149,7 @@ const NuevaClaseModal = ({ onClose, onGuardado }) => {
             ))}
           </div>
           <button type="button" onClick={() => setHorarios(hs => [...hs, { ...hs[hs.length - 1] }])}
-            className="mt-2 text-sm font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1">
+            className="mt-2 text-sm font-semibold text-acento-600 hover:text-acento-700 flex items-center gap-1">
             <Plus className="w-4 h-4" /> Agregar horario
           </button>
         </div>
@@ -199,12 +199,12 @@ const ReservasModal = ({ clase, fecha, esAdmin, onClose, onCambio }) => {
     `${r.nombreSocio}: ${estado === 'ASISTIO' ? 'presente' : 'ausente'}`);
 
   const cancelar = async (r) => {
-    if (!await confirmar(`¿Cancelar la reserva de ${r.nombreSocio}?`)) return;
+    if (!await confirmar(`¿Cancelar la reserva de ${r.nombreSocio}?`, { confirmar: 'Sí, cancelar reserva', cancelar: 'No, mantenerla' })) return;
     ejecutar(() => apiFetch(`/reservas/${r.idReserva}`, { method: 'DELETE' }), 'Reserva cancelada');
   };
 
   const desactivarClase = async () => {
-    if (!await confirmar(`¿Desactivar la clase "${clase.nombreClase}"? Deja de aparecer en la agenda.`)) return;
+    if (!await confirmar(`¿Desactivar la clase "${clase.nombreClase}"? Deja de aparecer en la agenda.`, { confirmar: 'Desactivar clase' })) return;
     apiFetch(`/clases/${clase.idClase}`, { method: 'DELETE' }).then(() => { onCambio(); onClose(); });
   };
 
@@ -308,7 +308,7 @@ const Clases = () => {
           <p className="text-sm text-slate-500">Horarios, reservas y asistencia de las clases grupales</p>
         </div>
         {esAdmin && (
-          <button onClick={() => setModal({ tipo: 'nueva' })} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-xs whitespace-nowrap">
+          <button onClick={() => setModal({ tipo: 'nueva' })} className="bg-acento-600 hover:bg-acento-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-xs whitespace-nowrap">
             <Plus className="w-4 h-4" /> Nueva Clase
           </button>
         )}
@@ -327,7 +327,7 @@ const Clases = () => {
                 onClick={() => setFecha(d.iso)}
                 className={`px-3 py-1.5 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${
                   fecha === d.iso
-                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                  ? 'bg-acento-50 text-acento-700 border border-acento-200'
                   : 'bg-transparent text-slate-600 border border-transparent hover:bg-slate-50 hover:border-slate-200'
                 }`}
               >

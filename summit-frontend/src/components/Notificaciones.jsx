@@ -53,7 +53,7 @@ const Notificaciones = () => {
     return () => pendientes.forEach(clearTimeout);
   }, []);
 
-  // Con el mouse encima no se va: da tiempo a terminar de leer
+  // Con el mouse encima, o con el foco del teclado en su botón, no se va: da tiempo a terminar de leer
   const pausar = (aviso) => { clearTimeout(relojes.current.get(aviso.id)); };
   const seguir = (aviso) => programar(aviso);
 
@@ -62,6 +62,7 @@ const Notificaciones = () => {
     return (
       <div key={aviso.id} data-aviso={aviso.tipo}
         onMouseEnter={() => pausar(aviso)} onMouseLeave={() => seguir(aviso)}
+        onFocus={() => pausar(aviso)} onBlur={() => seguir(aviso)}
         className={`pointer-events-auto entra-suave flex items-start gap-2.5 p-3 rounded-xl border text-sm shadow-lg ${clase}`}>
         <Icono className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
         <div className="flex-1 min-w-0 whitespace-pre-line">

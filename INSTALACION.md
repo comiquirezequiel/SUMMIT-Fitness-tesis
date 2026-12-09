@@ -17,6 +17,7 @@ queda en uso.
 | SUMMIT-Web (servicio, programa Caddy) | Muestra la app a las PC de la red y le pasa los pedidos al backend | Sí |
 | Copia de seguridad (Programador de tareas) | Todos los días a las 23:00, cifrada; una copia queda fuera de la PC | Sí |
 | Ollama (opcional) | El asistente de IA que lee certificados | Al iniciar sesión |
+| Servicio de la cámara (opcional, tarea `SUMMIT - Camara`) | El ingreso por reconocimiento facial | Al iniciar sesión el usuario de recepción |
 
 ```
 PC de recepción ──> https://IP-DE-LA-PC ──> SUMMIT-Web (Caddy, puerto 443) ──/api──> SUMMIT-Backend (solo en esta PC)
@@ -26,7 +27,8 @@ PC de recepción ──> https://IP-DE-LA-PC ──> SUMMIT-Web (Caddy, puerto 4
 
 Todo queda en la carpeta `C:\SUMMIT`. Los datos de salud no salen de la PC sin cifrar (Ley 25.326), y entre las PC de
 recepción y SUMMIT todo viaja con **https**: nadie conectado a la red del gimnasio (por ejemplo, al WiFi) puede leer
-las contraseñas, las sesiones ni los datos de los socios.
+las contraseñas, las sesiones ni los datos de los socios. La app se sirve con una política de seguridad de contenido
+(CSP) que no deja ejecutar scripts ajenos, y las rutas internas del servicio de la cámara no se publican en la red.
 
 ## Antes de empezar
 
@@ -154,6 +156,15 @@ Abrí **https://localhost** en el navegador de esta PC y entrá con `admin@summi
 3. SUMMIT te pide elegir una contraseña propia: anotala en un lugar seguro. Desde ahora, SUMMIT arranca solo cada vez
 que se prende la PC (tarda un minuto más que Windows).
 
+Ya viene puesto, sin hacer nada (detalle en el [apéndice K](#k-ajustes-de-seguridad)):
+
+- **CSP activa:** el navegador solo ejecuta los scripts de SUMMIT y de Mercado Pago. Si alguna pantalla no carga, la
+  consola del navegador (F12) dice qué bloqueó ([Si algo falla](#si-algo-falla)).
+- **Rutas de la cámara cerradas a la red:** Caddy responde 404 a `/api/facial/dispositivo/*` y el backend solo acepta
+  esos pedidos desde esta misma PC.
+- **Esquema de la base validado:** las tablas las arman solo las migraciones (`spring.jpa.hibernate.ddl-auto=validate`
+  en `app\config\application.properties`); el programa no las cambia por su cuenta.
+
 ## Paso 8: entrar desde las otras PC de recepción
 
 1. **Red privada.** En esta PC: *Configuración > Red e Internet > Ethernet* (o *Wi-Fi*) > *Tipo de perfil de red*:
@@ -179,6 +190,10 @@ que se prende la PC (tarda un minuto más que Windows).
 4. **En cada PC de recepción**, abrí el navegador en `https://IP-DE-LA-PC` (la IP fija del paso "Antes de empezar",
    por ejemplo `https://192.168.1.50`) y guardala en favoritos. También sirve el nombre de la PC
    (`https://nombre-de-la-pc`), si la red lo reconoce.
+5. **Parlantes.** El control de acceso pita con cada ingreso: un tono agudo si la persona puede pasar y dos graves si
+   no. Conviene que las PC de recepción tengan parlantes (o los de la pantalla) con volumen medio; cada puesto lo apaga
+   o lo prende con el botón **Sonido** de *Información rápida del socio*. El navegador recién deja sonar después del
+   primer clic o tecla en la página (por ejemplo, al entrar).
 
 No hay que tocar `summit.cors.origins`: la app y la API llegan por la misma dirección (la de Caddy). Con https también
 funcionan la cámara (la foto del socio) y el cobro con tarjeta de Mercado Pago, que los navegadores solo permiten con
@@ -245,9 +260,28 @@ el papel está bien. Cerrá sin extraer nada.
 
 ## Paso 11: el chequeo
 
-Doble clic en `C:\SUMMIT\scripts\doctor.cmd`. Revisa si están funcionando MySQL, el backend y la app, cuándo fue la
-última copia (y la del destino externo), si la tarea está programada, el espacio en disco y la IA. Cada problema viene
-con lo que hay que hacer. Conviene mirarlo **una vez por semana**.
+Doble clic en `C:\SUMMIT\scripts\doctor.cmd`. Revisa si están funcionando MySQL, el backend y la app, los ajustes de
+seguridad (CSP, rutas de la cámara y esquema de la base), cuándo fue la última copia (y la del destino externo), si la
+tarea está programada, el espacio en disco y la IA. Cada problema viene con lo que hay que hacer. Conviene mirarlo **una
+vez por semana**.
+
+## Comprobación final: la instalación está lista cuando...
+
+Antes de dejar SUMMIT en uso, recorré esta lista (lleva unos 15 minutos). Cada punto prueba una parte distinta.
+
+- [ ] `doctor.cmd` sin errores (los avisos de "copia externa" o "cifrado de disco" se pueden resolver después).
+- [ ] Desde **cada** PC de recepción, `https://IP-DE-LA-PC` abre sin "La conexión no es privada" y se entra con un
+      usuario de recepción.
+- [ ] *Control de acceso*: escribir el DNI de un socio de prueba muestra la franja grande ("Puede pasar" / "No puede
+      pasar") y **se escucha el pitido** (paso 8.5).
+- [ ] *Nuevo socio*: dar de alta un socio de prueba con un certificado (PDF o foto) y, si está el asistente de IA,
+      "Leer el certificado con IA" muestra la lectura con el aviso "Lo propone la IA y puede equivocarse" arriba.
+- [ ] Cobrarle en efectivo: aparece el comprobante, y **Imprimir** abre el PDF (si no abre, ver
+      [Si algo falla](#si-algo-falla): CSP).
+- [ ] *Ejercicios*: el muñeco de los músculos carga y, al elegir un músculo, se ven los videos.
+- [ ] Si se usa la cámara: el botón **Cámara prendida** está en verde y un socio enrolado entra por la cara.
+- [ ] `probar-restauracion.cmd` termina bien (la copia se puede abrir y restaurar).
+- [ ] Dar de baja al socio de prueba (y anular su cobro desde *Caja & Pagos* con el usuario administrador).
 
 ## El asistente de IA (opcional)
 
@@ -271,6 +305,73 @@ Ollama se instala para el usuario de Windows que lo instaló y arranca cuando es
 llama en la bandeja). SUMMIT funciona igual sin él: solo se desactivan los botones de IA. Para que esté siempre
 disponible, configurá esa PC para que inicie sesión sola con ese usuario. El primer análisis después de prender la PC
 tarda más (carga los modelos). Ollama atiende solo a esta PC (`127.0.0.1:11434`): no lo abras a la red.
+
+## El ingreso por reconocimiento facial (opcional)
+
+Una cámara en recepción reconoce a los socios enrolados y su ficha aparece sola en *Control de acceso*, con las mismas
+reglas que el DNI (ver `summit-facial\README.md`). A los profesores enrolados les marca la entrada y la salida. Corre en
+esta misma PC, sin internet y sin placa de video. Guarda solo vectores de 384 números por cara (no fotos), cifrados en la
+base, y solo de quienes firmaron el consentimiento (Ley 25.326); quien no lo firma sigue con el DNI.
+
+**1. La cámara.** Una webcam USB (1080p, con buen rendimiento con poca luz), fija a la altura de la cara, de frente a
+quien entra y sin una ventana o puerta luminosa detrás. En Windows: *Configuración > Privacidad y seguridad > Cámara*
+> *Permitir que las aplicaciones de escritorio accedan a la cámara*: **activado**.
+
+**2. Python 3.12** para todos los usuarios (en PowerShell como administrador):
+
+```powershell
+winget install --id Python.Python.3.12 -e --scope machine
+```
+
+Cerrá PowerShell y abrí uno nuevo (como administrador, con la línea de `Set-ExecutionPolicy`).
+
+**3. Instalarlo**, indicando el usuario de Windows que inicia sesión en recepción:
+
+```powershell
+cd C:\SUMMIT\scripts
+.\instalar-facial.ps1 -Usuario Recepcion
+```
+
+Copia el programa a `C:\SUMMIT\facial`, instala sus dependencias (versiones fijas, y OpenVINO recortado a lo que usa) y
+los modelos (verificados), genera
+las claves del ingreso facial y reinicia el backend, y programa la tarea **SUMMIT - Camara**, que arranca el servicio
+de la cámara (sin ventana) cada vez que ese usuario inicia sesión y lo vuelve a abrir si se cierra. Es una tarea al
+iniciar sesión y no un servicio de Windows porque la cámara web se usa desde la sesión del usuario. Como con Ollama,
+para que arranque sin tocar nada, la PC tiene que iniciar sesión sola con ese usuario.
+
+El script también deja que el botón de la cámara del panel abra el programa si se cerró: el backend, como es un
+servicio de Windows, no puede usar la webcam, así que le pide a Windows la tarea **SUMMIT - Camara** y la tarea lo abre
+en la sesión de recepción. Para eso le da a la cuenta del backend permiso para correr esa tarea (solo leerla y
+correrla) y la anota en `app\config\application.properties` (`FACIAL_TAREA_SERVICIO`). En una instalación anterior se
+agrega con `.\instalar-facial.ps1 -Actualizar` (lo hace también `actualizar.ps1`).
+
+**4. Probarlo.** En *Control de acceso* tiene que aparecer el botón de la cámara en verde, **Cámara prendida**. Ese botón
+la apaga (queda en rojo: el servicio suelta la cámara y deja de reconocer; los socios entran con el DNI) y la vuelve a
+prender; mientras cambia, titila entre los dos colores. Si el programa estaba cerrado, tocarlo lo abre (unos segundos).
+**Foto del socio** se ve en vivo: el servicio le presta la cámara al navegador mientras la ventana está abierta y la
+vuelve a tomar al cerrarla. El alta se hace desde la ficha del socio
+(sección *Membresía* > *Ingreso facial* > *Alta facial*): se tilda que firmó el consentimiento y el socio mira la
+cámara unos segundos. Desde ahí también se borran sus datos faciales; con la baja del socio se borran solos. El alta de un
+profesor la hace el administrador en *Gestión de personal > Equipo* (el botón de la cara). Si la cámara reconoce mal a
+alguien, el ingreso se anula con un clic desde la ficha o la actividad, y no le cuenta el día (o el turno).
+
+**Si se actualiza desde una versión anterior al 23/11/2026:** el reconocimiento pasó de SFace solo a SFace + Intel, y
+las altas que ya estaban no sirven para el nuevo. Esos socios siguen entrando con el DNI, y en su ficha *Ingreso facial*
+avisa que hay que rehacer el alta (con *Volver a enrolar*). `C:\SUMMIT\facial\logs\camara.log` dice cuántos son y sus
+números de socio cada vez que arranca el servicio.
+
+**El registro de la cámara.** `C:\SUMMIT\facial\logs\camara.log` es el de hoy; cada día se guarda como
+`camara.log.AAAA-MM-DD` y los de más de 30 días se borran solos. Anota el número de socio y no el nombre (quién es se ve
+en el panel).
+
+**Tiene que correr en esta PC.** El servicio de la cámara le habla al backend por `127.0.0.1:8080`: el backend solo
+acepta sus pedidos desde esta misma PC (aunque alguien copie el token de `facial\config.local.json`) y Caddy no publica
+esas rutas en la red. Por eso la cámara no se puede conectar a otra PC de recepción.
+
+**La clave de los vectores.** `FACIAL_CLAVE` (en `app\config\application.properties`) cifra los vectores de las caras.
+Va dentro de cada copia de seguridad (cifrada, como todo lo demás) y `restaurar-copia.ps1` la repone: al pasar SUMMIT a
+otra PC, las caras siguen funcionando. No la cambies a mano: los vectores guardados quedarían ilegibles y habría que
+volver a enrolar a todos.
 
 ## Uso de todos los días
 
@@ -300,7 +401,21 @@ permisos); y
 responda y corre el chequeo. SUMMIT queda fuera de servicio menos de un minuto. La versión nueva agrega sola las
 tablas o columnas que necesite: los datos no se tocan.
 
-**Si la versión nueva no anda:** `.\actualizar.ps1 -VolverAtras` vuelve a la anterior. Si además hiciera falta volver
+Después aplica solo los **ajustes de configuración** que trae la versión (las plantillas se copian únicamente al
+instalar, así que una PC instalada antes no los tendría). Cada uno vuelve atrás si algo falla, y SUMMIT queda andando:
+
+- **Caddyfile:** activa la CSP, le agrega `data:` y cierra las rutas de la cámara. Antes guarda el anterior
+  (`caddy\Caddyfile.antes-AAAA-MM-DD_HHMMSS`), lo valida con `caddy validate`, reinicia SUMMIT-Web y comprueba que la app
+  responda; si no valida o no responde, deja el anterior y lo avisa.
+- **Esquema de la base:** con la versión nueva ya funcionando (ese primer arranque completa las columnas que le faltaran
+  a una base de una versión vieja), pasa `spring.jpa.hibernate.ddl-auto` a `validate` y reinicia el backend; si así no
+  arranca, vuelve a `update`, lo reinicia y lo avisa.
+- **Cámara:** borra el registro viejo `facial\logs\camara.log.1`, que anotaba nombres.
+
+Lo que hizo queda en `C:\SUMMIT\logs\actualizaciones.log` (líneas `Caddyfile:` y `Esquema de la base:`).
+
+**Si la versión nueva no anda:** `.\actualizar.ps1 -VolverAtras` vuelve a la anterior (y deja el esquema en `update`,
+que es como arrancaban las versiones anteriores). Si además hiciera falta volver
 los datos al momento de antes de actualizar, restaurá la copia `summit-copia-...-antes-de-actualizar.7z` (próxima
 sección).
 
@@ -331,6 +446,9 @@ en otra PC:
 3. Copiá la última copia (`summit-copia-....7z`) del destino externo a la PC nueva, por ejemplo al Escritorio.
 4. Restaurala: `.\restaurar-copia.ps1 -ReemplazarBaseReal` (sección anterior).
 5. Hacé el resto del **paso 9** (destino externo y tarea programada) y corré `doctor.cmd`.
+6. Si se usaba el ingreso facial, instalalo en la PC nueva con `.\instalar-facial.ps1 -Usuario <usuario de recepción>`
+   (sección *El ingreso por reconocimiento facial*): la restauración ya repuso la clave de los vectores, así que los
+   socios enrolados no tienen que volver a hacer el alta.
 
 El administrador y los usuarios de SUMMIT vuelven con la copia, con sus contraseñas de siempre.
 
@@ -349,6 +467,20 @@ El administrador y los usuarios de SUMMIT vuelven con la copia, con sus contrase
 | Al restaurar: "la clave de cifrado no es la correcta" | Si la copia es de antes de un cambio de clave, agregá `-PedirClave` y escribí la clave anterior |
 | `No se puede cargar el archivo ... porque la ejecución de scripts está deshabilitada` | Te faltó la línea `Set-ExecutionPolicy -Scope Process ...` al abrir PowerShell |
 | `winget` o `git` "no se reconoce" justo después de instalar | Cerrá PowerShell y abrí uno nuevo |
+| Control de acceso dice "Cámara apagada" (botón rojo) | La apagaron con ese botón: tocalo para prenderla. Si se reinicia SUMMIT, la cámara vuelve a quedar prendida |
+| Tocar el botón de la cámara no abre el programa ("Windows no dejó abrir la tarea") | Corré `.\instalar-facial.ps1 -Actualizar` como administrador: le da al backend permiso para pedir la tarea. `doctor.ps1` lo revisa |
+| Control de acceso dice "Cámara sin conexión" | El servicio de la cámara no está andando: el usuario de recepción no inició sesión, o mirá `C:\SUMMIT\facial\logs\camara.log`. Para arrancarlo ya: Programador de tareas > SUMMIT > SUMMIT - Camara > *Ejecutar*. El DNI sigue andando |
+| Control de acceso dice "La cámara no responde" | El servicio anda pero la cámara no da imagen: desenchufada, o la está usando otro programa (una videollamada, el navegador). Se reintenta sola cada 10 segundos |
+| Control de acceso dice "El reconocimiento falla" | El programa de la cámara da error en cada imagen. El detalle está en `C:\SUMMIT\facial\logs\camara.log`. Cerralo y volvé a abrirlo: Programador de tareas > SUMMIT > SUMMIT - Camara > *Finalizar* y *Ejecutar*. El DNI sigue andando |
+| El alta facial no termina ("las capturas salían distintas") | Falta luz de frente o hay contraluz: mejorá la luz y repetila. Una referencia floja hace que después la cámara rechace al socio |
+| Una pantalla no carga o el PDF no se genera, y la consola del navegador (F12) dice "Content Security Policy" | La CSP bloqueó algo que la app necesita. Para seguir trabajando ya: en `C:\SUMMIT\caddy\Caddyfile` cambiá `Content-Security-Policy` por `Content-Security-Policy-Report-Only` y reiniciá SUMMIT-Web (la CSP pasa a solo informar). Anotá lo que dice la consola para corregirlo en la plantilla |
+| El formulario de tarjeta de Mercado Pago no aparece | Igual que la fila anterior: la consola dice qué dirección de Mercado Pago bloqueó la CSP. Hay que agregarla en `script-src`, `connect-src` o `frame-src` del `Caddyfile` |
+| `doctor.cmd`: "Seguridad web: faltan ajustes en el Caddyfile" | Corré `actualizar.ps1` (los aplica solo) o hacelos a mano ([apéndice K](#k-ajustes-de-seguridad)) |
+| `actualizar.ps1` avisa: "Con validate el backend no arrancó" | SUMMIT quedó funcionando con `update`, como antes. Buscá "Schema validation" en `C:\SUMMIT\logs\summit-backend_rCURRENT.log`: dice qué columna falta. Pasale ese dato a quien mantiene SUMMIT |
+| `actualizar.ps1` avisa: "No se aplicaron los ajustes del Caddyfile" | Quedó el Caddyfile anterior y SUMMIT anda. El motivo está en la misma línea; hacé los cambios a mano ([apéndice K](#k-ajustes-de-seguridad)) |
+| Alguien no puede entrar: "Demasiados intentos fallidos con esta cuenta" | Se equivocó 5 veces seguidas desde esa PC: esperá 15 minutos o entrá desde otra PC. Si dice lo mismo desde todas, hubo 20 fallos desde distintas PC (alguien probó contraseñas): queda en `summit-backend_rCURRENT.log` ("Login bloqueado"). Conviene cambiar esa contraseña |
+| La copia falla: "No se pudo pasar la clave de las copias a 7-Zip de forma segura" | Pasa si la consola de Windows agrega una marca invisible (BOM) a lo que se le manda a 7-Zip. Corré la copia desde una ventana nueva de PowerShell o con `copia-ahora.cmd`. La clave nunca se pone en la línea de comandos |
+| No se escucha el pitido del control de acceso | Revisá el volumen de la PC y que el botón **Sonido** no esté en *Sin sonido*. El navegador recién deja sonar después del primer clic o tecla en la página |
 
 ---
 
@@ -363,10 +495,13 @@ El administrador y los usuarios de SUMMIT vuelven con la copia, con sus contrase
 | SUMMIT-Web (Caddy 2.11.7) | `:443` (https) y `:80` (solo redirige a https) en todas las interfaces | `NT SERVICE\SUMMIT-Web` (cuenta virtual) | `logs\summit-web_rCURRENT.log` |
 | Copia diaria | — | `SYSTEM` (tarea `\SUMMIT\SUMMIT - Copia de seguridad`) | `logs\copias.log`, `copias\estado-copias.json` |
 | Ollama (opcional) | `127.0.0.1:11434` | el usuario que inició sesión | — |
+| Servicio de la cámara (opcional) | no escucha: le habla al backend en `127.0.0.1:8080` (toma `127.0.0.1:47811` solo para no correr dos veces) | el usuario de recepción (tarea `\SUMMIT\SUMMIT - Camara`, al iniciar sesión) | `facial\logs\camara.log` (uno por día, 30 días, con números de socio) |
 
 Solo los puertos 443 y 80 se abren en el firewall, y solo para la subred local con perfil
 privado. El backend no es accesible desde la red: todo pasa por Caddy, que además es el único proxy en el que confía el
-backend para tomar la IP real del cliente (`X-Forwarded-For`, que usa el limitador de pedidos).
+backend para tomar la IP real del cliente (`X-Forwarded-For`, que usa el limitador de pedidos y el bloqueo de
+contraseñas por PC). Las rutas del servicio de la cámara (`/api/facial/dispositivo/*`) no pasan por Caddy: responde 404,
+y el backend las rechaza (403) si no vienen de `127.0.0.1`.
 
 ### B. Carpetas y permisos
 
@@ -385,6 +520,9 @@ C:\SUMMIT\              SYSTEM y Administradores: control total; Usuarios: lectu
   restauraciones\       trabajo temporal de restaurar-copia.ps1        privada
   versiones\anterior\   la versión anterior (actualizar.ps1)           privada
   codigo\               el repositorio (git clone)
+  facial\               servicio de la cámara (opcional): programa, .venv, modelos
+  facial\config.local.json   token del servicio                         privada (+ lectura del usuario de recepción)
+  facial\datos\, logs\  puntajes para calibrar y registro              privada (+ modificación del usuario de recepción)
 ```
 
 "Privada" = sin herencia, solo `SYSTEM` (S-1-5-18) y `Administradores` (S-1-5-32-544); los permisos se dan por SID,
@@ -404,6 +542,12 @@ carpeta de trabajo (`app\`) además del `application.properties` interno, y sus 
 `CHECKSUM TABLE`, tomadas antes y después del volcado: si una tabla cambió durante la copia (alguien estaba usando
 SUMMIT) se marca, y la restauración la acepta con un aviso. También guarda el SHA-256 del `.sql`, la versión de MySQL,
 el juego de caracteres de la base y la cantidad y el tamaño de los archivos.
+
+Con el ingreso facial instalado, la copia lleva además `claves\facial.txt` con `FACIAL_CLAVE` (y el manifiesto,
+`claveFacial: true`). Los vectores de las caras ya van en el volcado (columna `vector_cifrado`, en hexadecimal por
+`--hex-blob`), pero cifrados con esa clave: sin ella no sirven. Quien tenga la clave de las copias puede leer todo lo
+demás de la copia (incluidos los datos de salud), así que guardarla ahí no agrega exposición. La restauración real la
+escribe en `app\config\application.properties` antes de arrancar el backend; la de prueba solo confirma que está.
 
 **mysqldump**, con el usuario de solo lectura y la contraseña en un archivo de opciones temporal (`--defaults-file`,
 permisos privados, se pisa y se borra al terminar; nunca en la línea de comandos):
@@ -435,7 +579,10 @@ está en UTF-8 (`Console.InputEncoding` con preámbulo), y 7-Zip lo toma como pa
 con una clave que el script puede abrir, pero una persona no. `comun.ps1` cambia a UTF-8 sin BOM antes de lanzar el
 proceso y escribe bytes ASCII crudos; además, al abrir una copia no se pasa `-p` (con `-p` vacío 7-Zip usa una clave
 vacía en vez de preguntar). Por eso las claves solo admiten ASCII imprimible. Se verificó abriendo las copias con la
-clave escrita a mano (`7z t -p<clave>`).
+clave escrita a mano (`7z t -p<clave>`). Si Windows no deja sacar el BOM, la copia falla con un mensaje claro: antes se
+pasaba la clave con `-p<clave>` como último recurso, pero en la línea de comandos cualquier programa de la PC la puede
+leer (lista de procesos). Probado el 27/11/2026 con 7-Zip 26.04: la copia cifra también los nombres, se abre con la
+clave y no con otra, y la clave no aparece en la línea de comandos de ningún proceso mientras 7-Zip trabaja.
 
 **Alternativas evaluadas para cifrar:** GnuPG simétrico (AES-256, bien establecido, pero pide un paso de `tar` y abrir
 la copia sin el script es más difícil); [age](https://age-encryption.org) (moderno, sin interfaz gráfica en Windows);
@@ -458,6 +605,8 @@ ejemplo, destino externo no disponible), 1 = falló.
 | `summit_copias` y clave de cifrado | `config\secretos-copias.dat` | La tarea de copia (SYSTEM) y la restauración en esta PC |
 | Clave de cifrado | Además, en papel fuera de la PC | Para abrir copias en otra PC |
 | `JWT_SECRET` | `app\config\application.properties` | El backend (si se pierde, se genera otra y todos vuelven a entrar) |
+| `FACIAL_CLAVE` (opcional) | `app\config\application.properties`, y dentro de cada copia (`claves\facial.txt`) | El backend, para leer los vectores de las caras. Si se pierde, hay que volver a enrolar a todos: por eso va en las copias y la restauración la repone |
+| `FACIAL_TOKEN` (opcional) | `app\config\application.properties` y `facial\config.local.json` | El servicio de la cámara, para identificarse ante el backend (si se pierde, `instalar-facial.ps1` genera otro) |
 
 `secretos-copias.dat` está cifrado con DPAPI de Windows en alcance de **equipo** (`ProtectedData`, `LocalMachine`, con
 entropía propia) y con permisos solo para `SYSTEM` y `Administradores`. Copiado a otra PC no sirve. Se eligió así
@@ -517,8 +666,11 @@ El `Caddyfile` (`caddy\Caddyfile`, plantilla en `instalacion\plantillas`): `/api
 mismo origen aunque Caddy no esté en el puerto 80 (sin eso responde 403 por CORS; probado); un archivo de `/assets`
 que no existe da 404; cualquier otra ruta devuelve `index.html`. `trusted_proxies` solo para `127.0.0.1`/`::1`, así
 nadie de la red puede inventar su IP. Sin panel de administración (`admin off`) ni copia de la configuración
-(`persist_config off`). Encabezados: `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, sin `Server`. Las
-respuestas de `/api` conservan el `Cache-Control: no-store` de Spring Security.
+(`persist_config off`). Encabezados: `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`,
+`Strict-Transport-Security`, `Content-Security-Policy` (bloqueante) y sin `Server`. `/api/facial/dispositivo/*`
+responde 404 (va con la ruta escrita en el `handle` y no con un matcher con nombre: así Caddy lo ordena antes que `/api/*`,
+por ser la ruta más larga; verificado con `caddy adapt`). Las respuestas de `/api` conservan el `Cache-Control:
+no-store` de Spring Security.
 
 ### H. https en la red local
 
@@ -571,6 +723,49 @@ Hacé antes una última copia y guardala. Después, como administrador: `.\progr
 (red del gimnasio)'`), los usuarios de MySQL (`DROP USER 'summit_app'@'localhost', 'summit_copias'@'localhost';`) y la
 carpeta `C:\SUMMIT`.
 
+### K. Ajustes de seguridad
+
+Vienen de la auditoría de noviembre de 2026. Una instalación nueva ya los tiene (plantillas) y `actualizar.ps1` se los
+aplica a una anterior. Si hubiera que hacerlos a mano:
+
+**1. Caddyfile** (`C:\SUMMIT\caddy\Caddyfile`; antes, copialo como `Caddyfile.antes`):
+
+- Cambiá `Content-Security-Policy-Report-Only` por `Content-Security-Policy` (deja de solo informar y bloquea).
+- En esa misma línea, cambiá `connect-src 'self'` por `connect-src 'self' data:` (la librería de los PDF carga su
+  módulo WebAssembly desde un `data:`; no sale a ningún servidor).
+- Justo antes de `handle /api/* {`, agregá:
+
+  ```
+  	# Las rutas del servicio de la cámara no se publican en la red: la cámara le habla directo al backend
+  	handle /api/facial/dispositivo/* {
+  		respond 404
+  	}
+  ```
+
+- Validalo y reiniciá SUMMIT-Web; si `validate` da error, volvé a poner `Caddyfile.antes`:
+
+  ```powershell
+  C:\SUMMIT\caddy\caddy.exe validate --config C:\SUMMIT\caddy\Caddyfile --adapter caddyfile
+  Restart-Service SUMMIT-Web
+  ```
+
+**2. Esquema de la base**, en dos tiempos: primero arrancá **una vez** el backend con la versión nueva (con `update`,
+como estaba), y recién después agregá `spring.jpa.hibernate.ddl-auto=validate` en `C:\SUMMIT\app\config\application.properties`
+y reiniciá SUMMIT-Backend. Si no arranca, volvé a `update`. Por qué en dos tiempos: una base armada con una versión
+anterior a Flyway (antes del 14/11/2026) toma la migración V1 como punto de partida sin aplicarla, y le pueden faltar
+columnas de la V1 (por ejemplo, `ejercicios.contraindicaciones_catalogo`). El primer arranque con `update` las agrega.
+Probado el 27/11/2026 con copias de tres bases de distintas épocas: la anterior a Flyway no arranca con `validate`
+directo y sí después de un arranque con `update`; las otras dos arrancan directo.
+
+**3. Registro viejo de la cámara:** borrá `C:\SUMMIT\facial\logs\camara.log.1` si existe (anotaba nombres).
+
+**Cómo se verificó lo de Caddy** (27/11/2026, Caddy 2.11.7 con la misma huella que descarga `instalar-servicios.ps1`):
+la plantilla nueva y una de antes de la auditoría (migrada con `Update-SummitCaddyfileTexto`, la función que usa
+`actualizar.ps1`) validan; corriendo, la app responde, la
+CSP bloquea y lleva `data:`, `/api` llega al backend, y un pedido a `/api/facial/dispositivo/*` desde otra PC de la red
+(con el token correcto) recibe 404 de Caddy. Con el Caddyfile viejo, ese mismo pedido lo rechaza el backend (403). La
+cámara, hablando directo al backend desde la misma PC, sigue funcionando.
+
 ### L. Scripts
 
 | Script | Qué hace |
@@ -583,10 +778,11 @@ carpeta `C:\SUMMIT`.
 | `programar-copia.ps1` | Tarea diaria (`-Hora`, `-ProbarAhora`, `-Quitar`) |
 | `copia-de-seguridad.ps1` | Una copia (`-Etiqueta`, `-SinDestinoExterno`) |
 | `restaurar-copia.ps1` | Prueba (por defecto, `-BorrarAlTerminar`, `-BorrarPrueba`) o real (`-ReemplazarBaseReal`, `-PedirClave`, `-SinCopiaPrevia`) |
-| `doctor.ps1` | Chequeo (0 = bien, 2 = avisos, 1 = problemas) |
-| `actualizar.ps1` | Versión nueva con copia previa (`-VolverAtras`, `-Simular`) |
+| `doctor.ps1` | Chequeo (0 = bien, 2 = avisos, 1 = problemas), también de los ajustes de seguridad |
+| `actualizar.ps1` | Versión nueva con copia previa (`-VolverAtras`, `-Simular`); aplica los ajustes de configuración de la versión (apéndice K); si está el ingreso facial, también actualiza el servicio de la cámara |
+| `instalar-facial.ps1` | Ingreso facial: programa, claves y tarea al iniciar sesión (`-Usuario`, `-Actualizar`, `-Quitar`) |
 | `doctor.cmd`, `copia-ahora.cmd`, `probar-restauracion.cmd` | Accesos directos de doble clic (piden administrador) |
-| `comun.ps1` | Funciones compartidas |
+| `comun.ps1` | Funciones compartidas (entre ellas, `Update-SummitCaddyfile` y `Set-SummitEsquemaValidado`, los ajustes de `actualizar.ps1`) |
 
 Todos usan `C:\SUMMIT\config\summit.psd1` (o el que se indique con `-Config`), están escritos para Windows PowerShell
 5.1 y se guardan en UTF-8 con BOM (sin BOM, PowerShell 5.1 lee mal los acentos).

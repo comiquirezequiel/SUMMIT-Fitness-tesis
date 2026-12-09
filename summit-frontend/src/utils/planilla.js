@@ -108,7 +108,6 @@ export const sociosDePlanilla = (filas) => {
   });
   const faltan = [];
   if (columna.dni === undefined) faltan.push('DNI');
-  if (columna.email === undefined) faltan.push('Email');
   if (columna.nombreCompleto === undefined && columna.nombre === undefined) faltan.push('Nombre y apellido');
   if (faltan.length) return { socios: [], faltan };
 
@@ -139,7 +138,8 @@ export const sociosDePlanilla = (filas) => {
     };
     if (nombreCompleto.length < 3) socio.problemas.push('Falta el nombre');
     if (!/^\d{7,15}$/.test(dni)) socio.problemas.push(dni ? 'DNI inválido' : 'Falta el DNI');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) socio.problemas.push(email ? 'Email inválido' : 'Falta el email');
+    // El email es opcional (los socios no lo necesitan); si viene, tiene que ser válido
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) socio.problemas.push('Email inválido');
     if (nacimientoCrudo && String(nacimientoCrudo).trim() && !socio.fechaNacimiento) socio.problemas.push('Fecha de nacimiento inválida');
     if (venceCrudo && String(venceCrudo).trim() && !socio.vence) socio.problemas.push('Fecha de vencimiento inválida');
     if (dni && vistos.has(dni)) socio.problemas.push(`DNI repetido (fila ${vistos.get(dni)})`);

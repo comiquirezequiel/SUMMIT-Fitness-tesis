@@ -21,8 +21,8 @@ const detallePlan = (p) => {
   return `${veces} · ${p.duracionDias} días`;
 };
 
-const claseOpcion = (elegida) => `cursor-pointer rounded-xl border transition-colors has-focus-visible:ring-2 has-focus-visible:ring-blue-300 ${
-  elegida ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:bg-slate-50'}`;
+const claseOpcion = (elegida) => `cursor-pointer rounded-xl border transition-colors has-focus-visible:ring-2 has-focus-visible:ring-acento-300 ${
+  elegida ? 'border-acento-500 bg-acento-50 ring-2 ring-acento-100' : 'border-slate-200 bg-white hover:bg-slate-50'}`;
 
 /**
  * Planes activos como tarjetas (nombre, precio y qué incluye). valor: el idPlan elegido, como texto ('' = ninguno).
@@ -55,9 +55,9 @@ export const SelectorMetodo = ({ valor, onCambiar, conTarjeta = false }) => (
       const elegido = m.valor === valor;
       return (
         <label key={m.valor} title={m.texto}
-          className={`${claseOpcion(elegido)} px-3 py-1.5 tactil:min-h-11 flex items-center gap-2 text-sm font-semibold whitespace-nowrap ${elegido ? 'text-blue-700' : 'text-slate-700'}`}>
+          className={`${claseOpcion(elegido)} px-3 py-1.5 tactil:min-h-11 flex items-center gap-2 text-sm font-semibold whitespace-nowrap ${elegido ? 'text-acento-700' : 'text-slate-700'}`}>
           <input type="radio" name="metodo-cobro" value={m.valor} checked={elegido} onChange={() => onCambiar(m.valor)} className="sr-only" />
-          <Icono className={`w-4 h-4 shrink-0 ${elegido ? 'text-blue-600' : 'text-slate-400'}`} />
+          <Icono className={`w-4 h-4 shrink-0 ${elegido ? 'text-acento-600' : 'text-slate-400'}`} />
           {TEXTO_CORTO[m.valor] || m.texto}
         </label>
       );

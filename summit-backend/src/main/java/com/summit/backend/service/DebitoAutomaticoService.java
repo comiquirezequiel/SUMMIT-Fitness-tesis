@@ -169,7 +169,11 @@ public class DebitoAutomaticoService {
             throw new IllegalArgumentException("El plan " + plan.getNombrePlan() + " no tiene precio");
         }
         int meses = mesesDelPlan(plan);
-        String email = (emailPagador == null || emailPagador.isBlank() ? socio.getEmail() : emailPagador).trim().toLowerCase();
+        String email = emailPagador == null || emailPagador.isBlank() ? socio.getEmail() : emailPagador;
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("El socio no tiene email cargado: indicá el de su cuenta de Mercado Pago");
+        }
+        email = email.trim().toLowerCase();
         if (!EMAIL.matcher(email).matches()) {
             throw new IllegalArgumentException("El email de la cuenta de Mercado Pago no es válido");
         }

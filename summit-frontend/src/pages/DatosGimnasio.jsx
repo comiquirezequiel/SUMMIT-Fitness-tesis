@@ -5,12 +5,12 @@ import { notificar } from '../utils/notificar';
 import { DIAS_SEMANA } from '../utils/constantes';
 import { confirmar } from '../utils/confirmar';
 
-const claseCampo = 'w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all font-medium text-slate-800 placeholder:text-slate-300 placeholder:font-normal';
+const claseCampo = 'w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-acento-500 focus:bg-white transition-all font-medium text-slate-800 placeholder:text-slate-500 placeholder:font-normal';
 
 const Tarjeta = ({ icono: Icono, titulo, children, className = '' }) => (
-  <div className={`bg-white border border-slate-200 rounded-xl p-4 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.05)] ${className}`}>
+  <div className={`bg-white border border-slate-200 rounded-xl p-4 shadow-tarjeta ${className}`}>
     <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100">
-      <div className="p-2 bg-blue-50 rounded-lg text-blue-600"><Icono className="w-5 h-5" /></div>
+      <div className="p-2 bg-acento-50 rounded-lg text-acento-600"><Icono className="w-5 h-5" /></div>
       <h2 className="text-base font-bold text-slate-800">{titulo}</h2>
     </div>
     {children}
@@ -91,12 +91,12 @@ const LogoGimnasio = ({ logoUrl, onCambio }) => {
         <div className="flex flex-wrap gap-2">
           <input ref={entrada} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => subir(e.target.files?.[0])} />
           <button type="button" onClick={() => entrada.current?.click()} disabled={procesando}
-            className="px-3 py-1.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white flex items-center gap-2">
+            className="px-3 py-1.5 rounded-xl text-sm font-semibold bg-acento-600 hover:bg-acento-700 disabled:bg-acento-300 text-white flex items-center gap-2">
             <Upload className="w-4 h-4" /> {procesando ? 'Guardando...' : logoUrl ? 'Cambiar logo' : 'Subir logo'}
           </button>
           {logoUrl && (
             <button type="button" disabled={procesando}
-              onClick={async () => await confirmar('¿Quitar el logo? Los PDF salen sin logo.') && enviar(() => apiFetch('/configuracion/gimnasio/logo', { method: 'DELETE' }))}
+              onClick={async () => await confirmar('¿Quitar el logo? Los PDF salen sin logo.', { confirmar: 'Quitar logo' }) && enviar(() => apiFetch('/configuracion/gimnasio/logo', { method: 'DELETE' }))}
               className="px-3 py-1.5 rounded-xl text-sm font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center gap-2">
               <Trash2 className="w-4 h-4" /> Quitar
             </button>
@@ -126,7 +126,7 @@ const Horarios = ({ horarios = [], onCambio }) => {
             <div key={dia} className="flex flex-wrap items-center gap-3 py-2">
               <span className="w-24 text-sm font-semibold text-slate-700">{nombre}</span>
               <label className="flex items-center gap-2 text-sm text-slate-600 w-24">
-                <input type="checkbox" checked={abierto} className="w-4 h-4 accent-blue-600"
+                <input type="checkbox" checked={abierto} className="w-4 h-4 accent-acento-600"
                   onChange={(e) => cambiar(dia, e.target.checked ? { abre: '08:00', cierra: '22:00' } : { abre: null, cierra: null })} />
                 {abierto ? 'Abierto' : 'Cerrado'}
               </label>
@@ -193,7 +193,7 @@ const DatosGimnasio = () => {
           <p className="text-sm text-slate-500">Logo y contacto, que van en los comprobantes y rutinas en PDF, y el horario del gimnasio.</p>
         </div>
         <button onClick={guardar} disabled={guardando}
-          className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white px-4 py-1.5 rounded-xl text-sm font-medium flex items-center gap-2 transition-colors shadow-xs shrink-0">
+          className="bg-acento-600 hover:bg-acento-700 disabled:bg-acento-400 text-white px-4 py-1.5 rounded-xl text-sm font-medium flex items-center gap-2 transition-colors shadow-xs shrink-0">
           <Save className="w-4 h-4" /> {guardando ? 'Guardando...' : 'Guardar Cambios'}
         </button>
       </div>

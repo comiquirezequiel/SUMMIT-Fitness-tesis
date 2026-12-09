@@ -529,7 +529,7 @@ const ModeloHumano = ({ onMuscleSelect, contenidoExtra, extraAntes = false, esti
                       type="button"
                       key={id}
                       aria-pressed={isActivo}
-                      className={`leyenda-item w-full text-left ${isActivo ? 'font-bold text-blue-700 bg-blue-50/80 border border-blue-100' : ''}`}
+                      className={`leyenda-item w-full text-left ${isActivo ? 'font-bold text-acento-700 bg-acento-50/80 border border-acento-100' : ''}`}
                       onClick={() => handleSubMusculoClick(id)}
                     >
                       <span

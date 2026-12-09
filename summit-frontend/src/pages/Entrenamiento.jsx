@@ -5,7 +5,7 @@ import Modal from '../components/Modal';
 import { botonPrimario } from '../components/Campo';
 import GestionEjerciciosModal from '../components/entrenamiento/GestionEjerciciosModal';
 import {
-  cargarCatalogo, esAdministrador, nombreGrupo, nombreZona, resolverUrlMedia,
+  cargarCatalogo, nombreGrupo, puedeEditarEntrenamiento, nombreZona, resolverUrlMedia,
 } from '../components/entrenamiento/comun';
 import { ejerciciosDelMusculo } from '../components/entrenamiento/musculos';
 import MediaEjercicio from '../components/entrenamiento/MediaEjercicio';
@@ -18,7 +18,7 @@ const contraindicaciones = (texto) => texto.split(',').map((p) => p.trim().toUpp
 // Un ejercicio del catálogo en el panel del músculo: tarjeta chica con el GIF (se agranda al tocarlo), el nombre y,
 // si tiene, sus contraindicaciones como etiqueta gris (el aviso en color queda para el constructor, cuando el socio
 // realmente tiene esa patología). El recuadro del GIF es blanco también en modo oscuro: los GIF tienen fondo blanco.
-const EjercicioCatalogo = ({ ejercicio: e, esAdmin, onEditar, onAmpliar }) => {
+const EjercicioCatalogo = ({ ejercicio: e, puedeEditar, onEditar, onAmpliar }) => {
   const urlGif = resolverUrlMedia(e);
   const [errorGif, setErrorGif] = useState(false);
   const tieneGif = Boolean(urlGif && !errorGif);
@@ -46,7 +46,7 @@ const EjercicioCatalogo = ({ ejercicio: e, esAdmin, onEditar, onAmpliar }) => {
           />
         </button>
       ) : (
-        <div className="aspect-square flex flex-col items-center justify-center gap-1 bg-slate-50 text-slate-400 text-xs">
+        <div className="aspect-square flex flex-col items-center justify-center gap-1 bg-slate-50 text-slate-500 text-xs">
           <Dumbbell className="w-5 h-5 opacity-60" />
           <span>Sin GIF</span>
         </div>
@@ -54,13 +54,13 @@ const EjercicioCatalogo = ({ ejercicio: e, esAdmin, onEditar, onAmpliar }) => {
       <div className="p-2 flex-1 flex flex-col gap-1.5 border-t border-slate-100">
         <div className="flex items-start justify-between gap-1.5">
           <p className="text-sm font-semibold text-slate-800 leading-snug">{e.nombre}</p>
-          {esAdmin && (
+          {puedeEditar && (
             <button
               type="button"
               onClick={() => onEditar?.(e)}
               title={`Editar ${e.nombre}`}
               aria-label={`Editar ${e.nombre}`}
-              className="p-1 rounded-md text-slate-400 hover:bg-blue-50 hover:text-blue-600 transition-colors shrink-0"
+              className="p-1 rounded-md text-slate-400 hover:bg-acento-50 hover:text-acento-600 transition-colors shrink-0"
             >
               <Pencil className="w-3.5 h-3.5" />
             </button>
@@ -89,7 +89,8 @@ const GrillaEjercicios = ({ titulo, ejercicios, ...props }) => (
 );
 
 const Entrenamiento = () => {
-  const esAdmin = esAdministrador(usuarioActual());
+  // El catálogo lo mantienen el administrador y los profesores (igual que lo permite el backend)
+  const puedeEditar = puedeEditarEntrenamiento(usuarioActual());
   const [catalogo, setCatalogo] = useState({ datos: [], cargando: true, error: '' });
   const [gestionAbierta, setGestionAbierta] = useState(false);
   const [ejercicioAEditar, setEjercicioAEditar] = useState(null);
@@ -121,7 +122,7 @@ const Entrenamiento = () => {
     if (directos.length + delGrupo.length === 0) {
       return <p className="text-sm text-slate-500 mt-3">El catálogo del gimnasio todavía no tiene ejercicios para este músculo.</p>;
     }
-    const props = { esAdmin, onEditar: abrirGestion, onAmpliar: (e, url) => setAmpliado({ ejercicio: e, url }) };
+    const props = { puedeEditar, onEditar: abrirGestion, onAmpliar: (e, url) => setAmpliado({ ejercicio: e, url }) };
     return (
       <div className="mt-4 space-y-4">
         {directos.length > 0 && <GrillaEjercicios titulo="En el catálogo del gimnasio" ejercicios={directos} {...props} />}
@@ -135,7 +136,7 @@ const Entrenamiento = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 shrink-0">
+          <div className="w-8 h-8 bg-acento-100 rounded-lg flex items-center justify-center text-acento-600 shrink-0">
             <Dumbbell className="w-5 h-5" />
           </div>
           <div className="min-w-0">
@@ -145,7 +146,7 @@ const Entrenamiento = () => {
             </p>
           </div>
         </div>
-        {esAdmin && (
+        {puedeEditar && (
           <button
             type="button"
             onClick={() => abrirGestion(null)}
@@ -169,7 +170,7 @@ const Entrenamiento = () => {
         </Modal>
       )}
 
-      {esAdmin && gestionAbierta && (
+      {puedeEditar && gestionAbierta && (
         <GestionEjerciciosModal
           key={ejercicioAEditar?.idEjercicio ?? 'nuevo'}
           catalogo={catalogo.datos}

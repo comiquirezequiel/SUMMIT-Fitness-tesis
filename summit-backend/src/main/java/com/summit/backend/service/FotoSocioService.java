@@ -12,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -33,8 +34,16 @@ public class FotoSocioService {
      * Guarda la foto del socio (JPG o PNG), reemplazando la anterior, y devuelve su versión.
      */
     public long guardar(Long idSocio, MultipartFile archivo) {
+        return guardarNormalizada(idSocio, Fotos.normalizar(archivo));
+    }
+
+    /** La foto que sacó el servicio de la cámara (alta facial): un JPG, que igual se revisa y se vuelve a codificar. */
+    public long guardar(Long idSocio, byte[] imagen) {
+        return guardarNormalizada(idSocio, Fotos.normalizar(imagen));
+    }
+
+    private long guardarNormalizada(Long idSocio, byte[] jpg) {
         Usuario socio = buscarSocio(idSocio);
-        byte[] jpg = Fotos.normalizar(archivo);
         PerfilSocio perfil = perfilSocioRepository.findByUsuarioIdUsuario(idSocio)
                 .orElseGet(() -> PerfilSocio.builder().usuario(socio).build());
         String anterior = perfil.getFotoUrl();
@@ -99,6 +108,6 @@ public class FotoSocioService {
     private Usuario buscarSocio(Long idSocio) {
         return usuarioRepository.findById(idSocio)
                 .filter(u -> u.getRol() == Rol.SOCIO)
-                .orElseThrow(() -> new IllegalArgumentException("Socio no encontrado con ID: " + idSocio));
+                .orElseThrow(() -> new NoSuchElementException("No encontramos a ese socio: puede que lo hayan dado de baja. Actualizá la pantalla"));
     }
 }

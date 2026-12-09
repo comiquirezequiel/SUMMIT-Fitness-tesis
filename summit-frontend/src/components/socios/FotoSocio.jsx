@@ -31,7 +31,7 @@ const FotoSocio = ({ idSocio, fotoVersion, nombre, className = 'w-8 h-8 rounded-
   }, [visible, idSocio, fotoVersion]);
 
   return (
-    <div ref={recuadro} className={`${className} shrink-0 overflow-hidden bg-blue-100 border border-blue-200 text-blue-700 font-semibold flex items-center justify-center ${texto}`}>
+    <div ref={recuadro} className={`${className} shrink-0 overflow-hidden bg-acento-100 border border-acento-200 text-acento-700 font-semibold flex items-center justify-center ${texto}`}>
       {url ? <img src={url} alt={`Foto de ${nombre}`} className="w-full h-full object-cover" /> : iniciales(nombre)}
     </div>
   );

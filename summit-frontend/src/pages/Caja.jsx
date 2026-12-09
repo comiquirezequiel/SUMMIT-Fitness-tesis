@@ -12,7 +12,7 @@ import CierreCajaModal from '../components/caja/CierreCajaModal';
 import TablaGastos from '../components/caja/TablaGastos';
 import TablaCierres from '../components/caja/TablaCierres';
 import TablaFacturas from '../components/caja/TablaFacturas';
-import Paginador from '../components/caja/Paginador';
+import Paginador from '../components/Paginador';
 import { apiFetch } from '../services/api';
 import { obtenerTurno } from '../services/caja';
 import { facturarCobro, useAvisoFacturacion, ESTADOS_COMPROBANTE } from '../services/facturacion';
@@ -123,7 +123,7 @@ const Caja = () => {
   };
 
   const verificar = async (pago, aprobado) => {
-    if (!aprobado && !await confirmar(`¿Rechazar el pago de ${pago.nombreSocio} por ${formatMoneda(pago.monto)}? No se extenderá su membresía.`)) {
+    if (!aprobado && !await confirmar(`¿Rechazar el pago de ${pago.nombreSocio} por ${formatMoneda(pago.monto)}? No se extenderá su membresía.`, { confirmar: 'Rechazar pago', cancelar: 'Volver' })) {
       return;
     }
     setVerificando(pago.idPago);
@@ -218,7 +218,7 @@ const Caja = () => {
       {turno && (
         <div className="bg-white border border-slate-200 rounded-xl shadow-xs px-3 py-2.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0"><Wallet className="w-4 h-4" /></div>
+            <div className="w-8 h-8 rounded-full bg-acento-50 text-acento-600 flex items-center justify-center shrink-0"><Wallet className="w-4 h-4" /></div>
             <div>
               <p className="text-xs font-medium text-slate-500">Turno abierto desde el {formatFechaHora(turno.desde)}</p>
               <p className="text-xl font-bold text-slate-800 leading-tight">{formatMoneda(turno.efectivoEsperado)} <span className="text-xs font-medium text-slate-500">en efectivo en la caja</span></p>
@@ -340,7 +340,7 @@ const Caja = () => {
                         )}
                         {facturacion && esAdmin && !p.factura && p.estado === 'APROBADO' && !p.anulado && Number(p.monto) > 0 && (
                           <button onClick={() => facturar(p)} disabled={verificando === p.idPago}
-                            className="block mt-0.5 text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50">
+                            className="block mt-0.5 text-xs font-semibold text-acento-600 hover:text-acento-700 disabled:opacity-50">
                             Facturar
                           </button>
                         )}
@@ -383,7 +383,7 @@ const Caja = () => {
                         {p.estado === 'RECHAZADO' && <span className="font-medium text-slate-500 line-through">{formatMoneda(p.monto)}</span>}
                         {p.estado !== 'RECHAZADO' && (
                           <button onClick={() => setComprobante(p)}
-                            className="flex items-center gap-1 ml-auto mt-0.5 text-xs font-semibold text-slate-500 hover:text-blue-600">
+                            className="flex items-center gap-1 ml-auto mt-0.5 text-xs font-semibold text-slate-500 hover:text-acento-600">
                             <FileText className="w-3 h-3" /> {p.factura?.estado === 'AUTORIZADO' ? 'Factura' : 'Comprobante'}
                           </button>
                         )}

@@ -9,11 +9,18 @@ export const Cargando = ({ texto = 'Cargando...' }) => (
   </div>
 );
 
-export const Vacio = ({ icono: Icono = Inbox, titulo, children }) => (
+// accion: { texto, onClick } para que el vacío no sea un callejón sin salida ("Limpiar filtros", "Nueva rutina")
+export const Vacio = ({ icono: Icono = Inbox, titulo, children, accion }) => (
   <div className="p-5 text-center text-slate-500">
-    <Icono className="w-9 h-9 mx-auto mb-2 text-slate-300" />
+    <Icono className="w-9 h-9 mx-auto mb-2 text-slate-300" aria-hidden="true" />
     <p className="font-semibold text-slate-600">{titulo}</p>
     {children && <div className="text-sm mt-1">{children}</div>}
+    {accion && (
+      <button type="button" onClick={accion.onClick}
+        className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 tactil:min-h-11 text-sm font-semibold text-acento-700 border border-acento-200 rounded-lg hover:bg-acento-50">
+        {accion.texto}
+      </button>
+    )}
   </div>
 );
 

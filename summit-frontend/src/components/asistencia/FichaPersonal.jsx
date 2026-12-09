@@ -1,4 +1,4 @@
-import { LogIn, LogOut, ArrowLeftRight } from 'lucide-react';
+import { LogIn, LogOut, ArrowLeftRight, ScanFace, Undo2 } from 'lucide-react';
 import { AvisosIngreso } from '../FichaIngreso';
 import { duracion, hora, diaCorto, sumarDias, textoRol } from './comun';
 
@@ -14,12 +14,14 @@ const cuandoEntro = (entrada, diaSalida) => {
 };
 
 /**
- * Ficha del control de acceso cuando pasa alguien del equipo: su paso es la entrada o la salida, con la hora bien
- * grande. Si el sistema lo tomó al revés (por ejemplo, se había olvidado de marcar la salida), recepción lo corrige ahí
- * mismo con el botón de abajo.
+ * Ficha del control de acceso cuando pasa alguien del equipo, con el DNI o (los profesores) por la cámara: su paso es la
+ * entrada o la salida, con la hora bien grande. Si el sistema lo tomó al revés (por ejemplo, se había olvidado de marcar
+ * la salida), recepción lo corrige ahí mismo. Y si la cámara lo confundió con otra persona, deshace ese paso.
  */
-const FichaPersonal = ({ ficha, onInvertir, invirtiendo }) => {
+const FichaPersonal = ({ ficha, onInvertir, invirtiendo, onAnular, anulando }) => {
   const salida = ficha.fichada === 'SALIDA';
+  const porCamara = ficha.metodo === 'FACIAL';
+  const anulable = porCamara && Boolean(ficha.idLog) && !ficha.fichadaRepetida;
   const titulo = salida
     ? (ficha.fichadaRepetida ? 'Salida ya registrada' : 'Salida registrada')
     : (ficha.fichadaRepetida ? 'Entrada ya registrada' : 'Entrada registrada');
@@ -32,6 +34,12 @@ const FichaPersonal = ({ ficha, onInvertir, invirtiendo }) => {
         <div className="flex-1 min-w-0">
           <p className={`text-xs font-black uppercase tracking-widest ${salida ? 'text-sky-700' : 'text-emerald-700'}`}>{titulo}</p>
           <h3 className="text-lg font-extrabold text-slate-800 leading-tight truncate">{ficha.nombreSocio}</h3>
+          {porCamara && (
+            <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-violet-700"
+              title={ficha.puntajeFacial != null ? `Similitud ${ficha.puntajeFacial.toFixed(2)}` : undefined}>
+              <ScanFace className="w-3.5 h-3.5" aria-hidden="true" /> Reconocimiento facial
+            </p>
+          )}
           <p className="text-xs text-slate-500 mt-0.5">DNI {ficha.dni} · Personal ({textoRol(ficha.rol)})</p>
           {salida && ficha.entradaTurno && (
             <p className="text-xs text-slate-700 mt-1">
@@ -49,13 +57,23 @@ const FichaPersonal = ({ ficha, onInvertir, invirtiendo }) => {
 
       <AvisosIngreso avisos={ficha.avisos} />
 
-      {ficha.inversionPosible && (
+      {(ficha.inversionPosible || anulable) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onInvertir} disabled={invirtiendo.enviando}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            {invirtiendo.enviando ? 'Corrigiendo...' : salida ? '¿Está llegando? Es una entrada' : '¿Se está yendo? Es una salida'}
-          </button>
+          {ficha.inversionPosible && (
+            <button type="button" onClick={onInvertir} disabled={invirtiendo.enviando}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 tactil:min-h-11 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              {invirtiendo.enviando ? 'Corrigiendo...' : salida ? '¿Está llegando? Es una entrada' : '¿Se está yendo? Es una salida'}
+            </button>
+          )}
+          {anulable && (
+            <button type="button" onClick={onAnular} disabled={anulando}
+              title={salida ? 'El turno sigue en curso y la cámara no aprende de esta lectura' : 'El turno no cuenta y la cámara no aprende de esta lectura'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 tactil:min-h-11 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">
+              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              {anulando ? 'Anulando...' : 'No es esta persona: anular'}
+            </button>
+          )}
           {invirtiendo.error && <span className="text-xs text-rose-700 font-medium">{invirtiendo.error}</span>}
         </div>
       )}

@@ -114,7 +114,8 @@ const Planes = () => {
 
   const cambiarEstado = async (plan) => {
     const accion = plan.activo ? 'desactivar' : 'reactivar';
-    if (!await confirmar(`¿Seguro que querés ${accion} el plan "${plan.nombrePlan}"?`)) return;
+    if (!await confirmar(`¿${plan.activo ? 'Desactivar' : 'Reactivar'} el plan "${plan.nombrePlan}"?`,
+      { confirmar: plan.activo ? 'Desactivar plan' : 'Reactivar plan' })) return;
     const res = plan.activo
       ? await apiFetch(`/planes/${plan.idPlan}`, { method: 'DELETE' })
       : await apiFetch(`/planes/${plan.idPlan}`, { method: 'PUT', body: JSON.stringify({ activo: true }) });
@@ -145,7 +146,7 @@ const Planes = () => {
           <p className="text-sm text-slate-500 mt-1">Gestión de planes y membresías</p>
         </div>
         {esAdmin && (
-          <button onClick={() => setModal({ plan: null })} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-xs whitespace-nowrap">
+          <button onClick={() => setModal({ plan: null })} className="bg-acento-600 hover:bg-acento-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors shadow-xs whitespace-nowrap">
             <Plus className="w-4 h-4" /> Nuevo plan
           </button>
         )}
@@ -153,7 +154,7 @@ const Planes = () => {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard title="Total planes" value={planes.length.toString()} icon={CreditCard} iconColor="text-blue-600" iconBg="bg-blue-50" />
+        <StatCard title="Total planes" value={planes.length.toString()} icon={CreditCard} iconColor="text-acento-600" iconBg="bg-acento-50" />
         <StatCard title="Planes activos" value={activos.length.toString()} icon={Tag} iconColor="text-emerald-700" iconBg="bg-emerald-50" />
         <StatCard title="Con límite semanal" value={activos.filter(p => p.vecesPorSemana).length.toString()} icon={CalendarDays} iconColor="text-purple-600" iconBg="bg-purple-50" />
         <StatCard title="Membresías al día" value={socios.filter(s => s.membresiaAlDia).length.toString()} icon={Users} iconColor="text-rose-700" iconBg="bg-rose-50" />
@@ -170,7 +171,7 @@ const Planes = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar planes..."
-              className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-100 transition-shadow"
+              className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-acento-100 transition-shadow"
             />
           </div>
           <Filter className="w-4 h-4 text-slate-400" />
@@ -185,7 +186,7 @@ const Planes = () => {
               type="checkbox"
               checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded-sm border-slate-300 text-blue-600 focus:ring-blue-500"
+              className="rounded-sm border-slate-300 text-acento-600 focus:ring-acento-500"
             />
             Mostrar inactivos
           </label>
@@ -206,7 +207,7 @@ const Planes = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {planesFiltrados.map(plan => (
-            <div key={plan.idPlan} className={`bg-white border rounded-xl p-4 shadow-xs transition-colors ${plan.activo ? 'border-slate-200 hover:border-blue-300' : 'border-dashed border-slate-300 opacity-70'}`}>
+            <div key={plan.idPlan} className={`bg-white border rounded-xl p-4 shadow-xs transition-colors ${plan.activo ? 'border-slate-200 hover:border-acento-300' : 'border-dashed border-slate-300 opacity-70'}`}>
               <div className="flex items-start justify-between mb-2 gap-2">
                 <h3 className="font-bold text-slate-800">{plan.nombrePlan}</h3>
                 {!plan.activo && <span className="px-2 py-0.5 rounded-sm text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">INACTIVO</span>}

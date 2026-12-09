@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import Paginador from './Paginador';
+import Paginador from '../Paginador';
 import { TablaMetodos, textoDiferencia } from './CierreCajaModal';
 import { listarCierres } from '../../services/caja';
 import { formatFechaHora, formatMoneda } from '../../utils/formato';

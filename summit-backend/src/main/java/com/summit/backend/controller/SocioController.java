@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Controller para la gestión de Socios.
- * Exclusivo para ADMIN y RECEPCION (configurado en SecurityConfig).
+ * Alta, edición y baja: ADMIN y RECEPCION. Consulta: también el PROFESOR, con la ficha reducida (configurado en SecurityConfig).
  */
 @RestController
 @RequestMapping("/api/socios")
@@ -28,14 +28,21 @@ public class SocioController {
     private final SocioService socioService;
     private final ImportacionSociosService importacionSociosService;
 
+    // El PROFESOR también consulta los socios (constructor de rutinas, aptos): recibe la ficha sin contacto ni cobros
     @GetMapping
-    public ResponseEntity<List<SocioResponseDTO>> listarSocios() {
-        return ResponseEntity.ok(socioService.listarTodos());
+    public ResponseEntity<List<SocioResponseDTO>> listarSocios(Authentication auth) {
+        List<SocioResponseDTO> socios = socioService.listarTodos();
+        return ResponseEntity.ok(esProfesor(auth) ? socios.stream().map(SocioResponseDTO::paraEntrenamiento).toList() : socios);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SocioResponseDTO> buscarSocio(@PathVariable Long id) {
-        return ResponseEntity.ok(socioService.buscarPorId(id));
+    public ResponseEntity<SocioResponseDTO> buscarSocio(@PathVariable Long id, Authentication auth) {
+        SocioResponseDTO socio = socioService.buscarPorId(id);
+        return ResponseEntity.ok(esProfesor(auth) ? socio.paraEntrenamiento() : socio);
+    }
+
+    private static boolean esProfesor(Authentication auth) {
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_PROFESOR".equals(a.getAuthority()));
     }
 
     @PostMapping

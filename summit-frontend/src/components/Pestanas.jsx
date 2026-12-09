@@ -6,19 +6,42 @@ import { useSearchParams } from 'react-router';
  * alerta? }]: el contador va en un globito (rojo con alerta). children: lo que va a la derecha en la misma fila (un
  * filtro, un botón); si no entra, baja a otra fila.
  */
-const Pestanas = ({ pestanas, activa, onCambiar, children, className = '' }) => (
+/**
+ * Teclado de una fila de pestañas (patrón de pestañas de WAI-ARIA): las flechas izquierda y derecha pasan a la pestaña
+ * de al lado (al llegar al final vuelven al principio), Inicio y Fin van a la primera y a la última, y el foco la
+ * acompaña. Con Tab se entra a la fila por la pestaña elegida y se sale al contenido (las otras tienen tabIndex -1).
+ * Cada pestaña lleva data-pestana con su id. Se usa en el onKeyDown del elemento con role="tablist".
+ */
+export const teclasDePestanas = (ids, activa, onCambiar) => (e) => {
+  const i = ids.indexOf(activa);
+  let destino;
+  if (e.key === 'ArrowRight') destino = ids[(i + 1) % ids.length];
+  else if (e.key === 'ArrowLeft') destino = ids[(i - 1 + ids.length) % ids.length];
+  else if (e.key === 'Home') destino = ids[0];
+  else if (e.key === 'End') destino = ids[ids.length - 1];
+  if (destino === undefined) return;
+  e.preventDefault();
+  onCambiar(destino);
+  const fila = e.currentTarget;
+  // Después de que se vuelva a dibujar: la pestaña elegida pasa a tener tabIndex 0
+  requestAnimationFrame(() => fila.querySelector(`[data-pestana="${destino}"]`)?.focus());
+};
+
+const Pestanas = ({ pestanas, activa, onCambiar, children, className = '', etiqueta }) => (
   <div className={`flex flex-wrap items-end justify-between gap-x-3 border-b border-slate-200 ${className}`}>
-    <div className="flex gap-1 overflow-x-auto hide-scrollbar -mb-px" role="tablist">
+    <div className="flex gap-1 overflow-x-auto hide-scrollbar -mb-px" role="tablist" aria-label={etiqueta}
+      onKeyDown={teclasDePestanas(pestanas.map((p) => p.id), activa, onCambiar)}>
       {pestanas.map((p) => {
         const Icono = p.icon;
         const elegida = activa === p.id;
         return (
-          <button key={p.id} type="button" role="tab" aria-selected={elegida} onClick={() => onCambiar(p.id)}
-            className={`px-3 py-2 tactil:min-h-11 text-sm font-semibold border-b-2 whitespace-nowrap flex items-center gap-1.5 transition-colors ${elegida ? 'border-bronce-500 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+          <button key={p.id} type="button" role="tab" aria-selected={elegida} tabIndex={elegida ? 0 : -1} data-pestana={p.id}
+            onClick={() => onCambiar(p.id)}
+            className={`px-3 py-2 tactil:min-h-11 text-sm font-semibold border-b-2 whitespace-nowrap flex items-center gap-1.5 transition-colors ${elegida ? 'border-bronce-500 text-acento-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
             {Icono && <Icono className="w-3.5 h-3.5" />}
             {p.texto}
             {p.contador > 0 && (
-              <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold text-white flex items-center justify-center ${p.alerta ? 'bg-rose-600' : 'bg-blue-600'}`}>
+              <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold text-white flex items-center justify-center ${p.alerta ? 'bg-rose-600' : 'bg-acento-600'}`}>
                 {p.contador > 99 ? '99+' : p.contador}
               </span>
             )}

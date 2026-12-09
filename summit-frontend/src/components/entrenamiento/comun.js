@@ -10,7 +10,6 @@ export const DIAS_MAXIMOS = 7;
 
 // Arman y modifican rutinas (RECEPCION solo consulta)
 export const puedeEditarEntrenamiento = (usuario) => ['ADMIN', 'PROFESOR'].includes(usuario?.rol);
-export const esAdministrador = (usuario) => usuario?.rol === 'ADMIN';
 
 const GRUPOS = {
   PECHO: 'Pecho', ESPALDA: 'Espalda', BICEPS: 'Bíceps', TRICEPS: 'Tríceps', HOMBROS: 'Hombros',

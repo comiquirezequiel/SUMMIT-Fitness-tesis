@@ -17,5 +17,6 @@ public record IngresoDTO(
         String rol,
         String resultado,
         String tipoEvento,
+        String metodo,      // "DNI" o "FACIAL"
         Long fotoVersion) { // null si no tiene foto (el personal nunca tiene)
 }

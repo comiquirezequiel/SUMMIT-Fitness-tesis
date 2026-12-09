@@ -3,8 +3,9 @@ import Modal from './Modal';
 import { botonPrimario, botonSecundario, inputClass } from './Campo';
 import { registrarConfirmaciones } from '../utils/confirmar';
 
+// bg-peligro y no bg-rose-700: rose-700 en modo oscuro pasa a ser un rosado claro y el texto blanco no se leía
 const botonPeligro =
-  'px-3 py-1.5 tactil:min-h-11 text-sm font-semibold text-white bg-rose-700 hover:bg-rose-800 disabled:opacity-50 rounded-lg transition-colors flex items-center justify-center gap-1.5';
+  'px-3 py-1.5 tactil:min-h-11 text-sm font-semibold text-white bg-peligro hover:bg-peligro-oscuro disabled:opacity-50 rounded-lg transition-colors flex items-center justify-center gap-1.5';
 
 /**
  * La ventana de las confirmaciones, los pedidos de texto y los avisos de utils/confirmar.js. Va una sola vez, en App.
@@ -21,8 +22,10 @@ const Confirmaciones = () => {
   const actual = cola[0];
   useEffect(() => {
     if (!actual) return;
-    // El foco arranca en lo más seguro: el campo de texto si lo hay; si no, "Cancelar"
-    (actual.tipo === 'texto' ? campoRef : cancelarRef).current?.focus();
+    // El foco arranca en lo más seguro: el campo de texto si lo hay; si no, "Cancelar". En el cuadro siguiente: Modal
+    // también mueve el foco al abrirse (a la ventana), y así este gana siempre, sin depender del orden de los efectos
+    const cuadro = requestAnimationFrame(() => (actual.tipo === 'texto' ? campoRef : cancelarRef).current?.focus());
+    return () => cancelAnimationFrame(cuadro);
   }, [actual]);
 
   if (!actual) return null;
@@ -46,7 +49,7 @@ const Confirmaciones = () => {
 
   const titulo = actual.titulo || (actual.tipo === 'aviso' ? 'Aviso' : 'Confirmar');
   return (
-    <Modal titulo={titulo} onClose={cancelar} ancho="max-w-md" encima
+    <Modal titulo={titulo} onClose={cancelar} ancho="max-w-md" encima descripcionId="confirmar-mensaje"
       pie={actual.tipo === 'aviso'
         ? <button type="button" ref={cancelarRef} onClick={() => responder(true)} className={botonPrimario}>Entendido</button>
         : <>
@@ -57,7 +60,7 @@ const Confirmaciones = () => {
           </button>
         </>}>
       <form id="form-confirmar" onSubmit={aceptar}>
-        <p className="text-sm text-slate-700 whitespace-pre-line">{actual.mensaje}</p>
+        <p id="confirmar-mensaje" className="text-sm text-slate-700 whitespace-pre-line">{actual.mensaje}</p>
         {actual.tipo === 'texto' && (
           <label className="block mt-3">
             <span className="block text-xs font-semibold text-slate-600 mb-1 uppercase tracking-wide">{actual.etiqueta || 'Motivo'}</span>

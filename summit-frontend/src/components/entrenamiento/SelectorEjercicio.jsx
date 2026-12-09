@@ -11,7 +11,7 @@ import { ejerciciosDelMusculo } from './musculos';
 const ModeloHumano = lazy(() => import('../ModeloHumano'));
 
 const chip = 'px-3 py-1 tactil:min-h-11 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap border transition-colors flex items-center gap-1.5 shrink-0';
-const chipActivo = 'bg-blue-600 text-white border-blue-600';
+const chipActivo = 'bg-acento-600 text-white border-acento-600';
 const chipInactivo = 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50';
 
 export const calcularPosicionHover = (clientX, clientY) => {
@@ -66,7 +66,7 @@ export const VistaPreviaGif = ({ hover }) => {
             className="w-full h-full object-contain rounded-lg select-none"
           />
         ) : (
-          <div className="flex flex-col items-center gap-1.5 text-slate-400 text-center">
+          <div className="flex flex-col items-center gap-1.5 text-slate-500 text-center">
             <Dumbbell className="w-6 h-6 opacity-60" />
             <span className="text-xs font-medium">Sin GIF demostrativo</span>
           </div>
@@ -74,7 +74,7 @@ export const VistaPreviaGif = ({ hover }) => {
       </div>
       <div className="mt-2 px-0.5">
         <p className="font-bold text-slate-800 text-sm leading-snug">{ejercicio.nombre}</p>
-        <p className="text-xs font-semibold text-blue-600 uppercase tracking-wide mt-0.5">
+        <p className="text-xs font-semibold text-acento-600 uppercase tracking-wide mt-0.5">
           {nombreGrupo(ejercicio.grupoMuscular)}
         </p>
       </div>
@@ -131,7 +131,7 @@ const Opcion = ({ ejercicio, marca, onElegir, onHover, onMoverHover, onSalirHove
     onMouseLeave={() => onSalirHover?.()}
   >
     <button type="button" onClick={() => onElegir(ejercicio)}
-      className="w-full min-h-12 text-left px-3 py-1.5 flex items-center gap-3 hover:bg-blue-50 active:bg-blue-100 focus:outline-hidden focus-visible:bg-blue-50">
+      className="w-full min-h-12 text-left px-3 py-1.5 flex items-center gap-3 hover:bg-acento-50 active:bg-acento-100 focus:outline-hidden focus-visible:bg-acento-50">
       <MiniaturaGif ejercicio={ejercicio} />
       <span className="min-w-0 flex-1">
         <span className="block font-semibold text-slate-800 leading-snug">{ejercicio.nombre}</span>
@@ -206,9 +206,9 @@ const SelectorEjercicio = ({ catalogo, cargando, elegido, onElegir, marca = () =
           onMouseOver={(e) => mostrarHover(ejercicioElegido, e)}
           onMouseMove={(e) => moverHover(ejercicioElegido, e)}
           onMouseLeave={salirHover}
-          className="flex items-center gap-3 p-3 bg-blue-50/60 border border-blue-100 rounded-xl"
+          className="flex items-center gap-3 p-3 bg-acento-50/60 border border-acento-100 rounded-xl"
         >
-          <span className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0"><Check className="w-5 h-5" /></span>
+          <span className="w-9 h-9 rounded-full bg-acento-600 text-white flex items-center justify-center shrink-0"><Check className="w-5 h-5" /></span>
           <MiniaturaGif ejercicio={ejercicioElegido} tamano="w-12 h-12" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-slate-800 leading-snug">{ejercicioElegido.nombre}</p>
@@ -218,7 +218,7 @@ const SelectorEjercicio = ({ catalogo, cargando, elegido, onElegir, marca = () =
             </div>
           </div>
           <button type="button" onClick={() => { setHover(null); onElegir(''); }} disabled={deshabilitado}
-            className="text-sm font-semibold text-blue-700 hover:bg-blue-100 px-3 py-1.5 tactil:min-h-11 rounded-lg shrink-0 disabled:opacity-50">
+            className="text-sm font-semibold text-acento-700 hover:bg-acento-100 px-3 py-1.5 tactil:min-h-11 rounded-lg shrink-0 disabled:opacity-50">
             Cambiar
           </button>
         </div>
@@ -241,7 +241,7 @@ const SelectorEjercicio = ({ catalogo, cargando, elegido, onElegir, marca = () =
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input type="search" {...sinSugerencias} value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclas} disabled={deshabilitado}
             placeholder={cargando ? 'Cargando catálogo...' : 'Buscar ejercicio...'} aria-label="Buscar ejercicio en el catálogo"
-            className="w-full pl-8 pr-9 py-1.5 tactil:min-h-11 bg-white border border-slate-200 rounded-lg text-sm tactil:text-base focus:outline-hidden focus:ring-2 focus:ring-blue-100 focus:border-blue-400 [&::-webkit-search-cancel-button]:hidden" />
+            className="w-full pl-8 pr-9 py-1.5 tactil:min-h-11 bg-white border border-slate-200 rounded-lg text-sm tactil:text-base focus:outline-hidden focus:ring-2 focus:ring-acento-100 focus:border-acento-400 [&::-webkit-search-cancel-button]:hidden" />
           {texto && (
             <button type="button" onClick={() => setTexto('')} aria-label="Borrar búsqueda"
               className="absolute right-0 top-0 h-full w-8 tactil:w-11 flex items-center justify-center text-slate-500 hover:text-slate-600">
@@ -251,7 +251,7 @@ const SelectorEjercicio = ({ catalogo, cargando, elegido, onElegir, marca = () =
         </div>
         <button type="button" onClick={() => { setHover(null); setCuerpoAbierto(true); }} disabled={deshabilitado || cargando}
           className="px-3 py-1.5 tactil:min-h-11 rounded-lg border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 shrink-0 disabled:opacity-50">
-          <PersonStanding className="w-4 h-4 text-blue-600" /> Por el cuerpo
+          <PersonStanding className="w-4 h-4 text-acento-600" /> Por el cuerpo
         </button>
       </div>
 
@@ -283,7 +283,7 @@ const SelectorEjercicio = ({ catalogo, cargando, elegido, onElegir, marca = () =
             {/* Con un grupo o un músculo elegido, la búsqueda queda adentro de ese filtro: un toque la abre a todo */}
             {texto.trim() && (grupo || musculo) && (
               <button type="button" onClick={() => { setGrupo(''); setMusculo(null); }}
-                className="px-3 py-1.5 tactil:min-h-11 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100">
+                className="px-3 py-1.5 tactil:min-h-11 rounded-lg border border-acento-200 bg-acento-50 text-acento-700 font-semibold hover:bg-acento-100">
                 Buscar “{texto.trim()}” en todos los grupos
               </button>
             )}
