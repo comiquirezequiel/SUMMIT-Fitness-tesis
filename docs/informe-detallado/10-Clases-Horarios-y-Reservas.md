@@ -138,11 +138,13 @@ flowchart TD
 - **Propósito del archivo**: Reservas con control de cupo, cancelación y asistencia.
 
 #### Métodos
-1. **`reservar(idUsuario, idHorario, fechaClase)`** (`@Transactional`), en este orden:
+1. **`reservar(idUsuario, idHorario, fechaClase)`** (`@Transactional(isolation = READ_COMMITTED)`), en este orden:
+   - **Primero bloquea el horario** (`claseHorarioRepository.findParaReservar`, bloqueo pesimista): una reserva simultánea para la misma clase espera y después, con `READ_COMMITTED`, ve la que acaba de entrar: ni sobrecupo ni el mismo socio dos veces.
    - El usuario existe y es `SOCIO` (404) y está `ACTIVO`.
    - El horario existe (404) y su clase está activa.
    - La fecha no es pasada y su día de la semana coincide con el del horario ("La clase es los lunes y la fecha elegida no coincide").
    - El socio no tiene otra reserva no cancelada para ese horario y fecha.
+   - **Las mismas reglas que el ingreso** (`AsistenciaService.evaluarAcceso`): con la membresía congelada ("no puede reservar hasta que termine") o la cuota vencida (o sin membresía activa) no ocupa un lugar.
    - **Apto médico vigente** con `CertificadoMedicoService.isAptoMedicoVigente` (respeta las reglas de acceso: si el gimnasio no lo exige, pasa; considera los días de gracia).
    - **Cupo**: si las reservas no canceladas llegan a la capacidad, "La clase está completa. No hay cupos disponibles."
    - Guarda la reserva `CONFIRMADA`.

@@ -15,6 +15,8 @@ erDiagram
     usuarios ||--o{ pago_historial : "paga (socio)"
     planes ||--o{ pago_historial : "corresponde a"
     usuarios |o--o{ pago_historial : "cobra / verifica (personal)"
+    usuarios ||--o{ intentos_cobro_tarjeta : "intenta pagar con tarjeta"
+    pago_historial |o--o{ intentos_cobro_tarjeta : "queda registrado en"
     usuarios ||--o{ debitos_automaticos : "adhiere"
     planes ||--o{ debitos_automaticos : "cobra"
     usuarios |o--o{ gastos : "registra / anula"
@@ -26,7 +28,11 @@ erDiagram
     usuarios |o--o{ comprobantes_fiscales : "solicita"
 
     usuarios ||--o{ logs_asistencia : "pasa por recepción"
-    usuarios |o--o{ logs_asistencia : "autoriza excepción"
+    usuarios |o--o{ logs_asistencia : "autoriza excepción / anula"
+    usuarios ||--o{ plantillas_faciales : "tiene vectores de su cara"
+    logs_asistencia |o--o{ plantillas_faciales : "lectura tomada en"
+    usuarios ||--o{ consentimientos_biometricos : "firma"
+    usuarios |o--o{ consentimientos_biometricos : "registra / retira (personal)"
     usuarios ||--o{ turnos_personal : "cumple"
     logs_asistencia |o--o{ turnos_personal : "abre o cierra"
     turnos_personal ||--o{ correcciones_turno : "se corrige con"
@@ -51,17 +57,19 @@ erDiagram
     reglas_membresia
     datos_fiscales
     tickets_acceso_arca
+    caja_candado
 
     usuarios {
         bigint id_usuario PK "Identificador único central"
         varchar dni UK "Documento de identidad"
         varchar nombre_completo "Apellido y nombre"
-        varchar email UK "Correo de acceso del personal"
+        varchar email UK "Correo de acceso del personal; opcional en socios"
         varchar password "Hash BCrypt"
         varchar telefono "Contacto (WhatsApp)"
         varchar rol "ADMIN, RECEPCION, PROFESOR, SOCIO"
-        varchar estado "ACTIVO, INACTIVO, etc."
+        varchar estado "ACTIVO, INACTIVO, PENDIENTE, CANCELADO"
         datetime fecha_creacion "Alta en el sistema"
         boolean debe_cambiar_password "Contraseña temporal"
         datetime password_cambiada "Último cambio"
+        datetime sesiones_desde "Cierre de sesión: invalida los tokens anteriores"
     }

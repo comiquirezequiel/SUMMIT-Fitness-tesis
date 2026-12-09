@@ -197,7 +197,7 @@ flowchart TD
 - **`gruposDelDia(ejercicios)`**: "Pecho · Tríceps · Hombros" sin repetidos.
 - **`Fila`**: número en un círculo, nombre del ejercicio, grupo muscular, observación en itálica, "series × reps" en grande, la carga (`formatKg`) y el descanso (`formatDescanso`); las filas pares con fondo.
 - **`Dia`**: si entra en una hoja, no se corta (`wrap={false}`) y pasa entero a la siguiente; si no entra, se corta entre ejercicios y su encabezado (`fixed`, con `minPresenceAhead`) se repite arriba de la hoja siguiente.
-- **`RutinaPdf`**: metadatos del documento (título, autor, idioma `es-AR`), encabezado de continuación, encabezado con "Rutina de entrenamiento" y la fecha de emisión, el nombre de la rutina con la cantidad de días y ejercicios, los datos (socio, objetivo, profesor, vigente desde), una guía de lectura, los días y el pie. Usa `agruparPorDia`, `formatDescanso`, `formatKg` y `nombreGrupo` de `entrenamiento/comun.js` (capítulo 09B).
+- **`RutinaPdf`**: metadatos del documento (título, autor, idioma `es-AR`), encabezado de continuación, encabezado con "Rutina de entrenamiento" y la fecha de emisión, el nombre de la rutina con la cantidad de días y ejercicios, los datos (socio, objetivo, profesor, vigente desde), una guía de lectura, los días y el pie. Usa `agruparPorDia`, `formatDescanso`, `formatKg`, `nombreGrupo` y `textoForzado` de `entrenamiento/comun.js` (capítulo 09B). Un ejercicio que el profesor indicó **a pesar de una contraindicación** sale con la advertencia "Indicado con precaución por <profesor> el <fecha>: <riesgos>", igual que en la pantalla de la rutina; el cálculo del alto de cada día la cuenta para no cortar un día entre hojas.
 
 ---
 

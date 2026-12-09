@@ -1,6 +1,10 @@
 erDiagram
     usuarios ||--o{ logs_asistencia : "pasa por recepción"
-    usuarios |o--o{ logs_asistencia : "autoriza excepción"
+    usuarios |o--o{ logs_asistencia : "autoriza excepción / anula"
+    usuarios ||--o{ plantillas_faciales : "tiene vectores de su cara"
+    logs_asistencia |o--o{ plantillas_faciales : "lectura tomada en"
+    usuarios ||--o{ consentimientos_biometricos : "firma"
+    usuarios |o--o{ consentimientos_biometricos : "registra / retira (personal)"
     usuarios ||--o{ turnos_personal : "cumple"
     logs_asistencia |o--o{ turnos_personal : "abre o cierra"
     turnos_personal ||--o{ correcciones_turno : "se corrige con"
@@ -23,8 +27,32 @@ erDiagram
         bigint autorizado_por_id FK
         datetime fecha_hora
         varchar tipo_evento "INGRESO_MOLINETE, CHECKOUT, INGRESO_EXCEPCION"
-        varchar resultado "PERMITIDO, DENEGADO_..."
+        varchar resultado "PERMITIDO, DENEGADO_..., ANULADO"
         varchar motivo_excepcion
+        varchar metodo "DNI, FACIAL"
+        double puntaje_facial
+        varchar resultado_anulado
+        bigint anulado_por_id FK
+        datetime fecha_anulacion
+        varchar motivo_anulacion
+    }
+    plantillas_faciales {
+        bigint id_plantilla PK
+        bigint usuario_id FK
+        bigint log_id FK "ingreso del que salió la lectura"
+        varchar tipo "ALTA, RECIENTE"
+        varbinary vector_cifrado "AES-256-GCM, 1.564 bytes"
+        double puntaje
+        boolean renovada "captura del alta que salió de una lectura"
+        datetime fecha_creacion
+    }
+    consentimientos_biometricos {
+        bigint id_consentimiento PK
+        bigint usuario_id FK
+        bigint registrado_por_id FK
+        bigint retirado_por_id FK
+        datetime fecha
+        datetime fecha_retiro
     }
     turnos_personal {
         bigint id_turno PK

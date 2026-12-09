@@ -1,7 +1,9 @@
 erDiagram
     usuarios ||--o{ pago_historial : "paga (socio)"
-    usuarios |o--o{ pago_historial : "cobra / verifica (personal)"
+    usuarios |o--o{ pago_historial : "cobra / verifica / anula (personal)"
     planes ||--o{ pago_historial : "corresponde a"
+    usuarios ||--o{ intentos_cobro_tarjeta : "intenta pagar con tarjeta"
+    pago_historial |o--o{ intentos_cobro_tarjeta : "queda registrado en"
     usuarios ||--o{ debitos_automaticos : "adhiere"
     planes ||--o{ debitos_automaticos : "cobra"
     usuarios |o--o{ gastos : "registra / anula"
@@ -30,6 +32,29 @@ erDiagram
         datetime fecha_pago
         date vence_membresia
         varchar mp_payment_id UK
+        varchar clave_idempotencia UK "clave del intento de cobro"
+        datetime fecha_acreditacion "cuándo entra en la caja"
+        boolean anulado
+        bigint anulado_por_id FK
+        datetime fecha_anulacion
+        varchar motivo_anulacion
+    }
+    intentos_cobro_tarjeta {
+        bigint id_intento PK
+        varchar clave UK "clave del intento (Idempotency-Key)"
+        bigint usuario_id FK
+        bigint pago_id FK "NULL mientras está abierto"
+        decimal monto
+        text pedido "cobro pedido, en JSON"
+        text detalle "cobro calculado, en JSON"
+        varchar registrado_por_email
+        varchar mp_payment_id
+        varchar mp_estado
+        varchar estado "ABIERTO, REGISTRADO, RECHAZADO"
+        datetime creado
+    }
+    caja_candado {
+        bigint id_candado PK "registro único (1)"
     }
     debitos_automaticos {
         bigint id_debito PK

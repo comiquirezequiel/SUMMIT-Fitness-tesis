@@ -12,25 +12,26 @@ Este documento detalla el backend del área de dinero de **SUMMIT**: el cálculo
 
 1. **Cobro en recepción** (efectivo, transferencia, QR o tarjeta en el posnet):
    - El frontend (`CobroModal.jsx`) pide primero el **presupuesto** (`POST /api/pagos/presupuesto`): [`PagoService.calcular`](../../summit-backend/src/main/java/com/summit/backend/service/PagoService.java) arma precio del plan − descuento (del catálogo o especial con motivo) + matrícula (si corresponde por primera inscripción o por reinscripción).
-   - Al confirmar (`POST /api/pagos`) se manda el **total que vio recepción** (`totalMostrado`). El backend lo vuelve a calcular y, si cambió (un precio, un descuento, la matrícula), responde `409` sin registrar nada.
-   - Si la plata entró, el pago queda `APROBADO`, se extiende la membresía (`SuscripcionService`) y se guarda hasta cuándo quedó paga. Una transferencia o un QR que todavía no se ve acreditado queda `PENDIENTE` ("a verificar") hasta que un ADMIN lo confirme o rechace (`POST /api/pagos/{id}/verificar`).
+   - Al confirmar (`POST /api/pagos`, con el encabezado `Idempotency-Key`) se manda el **total que vio recepción** (`totalMostrado`). El backend lo vuelve a calcular y, si cambió (un precio, un descuento, la matrícula), responde `409` sin registrar nada. El mismo intento repetido devuelve el pago ya registrado, y si al socio se le cobró en los últimos 10 minutos responde `409 COBRO_REPETIDO` hasta que recepción confirme que es otro cobro (sección 2.17).
+   - Si la plata entró, el pago queda `APROBADO` (con su `fechaAcreditacion`: la caja cuenta el cobro en el turno en que se aprobó, no en el que se cargó), se extiende la membresía (`SuscripcionService`) y se guarda hasta cuándo quedó paga. Una transferencia o un QR que todavía no se ve acreditado queda `PENDIENTE` ("a verificar") hasta que un ADMIN lo confirme o rechace (`POST /api/pagos/{id}/verificar`).
    - Todo cobro deja su factura en la cola de ARCA (`FacturacionService.encolarFactura`, capítulo 13A).
 
 2. **Cobro con tarjeta por Mercado Pago** (opcional, `summit.pagos.tarjeta.modo`):
    - El formulario de Mercado Pago (Card Payment Brick) convierte la tarjeta en un **token**: los datos de la tarjeta nunca pasan por SUMMIT.
    - [`CobroConTarjetaService`](../../summit-backend/src/main/java/com/summit/backend/service/CobroConTarjetaService.java) primero controla el total (como cualquier cobro), recién después cobra con [`PasarelaTarjeta`](../../summit-backend/src/main/java/com/summit/backend/mercadopago/PasarelaTarjeta.java) (SDK oficial) usando una **clave de idempotencia** por intento, y al final registra el pago con el id de Mercado Pago (único).
+   - Antes de mandarlo queda una constancia del intento (`intentos_cobro_tarjeta`): si Mercado Pago toma el pago y el registro falla, se registra en el reintento o lo hace sola la tarea programada.
    - Rechazada → `402` sin registrar nada. En proceso → queda a verificar y una tarea programada lo confirma sola cuando se acredita.
    - Con `MP_TARJETA=SIMULADOR`, [`SimuladorMercadoPago`](../../summit-backend/src/main/java/com/summit/backend/mercadopago/SimuladorMercadoPago.java) responde como Mercado Pago sin cuenta (el titular de la tarjeta de prueba decide el resultado).
 
 3. **Débito automático mensual** (opcional, `MP_ACCESS_TOKEN`):
    - Recepción da de alta la adhesión ([`DebitoAutomaticoService.adherir`](../../summit-backend/src/main/java/com/summit/backend/service/DebitoAutomaticoService.java)): se crea una suscripción en Mercado Pago (`preapproval`) con [`MercadoPagoClient`](../../summit-backend/src/main/java/com/summit/backend/service/MercadoPagoClient.java) y el socio la autoriza en el link (un QR en recepción).
    - Cada hora una tarea consulta los cobros (no hace falta publicar el sistema en internet): cada cobro aprobado nuevo se registra como pago `DEBITO_AUTOMATICO` y extiende la membresía; un rechazo queda como alerta.
-   - La baja se hace con un clic (Defensa del Consumidor) y solo se marca si Mercado Pago la confirma.
+   - La baja se hace con un clic (Defensa del Consumidor) y solo se marca si Mercado Pago la confirma. Sin credencial, se da de baja solo en el sistema y se avisa que hay que cancelarla en Mercado Pago. Los reembolsos y contracargos quedan como alerta.
 
 4. **Caja** ([`CajaService`](../../summit-backend/src/main/java/com/summit/backend/service/CajaService.java)):
    - **Turno**: desde el último cierre (o desde el comienzo del día) hasta ahora. El efectivo esperado es el fondo que dejó el cierre anterior + cobros aprobados en efectivo − gastos en efectivo que salieron de la caja.
    - **Gastos**: un gasto en efectivo no puede superar el efectivo de la caja; si lo pagó el dueño con su plata se marca "fuera de caja" y no entra en el arqueo. No se borran: se anulan con motivo, solo mientras el turno sigue abierto.
-   - **Cierre (arqueo)**: recepción cuenta el efectivo; si hay diferencia, la observación es obligatoria. Lo que no se retira queda de fondo para el turno siguiente. Dos cierres simultáneos se detectan por la restricción `UNIQUE (desde)`.
+   - **Cierre (arqueo)**: recepción cuenta el efectivo; si hay diferencia, la observación es obligatoria. Lo que no se retira queda de fondo para el turno siguiente. Dos cierres simultáneos se detectan por la restricción `UNIQUE (desde)`, y los movimientos de caja pasan de a uno con el candado de la caja (`CandadoCajaService`).
 
 ### Diagrama de Arquitectura y Relaciones del Módulo
 
@@ -285,7 +286,7 @@ flowchart TD
     - `precio` = precio del plan con 2 decimales.
     - `if (idDescuento != null && especial != null)` → "Elegí un descuento del listado o uno especial, no los dos".
     - Descuento del catálogo: tiene que estar activo; `DescuentoService.montoSobre(descuento, precio)`.
-    - Descuento especial: motivo de 3 a 100 caracteres, monto mayor a 0 y no mayor que el precio; se guarda como `"Especial: <motivo>"`.
+    - Descuento especial: motivo de 3 a 100 caracteres, monto mayor a 0 y no mayor que el precio; se guarda como `"Especial: <motivo>"`. **Tope de recepción**: si cobra alguien que no es ADMIN, el descuento especial no puede pasar del `summit.cobros.descuento-recepcion-max` (por defecto **20 %**) del precio del plan ("Uno mayor lo tiene que cargar un administrador"); con 100 no hay tope.
     - Matrícula: `matricula(socio)`; `bonificada = corresponde && pedido.bonificarMatricula()`.
     - `total = precio − descuento + matrícula cobrada`.
 12. **`matricula(Usuario socio)`** (`private`):
@@ -430,11 +431,12 @@ flowchart TD
 
 | Método y ruta | Roles | Respuesta / Lógica |
 | :--- | :--- | :--- |
-| `POST /api/pagos` | ADMIN, RECEPCION | `201` + `PagoListadoDTO`. Quién cobró sale del token, nunca del cuerpo. `409` si cambió el total. |
+| `POST /api/pagos` | ADMIN, RECEPCION | Encabezado `Idempotency-Key` obligatorio. `201` + `PagoListadoDTO` (el mismo intento repetido devuelve el pago ya registrado). Quién cobró sale del token, nunca del cuerpo. `409` si cambió el total o si hay un cobro de hace menos de 10 minutos (`COBRO_REPETIDO`). |
 | `POST /api/pagos/tarjeta` | ADMIN, RECEPCION | `201` (aprobado o a verificar), `409` (total), `402` (rechazada), `503` (sin conexión). |
 | `GET /api/pagos/tarjeta/config` | ADMIN, RECEPCION | `{ modo, publicKey }` para el formulario. |
 | `POST /api/pagos/presupuesto` | ADMIN, RECEPCION | `PresupuestoDTO`. |
 | `POST /api/pagos/{id}/verificar` | ADMIN | Cuerpo `{ aprobado: true/false }`; si no es booleano, `400` "Indicá si el pago se aprueba o se rechaza". |
+| `POST /api/pagos/{id}/anular` | ADMIN | Cuerpo `{ motivo }` (5 a 200 caracteres). Anula un cobro aprobado cargado por error (sección 2.17). |
 | `GET /api/pagos?estado=` | ADMIN, RECEPCION | Página de 20, del más reciente al más viejo. |
 | `GET /api/pagos/resumen`, `GET /api/pagos/socio/{id}` | ADMIN, RECEPCION | Resumen e historial. |
 | `GET /api/caja/turno` | ADMIN, RECEPCION | Turno abierto. |
@@ -447,3 +449,34 @@ flowchart TD
 | `POST /api/debitos/{id}/baja`, `POST /api/debitos/{id}/sincronizar`, `POST /api/debitos/sincronizar` | ADMIN, RECEPCION | Baja, actualizar una o todas. |
 
 `CajaController` y `DebitoAutomaticoController` están en `ConflictosExceptionHandler` (`409` en los choques de estado).
+
+El reporte de descuentos por empleado está en `GET /api/metricas/descuentos` (solo ADMIN, sección 2.17).
+---
+
+### 2.17. Agregados de la auditoría (noviembre de 2026): cobros que no se duplican ni se pierden
+
+#### Cobro idempotente del panel ([`PagoService`](../../summit-backend/src/main/java/com/summit/backend/service/PagoService.java) y [`PagoController`](../../summit-backend/src/main/java/com/summit/backend/controller/PagoController.java))
+- `POST /api/pagos` exige el encabezado **`Idempotency-Key`**: la clave del intento de cobro, que arma el panel al abrir la ventana de cobro. Si el mismo pedido llega dos veces (se cortó la conexión antes de que el panel recibiera la respuesta y recepción reintentó), `registrarPago(pedido, clave, email)` devuelve el pago ya registrado (`buscarPorClave`) en vez de registrar otro; si llegan dos a la vez, el segundo choca con la clave única y el controller devuelve el del primero.
+- `bloquearSocio(idUsuario)`: bloqueo pesimista sobre el socio al registrar un cobro: dos pedidos del mismo socio pasan de a uno.
+- `controlarCobroRepetido(pedido)`: si al socio ya se le registró un cobro en los últimos `MINUTOS_COBRO_REPETIDO` (10) minutos, por ejemplo desde otro puesto, lanza `CobroRepetidoException` → `409` con `codigo: COBRO_REPETIDO` y los datos del cobro anterior. Recepción tiene que confirmar que es otro cobro (`confirmarRepetido: true`).
+
+#### Constancia de los cobros con tarjeta ([`IntentoCobroTarjeta`](../../summit-backend/src/main/java/com/summit/backend/model/IntentoCobroTarjeta.java) y [`CobroConTarjetaService`](../../summit-backend/src/main/java/com/summit/backend/service/CobroConTarjetaService.java))
+- Antes de mandar el cobro a Mercado Pago se guarda un `IntentoCobroTarjeta` (tabla `intentos_cobro_tarjeta`) con la clave, el socio, el monto y el cobro pedido y calculado en JSON (`ABIERTO`). Al registrarse pasa a `REGISTRADO` con su pago; si se rechaza, a `RECHAZADO`.
+- Si Mercado Pago tomó el pago y el registro falló, el reintento de recepción lo encuentra por la clave, y si nadie reintenta, `conciliarIntentos(antesDe)` (dentro de la tarea `revisarEnProceso`, cada 5 minutos, para intentos de más de 2 minutos) consulta el pago en Mercado Pago y lo registra solo. Con tarjeta se consulta antes de recalcular: un reintento con matrícula ya no parece un cambio de precio.
+
+#### Candado de la caja ([`CandadoCajaService`](../../summit-backend/src/main/java/com/summit/backend/service/CandadoCajaService.java))
+- `tomar()` (`Propagation.MANDATORY`): bloquea la única fila de `caja_candado` (`SELECT … FOR UPDATE`) hasta que termine la transacción y devuelve la hora del movimiento con la precisión de la base. Lo usan cerrar el turno, acreditar o anular un cobro y cargar o anular un gasto: así un cobro no puede caer "entre" el cálculo de un cierre y su guardado.
+
+#### Débito automático
+- **Baja sin credencial**: `darDeBajaAlCancelarSocio` devuelve `BajaDelDebito`; sin `MP_ACCESS_TOKEN` la adhesión se da de baja solo en el sistema (`SOLO_EN_EL_SISTEMA`) y la baja del socio avisa que hay que cancelarla en la cuenta de Mercado Pago. Con credencial y Mercado Pago caído, la baja del socio se frena (si no, le seguirían cobrando).
+- **Reembolsos y contracargos**: si Mercado Pago informa un cobro `refunded` o `charged_back`, la adhesión queda con la alerta ("Mercado Pago reembolsó…" / "Hubo un contracargo sobre…"). Un cobro aprobado posterior apaga la alerta. Al cambiar el precio de un plan, las adhesiones de ese plan pasan a cobrarlo desde el próximo cobro; si alguna no lo tomó en Mercado Pago, el admin se entera (`PlanService` / `PlanController`).
+- **Datos de demostración**: las adhesiones de la demo (ids `demo-…`) no se sincronizan, actualizan ni cancelan en Mercado Pago: con una credencial real, sincronizarlas las daría de baja.
+
+#### Anular un cobro cargado por error (`PagoService.anularPago(idPago, motivo, emailAdmin)`, solo ADMIN)
+- Para un cobro **aprobado** con un monto, socio o plan equivocado (uno "a verificar" no se anula: se rechaza). Motivo de 5 a 200 caracteres.
+- **Primero la factura** (`FacturacionService.anularFacturaDe`): si todavía no fue a ARCA (`PENDIENTE`) se saca de la cola; si está autorizada, se pide su nota de crédito; si se está procesando, no se anula nada (no se sabe si ARCA la autorizó).
+- Después, con el candado de la caja: el cobro queda en el historial, tachado (`anulado`, quién, cuándo y por qué); a la membresía se le quitan los días que había sumado (`SuscripcionService.quitarDias`); en la caja resta en el **turno abierto** (un cierre ya hecho no cambia).
+
+#### Reporte de descuentos ([`ReporteDescuentosService`](../../summit-backend/src/main/java/com/summit/backend/service/ReporteDescuentosService.java), `GET /api/metricas/descuentos`, solo ADMIN)
+- `reporte(desde, hasta)`: cobros con descuento del período, total descontado, el detalle **por empleado** (quién hizo cuántos descuentos y por cuánto) y los descuentos especiales uno por uno (los más recientes).
+

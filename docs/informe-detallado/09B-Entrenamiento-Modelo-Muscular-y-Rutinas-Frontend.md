@@ -8,18 +8,19 @@ Este documento detalla el frontend del módulo de **entrenamiento** de **SUMMIT*
 
 ### Flujo Integral Backend + Frontend
 
-1. **Ejercicios** (`/entrenamiento/ejercicios`, todo el personal): [`Entrenamiento.jsx`](../../summit-frontend/src/pages/Entrenamiento.jsx) muestra el [`ModeloHumano`](../../summit-frontend/src/components/ModeloHumano.jsx). Se toca una zona del cuerpo, después el músculo, y el panel explica su función y ejercicios clave (de [`data/musculos.js`](../../summit-frontend/src/data/musculos.js)) junto con los ejercicios que el gimnasio tiene cargados para ese músculo (`svgTargetId`) y para su grupo, cada uno con su **GIF demostrativo** (o un espacio reservado si no tiene).
+1. **Ejercicios** (`/entrenamiento/ejercicios`, todo el personal): [`Entrenamiento.jsx`](../../summit-frontend/src/pages/Entrenamiento.jsx) muestra el [`ModeloHumano`](../../summit-frontend/src/components/ModeloHumano.jsx). Se toca una zona del cuerpo, después el músculo, y el panel explica su función y ejercicios clave (de [`data/musculos.js`](../../summit-frontend/src/data/musculos.js)) junto con los ejercicios que el gimnasio tiene cargados para ese músculo (`svgTargetId`) y para su grupo, cada uno con su **video demostrativo** (o "Sin GIF" si no tiene). El ADMIN y el PROFESOR abren desde ahí el **editor de ejercicios** (`GestionEjerciciosModal`).
 
-   - **GIF de los ejercicios**: los archivos están en [`public/gym-exercises/`](../../summit-frontend/public/gym-exercises) (10 GIF). `resolverUrlMedia` (en `musculos.js`) encuentra el GIF de cada ejercicio por su `urlMedia` o, si no tiene, por su nombre. Se ven en el catálogo, como miniatura en cada fila del selector, del constructor y del detalle de la rutina, y en una **vista previa flotante** al pasar el puntero (`VistaPreviaGif`). Al cargar el catálogo, `cargarCatalogo` vincula o crea en la base los ejercicios con GIF que falten (el backend hace lo mismo al arrancar, 09A).
+   - **Demostraciones**: videos WebM locales en [`public/ejercicios/`](../../summit-frontend/public/ejercicios) (los 114 visibles que antes eran GIF de un sitio externo: de 95,8 MB a 12 MB) y [`public/gym-exercises/`](../../summit-frontend/public/gym-exercises) (23 GIF pasados a WebM: de 19,7 MB a 2,2 MB), cada uno con su **miniatura** `.jpg` de 160 px. `resolverUrlMedia` (en `musculos.js`) resuelve la dirección de cada ejercicio (una ruta vieja `/gym-exercises/x.gif` muestra el video del mismo nombre) y [`MediaEjercicio`](../../summit-frontend/src/components/entrenamiento/MediaEjercicio.jsx) la muestra como video sin sonido en bucle o como imagen. Las listas usan la miniatura fija (la gestión de ejercicios pasó de unos 17 MB a 82 KB al abrirse) y el video se ve en el catálogo y en la **vista previa flotante** al pasar el puntero (`VistaPreviaGif`, que conserva el nombre).
 
 2. **Rutinas** (`/entrenamiento/rutinas`, ADMIN y PROFESOR en el menú; el PROFESOR empieza aquí): [`EntrenamientoPlanes.jsx`](../../summit-frontend/src/pages/EntrenamientoPlanes.jsx) lista **una fila por socio**: su rutina activa o "sin rutina" (si el socio está activo). Desde ahí se ve el detalle, se descarga el PDF (06), se desactiva o se abre el constructor. El sistema no sigue lo que entrena cada socio: la rutina le llega impresa o en PDF.
 
 3. **Constructor** (ventana sobre Rutinas): [`ConstructorRutinas.jsx`](../../summit-frontend/src/pages/ConstructorRutinas.jsx) no es una pantalla fija; la dirección dice qué hay abierto (`?nueva=1&socio=&plantilla=` o `?rutina=`), así "Atrás" la cierra y un link la vuelve a abrir. Los links viejos (`/rutinas/constructor`) redirigen ahí (`AlConstructor` en `App.jsx`).
    - **Nueva**: se arma un **borrador** local (días, ejercicios, parámetros) y se crea todo junto con "Crear rutina".
    - **Edición**: cada cambio se guarda al momento con `PUT`, `POST` o `DELETE` puntuales y se relee la rutina (el backend reordena días y posiciones).
-   - **Ficha médica**: muestra las patologías del certificado y el resumen de la IA; marca con ⚠ los ejercicios contraindicados (`riesgosLocales`, la misma regla del backend) y, al elegir uno, lo confirma el backend (`/rutinas/validar-ejercicio`). Un contraindicado solo se agrega con "Agregar igual" (`?forzar=true`).
+   - **Ficha médica** (compacta): a la vista solo las zonas a cuidar y cuántos ejercicios evitar; el texto del certificado, el resumen de la IA y la lista, en "Ver detalle". Marca con ⚠ los ejercicios contraindicados (`riesgosLocales`, la misma regla del backend) y, al elegir uno, lo confirma el backend (`/rutinas/validar-ejercicio`). Un contraindicado solo se agrega con "Agregar igual" (`?forzar=true`).
    - **IA**: el panel `SugerenciasEjercicios` (08) marca con ✦ violeta lo que la IA sugiere evitar; no bloquea.
-   - **Rutinas predeterminadas**: 5 plantillas ([`plantillas.js`](../../summit-frontend/src/components/entrenamiento/plantillas.js)) que se cargan como borrador, buscando cada ejercicio por nombre en el catálogo.
+   - **Rutinas predeterminadas**: 12 plantillas ([`plantillas.js`](../../summit-frontend/src/components/entrenamiento/plantillas.js)) que se cargan como borrador, buscando cada ejercicio por nombre en el catálogo. Al cargarla, un aviso corto que se va solo; el nombre y el objetivo se actualizan al cambiar de plantilla y el objetivo del socio le gana al de la plantilla.
+   - **Orden de los ejercicios**: cada ejercicio del día va en un renglón y se reordena **arrastrándolo** por su asa (o con las flechas arriba y abajo del teclado), en lugar de los botones subir y bajar.
 
 ### Diagrama de Arquitectura y Relaciones del Módulo
 
@@ -32,9 +33,9 @@ flowchart TD
     end
 
     subgraph Comp ["components/entrenamiento"]
-        Comun["comun.js\n(API, catálogo + sincronización de GIF, riesgos, formatos)"]
-        Musc["musculos.js\n(músculo → grupo, ejercicios con GIF, resolverUrlMedia)"]
-        Plant["plantillas.js\n(5 rutinas predeterminadas)"]
+        Comun["comun.js\n(API, catálogo, riesgos, formatos)"]
+        Musc["musculos.js\n(músculo → grupo, catálogo base, resolverUrlMedia)"]
+        Plant["plantillas.js\n(12 rutinas predeterminadas)"]
         Sel["SelectorEjercicio.jsx\n(+ MiniaturaGif, VistaPreviaGif)"]
         Par["ParametrosEjercicio.jsx + Contador.jsx"]
         Busc["BuscadorSocio.jsx"]
@@ -50,7 +51,7 @@ flowchart TD
     end
 
     API["/api/ejercicios · /api/rutinas\n/api/socios · /api/socios/{id}/certificados/actual"]
-    Gifs["public/gym-exercises/\n(10 GIF, estáticos)"]
+    Gifs["public/ejercicios y gym-exercises\n(videos WebM + miniaturas)"]
 
     Ent --> Modelo --> Datos
     Ent --> Comun
@@ -87,12 +88,10 @@ flowchart TD
 - **Propósito del archivo**: Pantalla "Catálogo de Ejercicios y Biomecánica".
 
 #### Componentes y lógica
-- **`EjercicioCatalogo`**: nombre, grupo, descripción y, si tiene, "Contraindicado con: ..." en ámbar. Debajo, un **espacio dedicado al GIF demostrativo**:
-  - `urlGif = resolverUrlMedia(e)` y estado `errorGif` (si la imagen no carga, `onError` lo pone en `true`); `tieneGif` combina los dos.
-  - Con GIF: `<img loading="lazy">` de 176 px (192 px desde `sm`) con `object-contain` y `alt` "Demostración de ...".
-  - Sin GIF: recuadro punteado con el ícono `Dumbbell` y "Espacio para GIF demostrativo".
+- **`EjercicioCatalogo`**: tarjeta chica con la demostración arriba (`MediaEjercicio` perezoso, en un recuadro blanco también en modo oscuro; tocarla la agranda en una ventana), el nombre, la descripción y, si tiene, sus contraindicaciones como etiqueta gris ("Contraindicado: Hombro, Lumbar"; el aviso en color queda para el constructor, cuando el socio realmente tiene esa patología). Sin demostración: "Sin GIF" con el ícono `Dumbbell`. El ADMIN y el PROFESOR ven un lápiz para editarlo.
+- **`GrillaEjercicios`**: grilla de dos columnas (los 3 a 5 ejercicios de un músculo entran sin bajar).
 - **`Entrenamiento`**:
-  - Estado `catalogo { datos, cargando, error }` cargado una vez con `cargarCatalogo()`.
+  - Estado `catalogo { datos, cargando, error }` cargado con `cargarCatalogo()`; `puedeEditar` (`puedeEditarEntrenamiento`: ADMIN o PROFESOR), `gestionAbierta` y `ejercicioAEditar` (el editor); `ampliado` (la demostración en grande).
   - **`ejerciciosDe(idMusculo)`**: se le pasa al modelo como `contenidoExtra`. Con `ejerciciosDelMusculo` arma dos secciones: "En el catálogo del gimnasio" (los que trabajan ese músculo) y "Más de <grupo>". Si no hay ninguno, lo dice.
 
 ---
@@ -139,11 +138,13 @@ flowchart TD
 | `leerError(res, porDefecto)` | El `{ error }` del backend o "No tenés permiso" con `403`. |
 | `obtenerJson(ruta, porDefecto)` | GET que lanza un `Error` con el mensaje y el `status`; sin red → "No se pudo conectar con el servidor". |
 | `enviarJson(ruta, method, body)` | POST, PUT o DELETE; devuelve `{ ok, status, data }` sin lanzar. |
-| `cargarCatalogo()` | Recorre las páginas de `/ejercicios?size=50&sort=nombre` (el backend pagina de a 50 como máximo) hasta la última, con un tope de 20 páginas, y después **sincroniza los ejercicios con GIF** (`EJERCICIOS_CON_GIF` de `musculos.js`), comparando por nombre normalizado (`normalizar`): si el ejercicio existe y le falta `urlMedia` o `svgTargetId`, los completa y, si el usuario puede editar (`puedeEditarEntrenamiento(usuarioActual())`) y el id es real, lo guarda con `PUT /ejercicios/{id}`; si no existe y puede editar, lo crea con `POST /ejercicios`; si no puede editar o el alta falla, lo agrega **solo en memoria** con un id negativo (`-(i + 1)`), para que igual se vea con su GIF. Al final completa con `resolverUrlMedia` el `urlMedia` de los que no lo tienen y devuelve la lista ordenada por nombre (`localeCompare` en español). Una promesa compartida (`sincronizacionEnCurso`) evita que dos pantallas que cargan a la vez dupliquen las altas. |
+| `cargarCatalogo()` | Recorre las páginas de `/ejercicios?size=1000&sort=nombre` (el backend devuelve solo los visibles) hasta la última, con un tope de 25 páginas, y completa **en memoria** con el catálogo base del panel (`EJERCICIOS_CON_GIF` de `musculos.js`, que viene de `data/catalogoEjercicios.json`), comparando por nombre normalizado: a un ejercicio que existe le completa `urlMedia` o `svgTargetId` si le faltan; uno visible del catálogo base que todavía no está en la base se agrega solo en memoria con un id negativo (`-(i + 1)`), para que igual se vea; los ocultos no se agregan. Ya no da de alta nada en el backend: eso lo hace `DataSeeder` al arrancar (09A). Al final completa con `resolverUrlMedia` el `urlMedia` de los que no lo tienen y devuelve la lista ordenada por nombre (`localeCompare` en español). Una promesa compartida (`sincronizacionEnCurso`) evita cargarlo dos veces a la vez. |
 | `resolverUrlMedia` | Reexportado de `musculos.js` para las pantallas. |
 | `useSocios()` | Hook con la lista de `GET /socios`, estados de carga y error y `recargar`. |
 | `cargarPatologias(idSocio)` | `GET /socios/{id}/certificados/actual`: `{ estado: 'ok', patologias, resumenIa, sinConfirmar }`, `sin-certificado` (404) o `error`. `sinConfirmar`: el apto está pendiente de revisión; sus patologías se usan igual, por precaución. |
 | `normalizar(texto)`, `riesgosLocales(patologias, contraindicadas)` | La misma regla del backend (sin mayúsculas ni tildes, la patología **contiene** la contraindicación) para marcar las listas al instante. La que vale es la del backend. |
+| `textoForzado(e)` | "Indicado con precaución por <profesor> el <fecha>: <riesgos>" si el ejercicio se agregó a pesar de una contraindicación; vacío si no (también lo usa el PDF, 06). |
+| `puedeEditarEntrenamiento(usuario)` | ADMIN o PROFESOR: el constructor y el editor de ejercicios. |
 | `formatNumero`, `formatKg` (vacío = "Peso corporal"), `formatDescanso` ("1 min 30 s"), `seriesPorReps` ("4 × 10"), `fechaCorta` ("lun 29/09") | Formatos. |
 | `agruparPorDia(ejercicios)` | `[[1, [...]], [2, [...]]]` ordenado por día. |
 | `coincide(texto, ...campos)` | Búsqueda sin mayúsculas ni tildes. |
@@ -155,11 +156,12 @@ flowchart TD
 | Exportación | Lógica |
 | :--- | :--- |
 | `GRUPO_DE_MUSCULO` | Cada músculo del modelo con su grupo del catálogo (por ejemplo, `dorsales-anchos` → `ESPALDA`, `oblicuos` → `CORE`). Los antebrazos flexores y extensores no tienen grupo propio: muestran solo los ejercicios que los marcan. |
-| `EJERCICIOS_CON_GIF` | Los 10 ejercicios que tienen GIF en `public/gym-exercises/`, con `nombre`, `grupoMuscular`, `svgTargetId`, `patologiasContraindicadas`, `descripcion` y `urlMedia` (los mismos datos que carga `DataSeeder` en el backend). |
+| `EJERCICIOS_CON_GIF` | El catálogo base del panel ([`data/catalogoEjercicios.json`](../../summit-frontend/src/data/catalogoEjercicios.json)): cada ejercicio con `nombre`, `grupoMuscular`, `svgTargetId`, `patologiasContraindicadas`, `descripcion`, `urlMedia` y `oculto` (los mismos datos que carga `DataSeeder` en el backend; el nombre quedó de cuando eran GIF). |
+| `SECTORES_POR_GRUPO`, `sectorPorDefecto(grupo)` | Los sectores del modelo 2D de cada grupo muscular (los usa el editor de ejercicios). |
 | `normalizarSlug(texto)` | Sin tildes (`normalize('NFD')`), en minúsculas y con `_` en lugar de espacios y signos: "Peso muerto con barra" → `peso_muerto_con_barra`. |
-| `ARCHIVOS_GIF`, `GIFS_POR_SLUG` (internas) | `import.meta.glob('/public/gym-exercises/*.{gif,webp,png,jpg,jpeg}')` detecta en la compilación todos los archivos de la carpeta (también los que se agreguen después) y arma un `Map` slug del nombre de archivo → URL pública (`/gym-exercises/...`). |
+| `ARCHIVOS_GIF_DISPONIBLES`, `GIFS_POR_SLUG` (interna) | La lista de archivos de `public/gym-exercises/` (la arma `vite.config.js` en la compilación; los archivos se sirven sin empaquetarlos), y un `Map` slug del nombre de archivo → URL pública. El editor de ejercicios ofrece elegir uno de esa lista. |
 | `GIF_POR_NOMBRE` (interna) | `Map` slug del nombre del ejercicio → `urlMedia` de `EJERCICIOS_CON_GIF`. |
-| `resolverUrlMedia(ejercicioOUrl, nombreOpcional)` | Recibe el ejercicio (`urlMedia`, `nombre` o `nombreEjercicio`) o directamente la URL y el nombre. Con `urlMedia`: la devuelve tal cual si empieza con `http(s)://`, `data:` o `/`; le agrega `/` si empieza con `gym-exercises/`; si no, la busca en `/gym-exercises/`. Sin `urlMedia`: busca por el nombre en `GIF_POR_NOMBRE` y después en `GIFS_POR_SLUG` (un archivo nuevo con el nombre del ejercicio se muestra sin tocar la base). Si no encuentra nada, `null`. |
+| `resolverUrlMedia(ejercicioOUrl, nombreOpcional)` | Recibe el ejercicio (`urlMedia`, `nombre` o `nombreEjercicio`) o directamente la URL y el nombre. Con `urlMedia`: una subida al gimnasio (`/api/...`) va al backend; `http(s)://`, `data:` y `blob:` quedan tal cual; una ruta local la devuelve con `conVideoSiHay` (una ruta vieja `/gym-exercises/x.gif` pasa al `.webm` del mismo nombre si existe); le agrega `/gym-exercises/` si es solo el nombre del archivo. Sin `urlMedia`: busca por el nombre en `GIF_POR_NOMBRE` y después en `GIFS_POR_SLUG` (un archivo nuevo con el nombre del ejercicio se muestra sin tocar la base). Si no encuentra nada, `null`. |
 | `ejerciciosDelMusculo(catalogo, idMusculo)` | `{ directos, delGrupo, grupo }`: los que tienen ese `svgTargetId` y, aparte, el resto de su grupo. |
 
 ---
@@ -170,11 +172,18 @@ flowchart TD
 
 | Plantilla | Objetivo | Nivel | Días |
 | :--- | :--- | :--- | :--- |
-| Full body 3 días | Salud general | Principiante | 3 |
-| Torso / Piernas 4 días | Hipertrofia | Intermedio | 4 |
+| Aumento de Masa Muscular (Torso / Piernas) | Aumento de masa muscular | Intermedio | 4 |
+| Expansión del Tórax y Espalda en V | Expansión del tórax | Intermedio | 3 |
+| Ligereza, Movilidad y Control Corporal | Ligereza | Principiante | 3 |
+| Fuerza Base 5×5 y Levantamientos Pesados | Fuerza | Avanzado | 3 |
+| Déficit Calórico y Gasto Metabólico | Déficit calórico | Intermedio | 4 |
+| Full Body Salud y Adaptación | Salud general | Principiante | 3 |
 | Push / Pull / Legs | Hipertrofia | Intermedio | 3 |
-| Fuerza 5×5 | Fuerza | Intermedio | 3 |
-| Tonificación 3 días | Pérdida de peso | Principiante | 3 |
+| Especialización Glúteos y Tren Inferior | Estética tren inferior | Intermedio | 3 |
+| Higiene Postural, Core y Estabilidad Articular | Salud articular y postura | Principiante | 3 |
+| Especialización Torso Estético | Aumento de masa muscular | Avanzado | 4 |
+| Tonificación y Resistencia Metabólica | Déficit calórico | Principiante | 3 |
+| Powerbuilding Fuerza e Hipertrofia | Fuerza | Avanzado | 4 |
 
 | Exportación | Lógica |
 | :--- | :--- |
@@ -191,7 +200,7 @@ flowchart TD
 - **Props**: `catalogo`, `cargando`, `elegido`, `onElegir(id)` (`''` para cambiarlo), `marca(ejercicio)`, `deshabilitado`.
 - **`Marca`**: ⚠ ámbar (contraindicado: regla firme, pide confirmación) o ✦ violeta (la IA sugiere evitarlo: solo informa).
 - **`Opcion`**: todo el renglón es un botón de 48 px o más, con la miniatura del GIF a la izquierda. Recibe `onHover`, `onMoverHover` y `onSalirHover` (eventos `onMouseEnter`/`onMouseOver`, `onMouseMove` y `onMouseLeave`) para la vista previa.
-- **Exportaciones para el GIF** (también las usan `DetalleRutina` y el constructor):
+- **Exportaciones para la demostración** (conservan "Gif" en el nombre; muestran el video con `MediaEjercicio`; también las usan `DetalleRutina` y el constructor):
   - **`calcularPosicionHover(clientX, clientY)`**: posición de la vista previa (248 × 285 px, margen 14 px) a 20 px a la derecha del puntero; si no entra en la ventana, la pone a la izquierda, y la centra en vertical sin salirse de arriba ni de abajo.
   - **`VistaPreviaGif({ hover })`**: con `hover = { ejercicio, x, y }`, dibuja con `createPortal` sobre `document.body` una tarjeta flotante (`fixed`, `z-[9999]`, `pointer-events-none`, `role="tooltip"`) con el GIF grande (`resolverUrlMedia`), el nombre y el grupo. Si no hay GIF o falla la carga (`errorImg`, que se reinicia con `useEffect` al cambiar de ejercicio), muestra "Sin GIF demostrativo". Con `hover` en `null` no dibuja nada.
   - **`MiniaturaGif({ ejercicio, tamano = 'w-11 h-11' })`**: miniatura en la fila (`loading="lazy"`); sin GIF o con error, un recuadro punteado con el ícono `Dumbbell`.
@@ -294,7 +303,7 @@ flowchart TD
    - **Nueva**: lo suma al borrador con `forzar`, los `riesgos` y el `urlMedia` del ejercicio (para la miniatura).
    - **Edición**: `POST /rutinas/{id}/ejercicios?forzar=`; si el backend responde riesgos, los muestra.
    - Mantiene series, repeticiones y descanso para el próximo ejercicio (suelen repetirse) y limpia carga y notas (`limpiarAlta`).
-4. **`mover(item, delta)`**: en el borrador intercambia posiciones; en edición manda el nuevo `orden`.
+4. **`moverA(item, destino)`**: lleva un ejercicio a otra posición dentro de su día, **arrastrándolo** por su asa (Pointer Events: la fila sigue al puntero y las demás se corren para hacerle lugar mostrando el número que les quedaría; cerca de un borde la ventana se desliza sola) o con las **flechas arriba y abajo** del teclado sobre el asa. En el borrador reordena; en edición manda el nuevo `orden`.
 5. **`quitar(item)`**: en edición confirma y llama a `DELETE`.
 6. **`agregarDia()`** y **`quitarDia()`**: quitar un día confirma, borra sus ejercicios y **corre un lugar los días siguientes** (en edición, con un `PUT` por ejercicio).
 7. **`abrirEdicion(item)`** y **`guardarEdicion()`**: ventana con el día y los parámetros; en edición manda **solo los campos que cambiaron**. Si pasa a otro día, queda al final de ese día.
@@ -304,13 +313,26 @@ flowchart TD
    - `POST /rutinas` y después un `POST` por ejercicio, **ordenados por día** (el `sort` estable respeta el orden dentro del día) y con su `forzar`. Del ítem del borrador se descartan los datos que solo sirven en pantalla (`clave`, `nombreEjercicio`, `grupoMuscular`, `urlMedia`, `forzar` y `riesgos`).
    - Si alguno falla (por ejemplo, un contraindicado de una plantilla sin confirmar), lo informa sin perder el resto.
    - Pasa a modo edición de la rutina nueva con el aviso de éxito.
-10. **`cargarPlantilla(plantilla)`**: confirma si reemplaza el borrador, arma los ítems, completa nombre y objetivo si estaban vacíos e informa los ejercicios que faltan en el catálogo y los marcados con ⚠ (al crear no se agregan si no se confirman).
+10. **`cargarPlantilla(plantilla)`**: confirma si reemplaza el borrador, arma los ítems, propone el nombre y el objetivo (se actualizan al cambiar de plantilla si no se tocaron a mano; el objetivo del socio le gana al de la plantilla) y avisa con un aviso corto que se va solo; lo que hay que revisar (los ⚠ y los ejercicios que faltan en el catálogo) queda escrito arriba del borrador (al crear, los ⚠ no se agregan si no se confirman).
 11. **`cerrar()`**: con un borrador sin crear, pregunta (se perdería); en edición ya está todo guardado.
 
 #### Vista
 - **Ventana** de `max-w-6xl` y `92dvh` de alto fijo (no salta mientras carga). Sin permiso de edición, muestra solo el PDF y el detalle.
-- **Columna lateral** (arriba hasta 1280 px): tarjeta **Socio** (`BuscadorSocio` con "Apto vigente"), tarjeta **Ficha médica** (patologías en rojo, "Sin patologías declaradas", aviso si no tiene certificado, resumen de la IA, aviso "Sin confirmar" con el link a *Aptos a revisar* si el apto está pendiente, y el panel `SugerenciasEjercicios` si hay algo para analizar) y avisos de rutina vigente o rutina inactiva.
-- **Rutina**: selector de plantilla (solo en una nueva), nombre y objetivo, **pestañas de días** con la cantidad de ejercicios y "Agregar día", lista del día con subir, bajar, editar y quitar (en el celular, los botones van abajo y separados), aviso de días vacíos.
-- **`filaEjercicio(item, indice)`**: cada fila muestra la miniatura del GIF (`MiniaturaGif`) junto al número; arma `ejercicioVisual` con el `urlMedia` del ítem o, si no lo tiene (ejercicios ya guardados), el del catálogo (`catalogoPorId`), y al pasar el puntero actualiza `hoverFila`.
+- **Columna lateral** (arriba hasta 1280 px): tarjeta **Socio** (`BuscadorSocio` con "Apto vigente"), tarjeta **Ficha médica** compacta (a la vista, las zonas a cuidar y cuántos ejercicios evitar; en "Ver detalle", las patologías, el resumen de la IA y la lista; "Sin patologías declaradas", aviso si no tiene certificado, aviso "Sin confirmar" con el link a *Aptos a revisar* si el apto está pendiente, y el panel `SugerenciasEjercicios` si hay algo para analizar) y avisos de rutina vigente o rutina inactiva.
+- **Rutina**: selector de plantilla (solo en una nueva), nombre y objetivo, **pestañas de días** con la cantidad de ejercicios y "Agregar día", lista del día con **una fila de un renglón por ejercicio** (asa para arrastrar, número, miniatura, nombre, series y carga, editar y quitar), aviso de días vacíos.
+- **`filaEjercicio(item, indice)`**: cada fila muestra el asa para arrastrar, la miniatura de la demostración (`MiniaturaGif`) junto al número; arma `ejercicioVisual` con el `urlMedia` del ítem o, si no lo tiene (ejercicios ya guardados), el del catálogo (`catalogoPorId`), y al pasar el puntero actualiza `hoverFila`.
 - **Agregar ejercicio**: `SelectorEjercicio` con las marcas, `ParametrosEjercicio`, el **recuadro de riesgo de lesión** con las patologías y "Elegir otro" / "Agregar igual", la nota violeta de la IA y el botón "Agregar al Día N".
 - **Pie**: total de días y ejercicios, "Guardando..." y "Crear rutina" o "Listo, cerrar".
+
+---
+
+### 2.9. [`GestionEjerciciosModal.jsx`](../../summit-frontend/src/components/entrenamiento/GestionEjerciciosModal.jsx) y [`MediaEjercicio.jsx`](../../summit-frontend/src/components/entrenamiento/MediaEjercicio.jsx)
+
+#### Editor de ejercicios (`GestionEjerciciosModal`)
+- Lo abren el **ADMIN** y el **PROFESOR** desde el catálogo (botón "Ejercicios" o el lápiz de cada tarjeta), igual que lo permite el backend.
+- A la izquierda, la lista del catálogo con buscador y filtro por grupo; a la derecha, el formulario: nombre, descripción, grupo muscular, sector del modelo 2D (`SECTORES_POR_GRUPO`, `sectorPorDefecto`), contraindicaciones (etiquetas sugeridas en `PATOLOGIAS_SUGERIDAS`: HOMBRO, CERVICAL, DORSAL, LUMBAR, HERNIA, CADERA, RODILLA, TOBILLO, CODO… las mismas que reconoce el diccionario de zonas del backend) y la demostración.
+- **Demostración**: subir un archivo (imagen, GIF o video, `POST /api/ejercicios/media`), elegir uno de `public/gym-exercises` (`ARCHIVOS_GIF_DISPONIBLES`) o pegar una URL, con vista previa.
+- **`guardar`**: `POST /ejercicios` (nuevo) o `PUT /ejercicios/{id}`; **`eliminar`**: con la confirmación propia ("Si estaba incluido en alguna rutina, también se quitará de ella"), `DELETE /ejercicios/{id}`. Al terminar avisa al catálogo para recargar (`onActualizado`).
+
+#### `MediaEjercicio({ src, alt, className, onError, perezoso, miniatura })`
+La demostración de un ejercicio: si es un video (`esVideo`, WebM o MP4) lo muestra sin sonido, en bucle y sin controles (se ve igual que un GIF); si no, una imagen. Con `miniatura`, en una lista muestra la imagen fija del video (`miniaturaDe`, `.jpg` de 160 px), así no se reproducen decenas de videos a la vez.

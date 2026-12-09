@@ -14,7 +14,7 @@ El frontend es una aplicación de página única (SPA) en **React 19** construid
 
 2. **Ruteo y protección**: [`App.jsx`](../../summit-frontend/src/App.jsx) define las rutas. Todas las pantallas del panel cuelgan de `/` envueltas en `ProtectedRoute`, que exige un token vigente (`sesionVigente()` de `services/auth.js`) y, si el usuario tiene una contraseña temporal, lo manda a `/cambiar-password`. `SoloRoles` impide entrar escribiendo la dirección a una pantalla que el rol no ve (el backend igual la protege). Cada pantalla se descarga recién cuando se abre (`lazy` + `Suspense`).
 
-3. **Marco de pantalla**: [`Layout.jsx`](../../summit-frontend/src/components/Layout.jsx) arma la barra de arriba ([`Navbar.jsx`](../../summit-frontend/src/components/Navbar.jsx): marca, campanita de tareas, modo oscuro, cuenta) y el menú lateral ([`Sidebar.jsx`](../../summit-frontend/src/components/Sidebar.jsx): opciones filtradas por rol con contadores). Dentro, cada pantalla usa [`Encabezado.jsx`](../../summit-frontend/src/components/Encabezado.jsx) y, si tiene varias vistas, [`Pestanas.jsx`](../../summit-frontend/src/components/Pestanas.jsx) (la pestaña abierta queda en `?vista=` de la dirección).
+3. **Marco de pantalla**: [`Layout.jsx`](../../summit-frontend/src/components/Layout.jsx) arma la barra de arriba ([`Navbar.jsx`](../../summit-frontend/src/components/Navbar.jsx): marca, aviso de ingresos, modo oscuro, cuenta) y el menú lateral ([`Sidebar.jsx`](../../summit-frontend/src/components/Sidebar.jsx): opciones filtradas por rol con contadores). Dentro, cada pantalla usa [`Encabezado.jsx`](../../summit-frontend/src/components/Encabezado.jsx) y, si tiene varias vistas, [`Pestanas.jsx`](../../summit-frontend/src/components/Pestanas.jsx) (la pestaña abierta queda en `?vista=` de la dirección).
 
 4. **Comunicación con el backend**: [`api.js`](../../summit-frontend/src/services/api.js) envuelve `fetch`: agrega el token JWT, pone el `Content-Type` JSON, vuelve al login ante un `401` y lleva a cambiar la contraseña ante un `403 CAMBIAR_PASSWORD`. `pedirJson` lanza un `Error` con el mensaje del backend. La URL base es `/api` ([`config.js`](../../summit-frontend/src/services/config.js)): en desarrollo el proxy de Vite la deriva al puerto 8080 y en la PC del gimnasio lo hace Caddy.
 
@@ -163,7 +163,7 @@ flowchart TD
 
 - **Ruta**: `summit-frontend/src/App.jsx`
 - **Propósito del archivo**: Árbol de rutas del panel y sus protecciones.
-- **Relaciones**: Usa `sesionVigente` y `limpiarSesion` de `services/auth.js` y `usuarioActual` de `utils/formato.js`.
+- **Relaciones**: Usa `sesionVigente` y `limpiarSesion` de `services/auth.js` y `usuarioActual` de `utils/formato.js`. Monta una sola vez `Confirmaciones` y `Notificaciones`, y envuelve cada pantalla en `LimiteDeErrores` (sección 2.25).
 
 #### Importaciones diferidas (`lazy`)
 `Login` se importa directo (es lo primero que se ve). El resto se descarga al abrirse: `CambiarPassword`, `OlvidePassword`, `RestablecerPassword` (cuenta), `Layout`, `Dashboard`, `Socios`, `NuevoSocio`, `ImportarSocios`, `TareasCRM`, `EstadoSocios`, `Caja`, `Planes`, `EntrenamientoPlanes`, `Entrenamiento`, `Clases`, `DatosGimnasio`, `ConfiguracionReglas` y `GestionPersonal`.
@@ -175,8 +175,8 @@ flowchart TD
    - `if (!sesionVigente())`: guarda en `habiaSesion` si había token, limpia la sesión y redirige a `/login?sesion=expirada` (si había) o a `/login`.
    - `if (usuarioActual()?.debeCambiarPassword)`: con una contraseña temporal no se entra a nada; redirige a `/cambiar-password` (el backend tampoco responde otra cosa).
    - Si no, renderiza `children`.
-4. **`SoloRoles({ roles, children })`**: ternario `roles.includes(usuarioActual()?.rol) ? children : <Navigate to="/" />`.
-5. **`STAFF`**: `['ADMIN', 'RECEPCION']`.
+4. **`SoloRoles({ roles, children })`**: ternario `roles.includes(usuarioActual()?.rol) ? children : <Navigate to="/" />`. **`pantalla(roles, elemento)`** junta `SoloRoles` y `Diferida`: cada ruta exige su rol también en el panel, no solo en el menú.
+5. **`STAFF`**: `['ADMIN', 'RECEPCION']`; **`TODOS`**: los tres roles.
 6. **`Inicio`**: el profesor arranca en `/entrenamiento/rutinas` (el tablero de recepción no le sirve); el resto ve el `Dashboard`.
 7. **`AlConstructor`**: el constructor de rutinas ya no es una pantalla propia. Los links viejos `/rutinas/constructor?socio=...` o `?rutina=...` se redirigen a `/entrenamiento/rutinas` con los mismos parámetros; si no traen `rutina`, agrega `nueva=1`.
 
@@ -186,14 +186,18 @@ flowchart TD
 | `/login` | `Login` | Pública |
 | `/cambiar-password`, `/olvide-password`, `/restablecer` | Pantallas de la cuenta | Públicas (la primera exige token en el backend) |
 | `/` (índice) | `Inicio` → `Dashboard` | `ProtectedRoute` |
-| `/socios`, `/socios/nuevo`, `/socios/importar`, `/socios/tareas`, `/socios/estado`, `/socios/aptos` | Socios, alta, importación, tareas de seguimiento, estado de socios, aptos a revisar | `ProtectedRoute` |
-| `/caja` | Caja (cobros, gastos, cierres y facturas en pestañas) | `ProtectedRoute` |
-| `/planes` | Membresías | `ProtectedRoute` |
-| `/entrenamiento/rutinas`, `/entrenamiento/ejercicios` | Rutinas (con el constructor) y catálogo de ejercicios | `ProtectedRoute` |
+| `/socios` | Socios | `ProtectedRoute` |
+| `/socios/nuevo`, `/socios/tareas`, `/socios/estado` | Alta, tareas de seguimiento, estado de socios | `SoloRoles ADMIN, RECEPCION` |
+| `/socios/importar` | Importación | `SoloRoles ADMIN` |
+| `/socios/aptos` | Aptos a revisar | Los tres roles |
+| `/caja` | Caja (cobros, gastos, cierres y facturas en pestañas) | `SoloRoles ADMIN, RECEPCION` |
+| `/planes` | Membresías | `SoloRoles ADMIN, RECEPCION` |
+| `/entrenamiento/rutinas` | Rutinas (con el constructor) | `SoloRoles ADMIN, PROFESOR` |
+| `/entrenamiento/ejercicios` | Catálogo de ejercicios | `ProtectedRoute` |
 | `/clases/*` | Clases | `ProtectedRoute` |
 | `/ajustes/reglas` | Configuración y reglas (acceso, membresías, facturación) | `SoloRoles ADMIN, RECEPCION` |
 | `/ajustes/personal` | Gestión de personal (equipo y asistencia) | `SoloRoles ADMIN` |
-| `/ajustes/gimnasio` | Datos del gimnasio | `ProtectedRoute` |
+| `/ajustes/gimnasio` | Datos del gimnasio | `SoloRoles ADMIN` |
 | Redirecciones | `socios/metricas` → `/?metricas=socios`, `socios/inactividad` → `/socios/estado?vista=inactividad`, `membresias/estado` → `/socios/estado`, `membresias/metricas` → `/?metricas=ganancias`, `membresias/debitos` → `/?metricas=planes`, `membresias/reglas` y `ajustes/acceso` → `/ajustes/reglas`, `caja/facturas` → `/caja?vista=facturas`, `ajustes/facturacion` → `/ajustes/reglas?vista=facturacion`, `ajustes/equipo` → `/ajustes/personal`, `ajustes/asistencia` → `/ajustes/personal?vista=asistencia`, `rutinas/constructor` → `AlConstructor` | Pantallas que pasaron a ser pestañas: las direcciones viejas siguen funcionando |
 | `*` | `Navigate to="/"` | Cualquier otra dirección vuelve al inicio |
 
@@ -254,21 +258,21 @@ flowchart TD
 
 ### 2.11. [`Navbar.jsx`](../../summit-frontend/src/components/Navbar.jsx)
 
-- **Propósito**: Barra superior con la marca, la campanita de tareas, el botón de modo oscuro y el menú de la cuenta.
+- **Propósito**: Barra superior con la marca, el aviso de ingresos (`AvisoIngresos`, que reemplazó a la campanita de tareas), el botón de modo oscuro y el menú de la cuenta.
 
 #### Subcomponente `CambiarPasswordModal({ email, onClose })`
 - **Estado**: `listo` (`boolean`).
 - Muestra `FormCambiarPassword` (variante `panel`); al enviar llama a `cambiarPassword(actual, nueva)` de `services/cuenta.js` y pasa a `listo`, que muestra "Listo: tu contraseña cambió". El subtítulo avisa que en otras computadoras habrá que volver a entrar (el backend invalida los tokens anteriores).
 
 #### Componente `Navbar({ onMenuClick })`
-- **Variables**: `usuario` (`usuarioActual()`), `avisaTareas` (solo ADMIN y RECEPCION), `[oscuro, alternarTema]` (`useModoOscuro`), `tareas` (`useTareasPendientes(avisaTareas)`), `tituloTareas` (texto con la cantidad pendiente y atrasada).
+- **Variables**: `usuario` (`usuarioActual()`), `avisaIngresos` (solo ADMIN y RECEPCION), `[oscuro, alternarTema]` (`useModoOscuro`).
 - **Estados**: `menuAbierto`, `cambiandoPassword`; `menu` (`useRef`) apunta al menú de la cuenta.
 - **`useEffect([menuAbierto])`**: mientras el menú está abierto, escucha `mousedown` (cierra si se toca afuera) y `keydown` (cierra con Escape); la limpieza quita los dos oyentes.
 - **JSX**:
   - Botón de menú (solo en el celular), logo y nombre "SUMMIT FITNESS" que llevan al inicio.
-  - Campanita con globito: rojo (`bg-rose-600`) si hay tareas atrasadas, bronce si no; `9+` si pasan de 9.
+  - `AvisoIngresos` (en lugar de la campanita: las tareas pendientes tienen su contador en el menú lateral).
   - Botón sol/luna (`aria-pressed`).
-  - Botón de cerrar sesión (oculto en el celular).
+  - Botón de cerrar sesión (oculto en el celular): `cerrarSesion()` de `services/auth.js` avisa al backend (`POST /api/auth/logout`, con `keepalive`) para que el token deje de servir, y limpia la sesión.
   - Menú de la cuenta con las iniciales (`nombreCompleto.substring(0, 2).toUpperCase()`), el nombre y el email, y las opciones "Cambiar contraseña" y "Cerrar sesión".
 
 ---
@@ -349,13 +353,15 @@ flowchart TD
 
 #### Funciones exportadas
 1. **`apiFetch(path, options = {})`** (`async`):
-   - **Variables locales**: `esAuth` (`boolean`): la ruta empieza con `/auth/` y no es `/auth/password` (cambiar la propia contraseña es el único `/auth` que viaja con token). `headers`: copia de los encabezados recibidos. `token`: `localStorage.getItem('token')`.
+   - **Variables locales**: `esAuth` (`boolean`): la ruta empieza con `/auth/` y no es `/auth/password` ni `/auth/logout` (los únicos `/auth` que viajan con token). `headers`: copia de los encabezados recibidos. `token`: `localStorage.getItem('token')`.
    - **Estructuras de control**:
      - `if (token && !esAuth)`: agrega `Authorization: Bearer <token>`.
      - `if (options.body && !(options.body instanceof FormData) && !headers['Content-Type'])`: pone `application/json`; con `FormData` (subida de archivos) el navegador arma el `multipart`.
      - `if (response.status === 401 && !esAuth)`: sesión vencida o inválida → `cerrarSesion('expirada')`. En `/auth/login` un 401 significa "credenciales inválidas" y no se toca.
      - `if (response.status === 403 && ...)`: lee una copia del cuerpo; si `codigo === 'CAMBIAR_PASSWORD'`, marca el cambio pendiente y navega a `/cambiar-password`.
+   - Usa un `fetch` con **tiempo máximo** (`AbortController`: 30 s en una consulta, 60 s al guardar y 120 s en lo largo). Sin respuesta lanza un **`ErrorDeRed`** con un mensaje claro en lugar de "Failed to fetch"; `tardoDemasiado` dice si fue por tiempo (el pedido pudo haber llegado: por ejemplo, el alta de un socio avisa que hay que buscar el DNI antes de reintentar).
    - **Retorno**: la `Response` igual que `fetch`.
+1. **`consultarSinParar({ ruta, esperaS, alRespuesta, pausaMs })`**: consulta abierta (*long polling*) para lo que tiene que llegar al instante (la ficha de la cámara y el aviso de ingresos): pide con `?espera=`, el backend responde apenas hay algo o a los 25 s, y vuelve a pedir. Se pausa con la pestaña oculta, para no ocupar las pocas conexiones que el navegador permite por servidor. Devuelve una función para detenerla.
 2. **`pedirJson(ruta, opciones = {}, mensajeError)`** (`async`):
    - `if (res.status === 204) return null;`.
    - Si `!res.ok`: arma un `Error` con los `detalles` de validación unidos por " · ", o el `error` del backend, o "No tenés permiso para hacer esto" si es 403, o el `mensajeError` recibido. Le agrega `status` y lo lanza.
@@ -448,3 +454,28 @@ flowchart TD
 8. **`descargarCsv(nombreArchivo, columnas, filas)`**: CSV con `;` como separador y BOM UTF-8 (`'﻿'`), así Excel en español lo abre bien. Escapa las comillas duplicándolas y descarga con un `Blob` y un link temporal.
 9. **`hoyIso()`**: fecha local de hoy como `'YYYY-MM-DD'` (para los `input type="date"` y la API).
 10. **`usuarioActual()`**: el usuario guardado al iniciar sesión (`localStorage.user`), o `null` si no hay o no se puede leer.
+
+---
+
+### 2.25. Componentes y utilidades comunes agregados en la auditoría y con el ingreso facial
+
+#### [`AvisoIngresos.jsx`](../../summit-frontend/src/components/AvisoIngresos.jsx)
+Reemplaza a la campanita de la barra superior (solo ADMIN y RECEPCION): un aviso verde (puede pasar) o rojo (no) por cada ingreso, por DNI o por la cámara, con un historial desplegable. Sigue `GET /api/asistencia/avisos` con una consulta abierta (`useAvisosIngreso` de `services/asistencia.js`); un ingreso anulado desaparece. En el celular va como una franja debajo de la barra. Las tareas pendientes siguen con su contador en el menú lateral.
+
+#### [`AvisoSesion.jsx`](../../summit-frontend/src/components/AvisoSesion.jsx)
+La sesión dura un día y, cuando vence, el primer pedido manda al login (lo que se estaba cargando se pierde). Este aviso aparece 15 minutos antes (`AVISAR_DESDE`) para terminar y guardar a tiempo. Lo monta `Layout`.
+
+#### [`Confirmar.jsx`](../../summit-frontend/src/components/Confirmar.jsx) y [`utils/confirmar.js`](../../summit-frontend/src/utils/confirmar.js)
+Confirmaciones, pedidos de texto y avisos con una ventana propia en lugar de `window.confirm`, `window.prompt` y `window.alert`: con el estilo del panel, modo oscuro, foco inicial en "Cancelar" y el botón en rojo cuando la acción no se deshace (la expresión `DESTRUCTIVA`: baja, borrar, anular, rechazar…). Se usan sin hooks: `await confirmar('¿Dar de baja a Juan?')`, `await pedirTexto(...)`, `await avisar(...)`. `Confirmaciones` va una sola vez en `App` y muestra los pedidos de a uno.
+
+#### [`Notificaciones.jsx`](../../summit-frontend/src/components/Notificaciones.jsx) y [`utils/notificar.js`](../../summit-frontend/src/utils/notificar.js)
+Avisos de toda la app en un solo lugar, abajo a la derecha (a lo ancho en el celular) y por encima de las ventanas: `notificar.exito(...)`, `notificar.error(...)`. Los éxitos y la información se van solos a los 4 segundos (`DURACION_MS`, algo más si el texto es largo; se frenan con el mouse encima); los errores y alertas quedan hasta cerrarlos. Como mucho 4 a la vez. Para los lectores de pantalla hay dos regiones fijas, `status` y `alert`. Los errores de un campo siguen al lado del campo.
+
+#### [`LimiteDeErrores.jsx`](../../summit-frontend/src/components/LimiteDeErrores.jsx)
+Límite de errores de React alrededor de cada pantalla (en `App`, con `key={pathname}`): si una pantalla falla al dibujarse, el menú sigue andando y se muestra qué pasó con un botón para volver a cargar, en lugar de la página en blanco. El detalle va a la consola.
+
+#### [`Esqueleto.jsx`](../../summit-frontend/src/components/Esqueleto.jsx)
+Filas grises que laten mientras llega una lista, con el alto de una fila real (el contenido no "salta" al aparecer). Con movimiento reducido en el sistema quedan quietas.
+
+#### [`utils/media.js`](../../summit-frontend/src/utils/media.js)
+`esVideo(url)` (la demostración de un ejercicio es un video WebM o MP4) y `miniaturaDe(url)` (los videos del catálogo tienen al lado una miniatura `.jpg` de 160 px: las listas muestran esa en lugar de reproducir un video por fila).

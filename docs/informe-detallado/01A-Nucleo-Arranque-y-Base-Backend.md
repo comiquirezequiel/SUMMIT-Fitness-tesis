@@ -22,10 +22,10 @@ El backend es una aplicación **Spring Boot 4.1** (Spring Framework 7, Spring Se
    - En el frontend, `services/api.js` lee el campo `error` de ese JSON y lo muestra tal cual.
 
 3. **Protección contra abuso**:
-   - [`RateLimitingFilter`](../../summit-backend/src/main/java/com/summit/backend/config/RateLimitingFilter.java) corre antes que la seguridad (`@Order(1)`) y limita los pedidos por IP y por categoría en una ventana de 1 minuto (login 5, contraseñas 5, fotos 600, resto 120). Excedido, responde `429`.
+   - [`RateLimitingFilter`](../../summit-backend/src/main/java/com/summit/backend/config/RateLimitingFilter.java) corre antes que la seguridad (`@Order(1)`) y limita los pedidos por IP y por categoría en una ventana de 1 minuto (login 5, contraseñas 5, fotos 600, lecturas de la IA 300, avisos de ingreso 300, panel del ingreso facial 600, programa de la cámara 600, resto 120). Excedido, responde `429`.
 
 4. **Datos iniciales y utilidades**:
-   - [`DataSeeder`](../../summit-backend/src/main/java/com/summit/backend/config/DataSeeder.java) deja usable una base vacía: el admin inicial, 3 planes y un catálogo de 29 ejercicios (10 con su GIF demostrativo). Es idempotente: crea lo que falta y, de lo que ya existe, solo completa el GIF y la zona del modelo si estaban vacíos.
+   - [`DataSeeder`](../../summit-backend/src/main/java/com/summit/backend/config/DataSeeder.java) deja usable una base vacía: el admin inicial, 3 planes y el catálogo base de ejercicios (706, de los que se muestran 118, con video). Es idempotente: crea lo que falta y sincroniza los ejercicios del catálogo sin pisar lo que cambió el gimnasio.
    - [`ArchivoService`](../../summit-backend/src/main/java/com/summit/backend/service/ArchivoService.java) guarda y entrega los archivos subidos (certificados, fotos, logo) en `summit.uploads.dir`, valida el tipo real por su firma de bytes y bloquea rutas con `../`.
    - [`TextoFechas`](../../summit-backend/src/main/java/com/summit/backend/service/TextoFechas.java) y [`TextoMontos`](../../summit-backend/src/main/java/com/summit/backend/service/TextoMontos.java) formatean fechas (`30/10/2026`) y pesos (`$ 23.500`) para los mensajes que arman los servicios.
 
@@ -113,13 +113,13 @@ flowchart TD
 - **Propósito del archivo**: Punto de entrada del backend.
 - **Anotaciones**:
   - `@SpringBootApplication`: activa la configuración automática y el escaneo de componentes del paquete `com.summit.backend` (controllers, servicios, repositorios, filtros).
-  - `@EnableScheduling`: habilita los métodos `@Scheduled` de todo el sistema: `SeguimientoService.generarTareas` (minuto 5 de cada hora), `CertificadoMedicoService.procesarCertificadosVencidos` (medianoche), `PasswordService` (limpieza de links de recuperación viejos, 3:45), `DebitoAutomaticoService.sincronizarProgramado` (cada hora con Mercado Pago), `CobroConTarjetaService.revisarEnProceso` (cobros con tarjeta en proceso, cada 5 minutos), `FacturacionService.reintentarPendientes` (cola de ARCA, cada 60 segundos) y `RateLimitingFilter.cleanupStaleEntries` (cada 5 minutos). `spring.task.scheduling.pool.size=3` permite que corran varias a la vez.
+  - `@EnableScheduling`: habilita los métodos `@Scheduled` de todo el sistema: `SeguimientoService.generarTareas` (minuto 5 de cada hora), `CertificadoMedicoService.procesarCertificadosVencidos` (medianoche), `PasswordService` (limpieza de links de recuperación viejos, 3:45), `DebitoAutomaticoService.sincronizarProgramado` (cada hora con Mercado Pago), `CobroConTarjetaService.revisarEnProceso` (cobros con tarjeta en proceso y constancias de intentos sin registrar, cada 5 minutos), `FacturacionService.reintentarPendientes` (cola de ARCA, cada 60 segundos) `RenovacionAlta.renovarSegunElHorario` (renovación lenta del alta facial, 3:30 y al arrancar), `IntentosDeLogin` (limpieza de los bloqueos por intentos fallidos, cada 10 minutos) y `RateLimitingFilter.cleanupStaleEntries` (cada 5 minutos). `spring.task.scheduling.pool.size=3` permite que corran varias a la vez.
 
 #### Métodos
 1. **`main(String[] args)`**:
    - **Parámetros**: `args` (`String[]`), argumentos de la línea de comandos (por ejemplo `--spring.profiles.active=...`).
    - **Retorno**: `void`.
-   - **Lógica**: `SpringApplication.run(SummitBackendApplication.class, args)` crea el contexto, conecta a MySQL, actualiza el esquema (`ddl-auto=update`), ejecuta los `@PostConstruct` (registros únicos de configuración) y los `ApplicationRunner` (`DataSeeder`, `DatosDemo`) y deja escuchando Tomcat en el puerto 8080.
+   - **Lógica**: `SpringApplication.run(SummitBackendApplication.class, args)` crea el contexto, conecta a MySQL, aplica las migraciones de **Flyway** pendientes (y después `ddl-auto=update` como red de seguridad), ejecuta los `@PostConstruct` (registros únicos de configuración) y los `ApplicationRunner` (`DataSeeder`, `DatosDemo`) y deja escuchando Tomcat en el puerto 8080.
 
 ---
 
@@ -134,7 +134,8 @@ flowchart TD
 | Servidor | `server.port` | `8080`. |
 | Configuración privada | `spring.config.import` | `optional:classpath:application-local.properties`: si el archivo no está, el backend arranca igual y falla recién al resolver `${DB_USERNAME}`, con un mensaje claro. |
 | Base de datos | `spring.datasource.url`, `username`, `password`, `driver-class-name` | `jdbc:mysql://localhost:3306/summit_fitness_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true`: crea la base sola la primera vez. Usuario y clave de `${DB_USERNAME}` y `${DB_PASSWORD}`. |
-| JPA | `spring.jpa.hibernate.ddl-auto=update` | Hibernate crea y amplía las tablas a partir de las entidades (nunca borra columnas). |
+| Esquema | `spring.flyway.baseline-on-migrate=true`, `baseline-version=1` | Las migraciones de Flyway (`db/migration`: `V1__esquema_base.sql` a `V11`, algunas en Java) crean y cambian la base; una base que ya existía arranca desde la V1. |
+| JPA | `spring.jpa.hibernate.ddl-auto=update` | Red de seguridad: Hibernate agrega lo que falte a partir de las entidades (nunca borra columnas). En los tests es `validate`. |
 | JPA | `spring.jpa.show-sql=false`, `hibernate.format_sql=true` | SQL apagado; si se prende, sale formateado. |
 | JPA | `spring.jpa.open-in-view=true` | Explícito para que no avise al arrancar: algunas respuestas leen datos LAZY (el plan de una membresía) mientras se arman. |
 | JSON | `spring.jackson.use-jackson2-defaults=true` | Jackson 3 con los valores por defecto de Jackson 2, que es como lee y arma el JSON el panel (un dato que falta queda en `false` o `null` en vez de rechazar el pedido). |
@@ -148,6 +149,7 @@ flowchart TD
 | IA local | `summit.ia.habilitada`, `url`, `modelo`, `modelo-texto`, `timeout-segundos`, `summit.ocr.habilitado` | `true`, `http://localhost:11434`, `qwen3-vl:2b-instruct` (texto e imágenes), `qwen2.5:1.5b` (texto), 180 s y OCR activado. |
 | Admin inicial | `summit.seed.admin.email/password/dni` | `admin@summit.com`, `${ADMIN_PASSWORD:}`, `00000000`. |
 | Demo | `summit.demo.habilitada/password/semilla` | `${DEMO:false}`, `${DEMO_PASSWORD:}`, `${DEMO_SEMILLA:2026}` (ver 14B). |
+| Ingreso facial | `summit.facial.token/clave`, `recientes-max`, `tarea-servicio`, `carpeta-servicio`, `summit.facial.renovacion.*` | `${FACIAL_TOKEN:}` y `${FACIAL_CLAVE:}` (sin alguna, el ingreso facial queda apagado), 5 lecturas por persona, cómo abrir el programa de la cámara y las reglas de la renovación lenta del alta (capítulo 15). |
 | Pool de conexiones | `spring.datasource.hikari.*` | Máximo 15 conexiones, mínimo 5 ociosas, 20 s de espera y 30 min de vida. |
 | Tamaño de pedidos | `spring.servlet.multipart.max-file-size/max-request-size=5MB`, `server.tomcat.max-swallow-size=2MB` | Evita subidas enormes ("payload bombing"). |
 | Paginación | `spring.data.web.pageable.default-page-size=20`, `max-page-size=50` | Tamaño de página por defecto y máximo. |
@@ -249,13 +251,17 @@ flowchart TD
 | `LOGIN_MAX_REQUESTS_PER_MINUTE` | `int` | `5` | Intentos de login. |
 | `PASSWORD_MAX_REQUESTS_PER_MINUTE` | `int` | `5` | Cambiar la contraseña, pedir el mail de recuperación o usar su link. |
 | `FOTOS_MAX_REQUESTS_PER_MINUTE` | `int` | `600` | Fotos de socios: el tablero y la lista piden una por fila visible. |
+| `LECTURAS_MAX_REQUESTS_PER_MINUTE` | `int` | `300` | La página que sigue una lectura de certificado de la IA (`/api/ia/lecturas/`). |
+| `AVISOS_MAX_REQUESTS_PER_MINUTE` | `int` | `300` | El aviso de ingresos de la barra (`/api/asistencia/avisos`). |
+| `FACIAL_MAX_REQUESTS_PER_MINUTE` | `int` | `600` | El panel siguiendo la cámara (`/api/facial/`). |
+| `DISPOSITIVO_MAX_REQUESTS_PER_MINUTE` | `int` | `600` | El programa de la cámara (`/api/facial/dispositivo/`), separado del panel. |
 | `WINDOW_MS` | `long` | `60_000` | Ventana deslizante de 1 minuto. |
 
 #### Métodos
 1. **`doFilter(ServletRequest, ServletResponse, FilterChain)`**:
    - **Estructuras de control**:
      - `if ("OPTIONS".equalsIgnoreCase(request.getMethod()))`: las consultas previas de CORS las manda el navegador solo; pasan sin contar.
-     - Cadena `if / else if / else` sobre la URI para elegir `maxRequests` y `categoria`: `/api/auth/login` → `login`; `/api/auth/password`, `/api/auth/olvide-password` o `/api/auth/restablecer-password` → `password`; un `GET` que termina en `/foto` → `fotos`; el resto → `general`. Cada categoría cuenta por separado: navegar el panel no bloquea el login.
+     - Cadena `if / else if / else` sobre la URI para elegir `maxRequests` y `categoria`: `/api/auth/login` → `login`; `/api/auth/password`, `/api/auth/olvide-password` o `/api/auth/restablecer-password` → `password`; un `GET` que termina en `/foto` → `fotos`; un `GET` de `/api/ia/lecturas/` → `lecturas`; un `GET` de `/api/asistencia/avisos` → `avisos`; `/api/facial/dispositivo/` → `dispositivo`; el resto de `/api/facial/` → `facial`; el resto → `general`. Cada categoría cuenta por separado: navegar el panel no bloquea el login.
      - `computeIfAbsent(clientIp + "|" + categoria, k -> new ArrayDeque<>())` obtiene o crea la cola.
      - Bloque `synchronized (timestamps)`: limpia los vencidos, compara `timestamps.size() >= maxRequests` y, si no se excede, agrega `now`, **todo en un solo paso**. El panel manda varios pedidos a la vez y, hecho por separado, dos hilos podían duplicar la lista y bloquear antes del límite (la carrera que producía errores 429 al abrir el panel).
      - `if (excedido)`: responde `429` con `{"error": "Demasiadas solicitudes. Intente de nuevo en un momento.", "codigo": 429}` y corta la cadena.
@@ -268,7 +274,7 @@ flowchart TD
 ### 2.9. [`DataSeeder.java`](../../summit-backend/src/main/java/com/summit/backend/config/DataSeeder.java)
 
 - **Ruta**: `summit-backend/src/main/java/com/summit/backend/config/DataSeeder.java`
-- **Propósito del archivo**: Carga los datos mínimos para que una instalación nueva sea usable. Es **idempotente**: solo crea lo que falta y no pisa datos cargados (del catálogo de ejercicios existente solo completa el GIF y la zona del modelo cuando estaban vacíos).
+- **Propósito del archivo**: Carga los datos mínimos para que una instalación nueva sea usable. Es **idempotente**: solo crea lo que falta y no pisa datos cargados (del catálogo de ejercicios sincroniza lo del catálogo base y respeta lo que cambió el gimnasio).
 - **Relaciones**: Implementa `ApplicationRunner` (corre al terminar de arrancar). Usa `UsuarioRepository`, `PlanRepository`, `EjercicioRepository` y `PasswordEncoder` (BCrypt, definido en `SecurityConfig`).
 
 #### Atributos de clase
@@ -286,17 +292,16 @@ flowchart TD
      - `if (adminPassword.isBlank())`: sin contraseña no se crea, porque el login la exige y, una vez creado, cargar la contraseña después no lo arreglaría. Lo avisa con `log.warn`.
      - `if (existsByEmail(adminEmail) || existsByDni(adminDni))`: evita chocar con otro usuario que ya use ese email o DNI.
    - **Lógica**: guarda un `Usuario` con rol `ADMIN`, estado `ACTIVO`, la contraseña codificada con BCrypt y `debeCambiarPassword(true)`: como `ADMIN_PASSWORD` quedó escrita en un archivo, el sistema obliga a cambiarla al entrar por primera vez.
-3. **`crearPlanesBase()`**: crea los tres planes de la tesis con `crearPlanSiNoExiste`: "Pase Libre" ($ 25.000, `vecesPorSemana = null`), "3 veces por semana" ($ 20.000, 3) y "2 veces por semana" ($ 16.000, 2). Los precios son de referencia.
+3. **`crearPlanesBase()`**: crea los tres planes de la tesis con `crearPlanSiNoExiste`: "Pase Libre" ($ 90.000, `vecesPorSemana = null`), "3 veces por semana" ($ 85.000, 3) y "2 veces por semana" ($ 80.000, 2). Los precios son de referencia.
 4. **`crearPlanSiNoExiste(nombre, descripcion, precio, vecesPorSemana)`**: `if (planRepository.existsByNombrePlan(nombre)) return;` y, si no existe, lo guarda con 30 días de duración y activo.
 5. **`crearEjerciciosBase()`**:
-   - Arma con `List.of(...)` un catálogo de **29 ejercicios** que cubre los 11 grupos musculares, cada uno con la zona del modelo muscular (`svgTargetId`, ej. `pecho-medio`, `dorsales-anchos`, `cuadriceps`, `triceps-larga`, `aductores`), las contraindicaciones (`"HERNIA,LUMBAR"`, `"RODILLA"`, `"HOMBRO,CERVICAL,LUMBAR"`) que se cruzan con las patologías del certificado médico, una descripción de la técnica y, en 10 de ellos, el **GIF demostrativo** (`urlMedia`, por ejemplo `/gym-exercises/peso_muerto_con_barra.gif`, servido desde `summit-frontend/public/gym-exercises/`).
-   - Los ejercicios con GIF son: Press francés con barra, Fondos en banco para tríceps, Sentadilla con mancuernas, Extensión de cuádriceps en máquina, Aducción en máquina, Air Bike (Bicicleta de aire), Peso muerto con barra, Abducción de cadera en polea, Extensión de gemelos en prensa y Abdominales en V con mancuerna.
-   - **Idempotente por ejercicio** (ya no se saltea todo el catálogo cuando la tabla tiene datos): `for` sobre el catálogo con `ejercicioRepository.findByNombreIgnoreCase(nombre)`.
-     - `if (existenteOpt.isEmpty())`: lo guarda con `save` y suma a `creados`.
-     - Si ya existe: `if` el `urlMedia` guardado es `null` o está en blanco y el base tiene uno, lo completa; lo mismo con `svgTargetId`. Solo si cambió algo (`cambio`) lo guarda y suma a `actualizados`. Nunca pisa un dato que el gimnasio ya cargó (nombre, descripción, contraindicaciones o un GIF propio).
-   - `if (creados > 0 || actualizados > 0)`: registra "Catálogo base de ejercicios sincronizado: N nuevos, M actualizados con media". Así, un gimnasio que ya tenía el catálogo de 20 ejercicios de versiones anteriores recibe los nuevos y los GIF al reiniciar el backend.
-6. **`ejercicio(nombre, grupo, svgTargetId, contraindicaciones, descripcion, urlMedia)`** (`private static`): fábrica con el `builder()` de `Ejercicio` (`urlMedia` es `null` en los que no tienen GIF).
-
+   - Lee el catálogo de [`ejercicios_catalogo.csv`](../../summit-backend/src/main/resources/ejercicios_catalogo.csv) (`cargarCatalogoDesdeCsv` + `parseCsvLine`): **706 ejercicios**, cada uno con su grupo muscular, la zona del modelo muscular (`svgTargetId`), las contraindicaciones que se cruzan con las patologías del certificado (por ejemplo `HERNIA,LUMBAR`, `RODILLA`, `HOMBRO,CERVICAL`), la demostración y la columna `oculto`. Quedan **visibles 118**, los más usados de cada músculo (3 por sección de brazos y 5 en las demás); el resto queda oculto, no se borra. Sin cardio.
+   - Los ejercicios visibles traen su **video local** (`/ejercicios/*.webm`, con miniatura `.jpg`, servidos por Caddy desde `summit-frontend/public`); los ocultos conservan el GIF de origen.
+   - **Idempotente por ejercicio**: compara por nombre normalizado (sin mayúsculas ni tildes). Primero aplica los **renombres** del catálogo (`RENOMBRES`, y "tumbado" → "acostado") sobre el mismo registro, así las rutinas siguen apuntando al mismo ejercicio. Si el ejercicio no existe, lo crea. Si existe, el catálogo base manda en el nombre, el grupo, la zona, la demostración (salvo que el gimnasio haya subido o elegido otra: `esMediaDelCatalogo`) y si está visible u oculto.
+   - **Contraindicaciones** (`sincronizarContraindicaciones(actuales, previasDelCatalogo, delCatalogo)`): aplica lo que cambió el catálogo (también las etiquetas que quitó la revisión médica) respetando lo que el gimnasio agregó o sacó a mano; para saber qué hizo el gimnasio compara con `contraindicacionesCatalogo`, lo que puso el catálogo la vez anterior.
+   - Los ejercicios que salieron del catálogo base (por ejemplo el cardio) y las copias viejas con las tildes rotas (`copiaConTildesRotas`) se **ocultan**, no se borran. Los que cargó el gimnasio no se tocan.
+   - Guarda por lote (`saveAll`); si falla, uno por uno, y registra "Catálogo base de ejercicios sincronizado: N nuevos, M actualizados".
+6. **`ejercicio(...)`** (`private static`): fábrica con el `builder()` de `Ejercicio`.
 ---
 
 ### 2.10. [`ArchivoService.java`](../../summit-backend/src/main/java/com/summit/backend/service/ArchivoService.java)

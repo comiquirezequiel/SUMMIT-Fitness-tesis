@@ -9,7 +9,7 @@ Este documento detalla el módulo de **certificados médicos** (apto físico, Le
 ### Flujo Integral Backend + Frontend
 
 1. **Carga del certificado**:
-   - Recepción sube el archivo (PDF o imagen, 5 MB) en el alta del socio (`NuevoSocio.jsx`) o en su ficha (`FichaSocioModal.jsx`) con [`certificados.js`](../../summit-frontend/src/services/certificados.js).
+   - Recepción sube el archivo (PDF o imagen, 5 MB) en el alta del socio (`NuevoSocio.jsx`) o en su ficha (`FichaSocioModal.jsx`) con [`certificados.js`](../../summit-frontend/src/services/certificados.js). En el alta no hay opción NO APTO: si la lectura de la IA dice NO APTO (o recomienda revisarlo), el certificado queda **pendiente de revisión** para que lo vea un profesor.
    - [`CertificadoMedicoService.registrarCertificado`](../../summit-backend/src/main/java/com/summit/backend/service/CertificadoMedicoService.java) valida la fecha (no futura y de menos de 365 días), calcula el vencimiento a 365 días de la emisión y guarda el archivo con `ArchivoService` (que verifica el tipo real por su firma de bytes).
 
 2. **Vigencia**: un certificado habilita el ingreso si existe, no fue rechazado y hoy no pasó el vencimiento más los días de gracia de las reglas de acceso. Uno **pendiente de revisión** también lo habilita. Rige el de vencimiento más lejano que no fue rechazado (`CertificadoMedicoRepository.certificadoQueRige`). Una tarea programada marca `VENCIDO` cada medianoche los que pasaron su fecha (vigentes o pendientes).

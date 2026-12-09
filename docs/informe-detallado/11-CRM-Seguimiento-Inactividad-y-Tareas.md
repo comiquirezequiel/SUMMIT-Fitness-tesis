@@ -242,7 +242,7 @@ flowchart TD
 2. **`NuevaTareaModal`**: busca el socio (nombre o DNI, sin los dados de baja, hasta 6 resultados), qué hay que hacer (3 a 300) y para cuándo (desde hoy).
 3. **`TareasCRM`**:
    - Pestañas **Pendientes** y **Resueltas**. Al entrar a Pendientes **genera** las tareas del momento antes de listarlas (`cargar(true)`); "Actualizar" hace lo mismo. Después de cada carga actualiza la campanita.
-   - Filtros por tipo y búsqueda por socio, DNI o descripción; contador de pendientes y atrasadas.
+   - Filtros por tipo (sin botón para "Cuota por vencer", que ya no se genera: los tipos con `sinFiltro` en `TIPOS_TAREA` no tienen botón, y las tareas viejas de ese tipo se siguen mostrando bien) y búsqueda por socio, DNI o descripción; contador de pendientes y atrasadas.
    - Cada pendiente: tipo, socio, DNI y teléfono, descripción, fecha y quién la cargó, con **WhatsApp** (enlace con `mensajeTarea` que además abre el registro con canal WhatsApp), **Hecha** (abre el registro con canal Llamada) y **Descartar**.
    - El registro pide "¿Cómo lo contactaste?" y "¿Qué te dijo?" y llama a `resolver(tarea, 'HECHA')`; "Todavía no" lo cierra.
    - Cada resuelta: estado ("Hecha", "Descartada" o "Se resolvió sola"), canal, fecha, quién y la nota.

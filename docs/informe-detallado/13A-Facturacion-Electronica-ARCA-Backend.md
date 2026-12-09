@@ -22,7 +22,7 @@ Este documento detalla el backend de la **factura electrónica** de **SUMMIT** c
    - **Pedir el CAE**: si ARCA lo aprueba, queda `AUTORIZADO` con su CAE; si lo rechaza, `RECHAZADO` (el número no se consume) hasta corregir el motivo y reintentar; si se corta la conexión sin respuesta, queda **`INCIERTO`** y, antes de usar otro número, se le pregunta a ARCA si lo autorizó (**conciliación**).
    - Si ARCA no responde, se reintenta cada vez más espaciado: **1, 5, 15 y 60 minutos**.
 
-4. **Anulación**: una factura autorizada no se modifica ni se borra; se anula con una **nota de crédito** por el total, que pasa por la misma cola.
+4. **Anulación**: una factura autorizada no se modifica ni se borra; se anula con una **nota de crédito** por el total, que pasa por la misma cola. Si el admin anula el **cobro** (cargado por error), su factura sale de la cola si todavía no se envió, o se le pide la nota de crédito si ya estaba autorizada.
 
 5. **Panel** (13B): estado de la facturación, datos fiscales, "Probar conexión", lista de comprobantes, reintentos y anulaciones. La caja muestra la factura de cada cobro y el PDF con el **QR de ARCA** (06).
 
@@ -217,6 +217,7 @@ flowchart TD
 1. **`encolarFactura(pago)`**: dentro de la transacción del pago; solo si la facturación está prendida y el pago está aprobado y tiene monto.
 2. **`facturar(idPago, conDni, email)`** (`@Transactional`): factura a mano un cobro aprobado **sin una factura vigente** (uno de antes de prender la facturación, o uno cuya factura se anuló para rehacerla con el DNI). Bloquea el pago (`findParaActualizar`).
 3. **`anular(idFactura, motivo, email)`** (`@Transactional`): motivo de 3 a 200 caracteres; solo una factura **autorizada**, del ambiente actual y sin otra nota de crédito vigente. Crea la nota `PENDIENTE` por el total.
+3. **`anularFacturaDe(pago, motivo, email)`**: la llama la anulación de un cobro cargado por error (`PagoService.anularPago`, 05A). Si la factura todavía no fue a ARCA (`PENDIENTE`) la **saca de la cola**; si está autorizada, deja pedida su nota de crédito; si se está procesando (`ENVIANDO` o `INCIERTO`), lanza un error y el cobro no se anula (no se sabe si ARCA la autorizó). Sin facturación o sin factura vigente no hace nada.
 4. **`reintentar(id)`** (`@Transactional`): solo un `RECHAZADO` del ambiente actual, controlando que el cobro (o la factura) no tenga ya otro comprobante vigente; vuelve a `PENDIENTE` con los intentos en cero.
 5. **`procesarAhora()`**: lo que espera un reintento vuelve a la cola ya (`reprogramar`).
 

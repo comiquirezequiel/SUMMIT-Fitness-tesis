@@ -3,6 +3,7 @@ erDiagram
     usuarios |o--o{ rutinas : "arma (profesor)"
     rutinas ||--o{ rutina_ejercicios : "contiene"
     ejercicios ||--o{ rutina_ejercicios : "se prescribe en"
+    usuarios |o--o{ rutina_ejercicios : "indica con precaución (profesor)"
 
     usuarios {
         bigint id_usuario PK
@@ -15,6 +16,8 @@ erDiagram
         varchar url_media
         varchar svg_target_id "zona del modelo muscular"
         varchar patologias_contraindicadas
+        varchar contraindicaciones_catalogo "lo que puso el catálogo base"
+        boolean oculto "fuera del catálogo; las rutinas que lo usan siguen"
     }
     rutinas {
         bigint id_rutina PK
@@ -36,4 +39,7 @@ erDiagram
         double peso_sugerido_kg
         int descanso_segundos
         varchar observaciones
+        bigint forzado_por_id FK "indicado a pesar de una contraindicación"
+        datetime fecha_forzado
+        varchar riesgos_al_forzar
     }

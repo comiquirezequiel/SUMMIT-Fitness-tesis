@@ -1,6 +1,6 @@
 # 02A - Seguridad, Autenticación y Personal (Backend)
 
-Este documento detalla cómo el backend de **SUMMIT** autentica al personal y protege la API: la configuración de Spring Security, los tokens JWT, la invalidación de sesiones al cambiar la contraseña o desactivar una cuenta, la recuperación de contraseña por email y la gestión de las cuentas del personal.
+Este documento detalla cómo el backend de **SUMMIT** autentica al personal y protege la API: la configuración de Spring Security, los tokens JWT, la invalidación de sesiones al cambiar la contraseña, cerrar la sesión o desactivar una cuenta, el bloqueo de una cuenta tras varios intentos fallidos, la identificación del programa de la cámara del ingreso facial, la recuperación de contraseña por email y la gestión de las cuentas del personal.
 
 ---
 
@@ -12,12 +12,14 @@ SUMMIT es un sistema **de uso exclusivo del personal**: solo los roles `ADMIN`, 
 
 1. **Login**:
    - El frontend (`Login.jsx`) envía email y contraseña a `POST /api/auth/login` ([`AuthController`](../../summit-backend/src/main/java/com/summit/backend/controller/AuthController.java)).
-   - [`AuthService.login`](../../summit-backend/src/main/java/com/summit/backend/service/AuthService.java) busca el usuario por email descartando a los socios, compara la contraseña con **BCrypt**, exige estado `ACTIVO` y genera un **JWT HS512** con [`JwtTokenProvider`](../../summit-backend/src/main/java/com/summit/backend/security/JwtTokenProvider.java) (email en el *subject*, rol en un *claim*, 24 h de validez).
+   - [`AuthService.login`](../../summit-backend/src/main/java/com/summit/backend/service/AuthService.java) primero mira si la cuenta está bloqueada ([`IntentosDeLogin`](../../summit-backend/src/main/java/com/summit/backend/security/IntentosDeLogin.java): 5 contraseñas equivocadas seguidas la bloquean 15 minutos, desde cualquier IP), busca el usuario por email descartando a los socios, compara la contraseña con **BCrypt** (también si el email no existe, contra un hash de relleno, para que el tiempo de respuesta no revele qué emails están registrados), exige estado `ACTIVO` y genera un **JWT HS512** con [`JwtTokenProvider`](../../summit-backend/src/main/java/com/summit/backend/security/JwtTokenProvider.java) (email en el *subject*, rol en un *claim*, 24 h de validez).
    - La respuesta [`AuthResponse`](../../summit-backend/src/main/java/com/summit/backend/dto/AuthResponse.java) incluye `debeCambiarPassword`: si la contraseña es temporal, el frontend lleva a la pantalla para cambiarla.
 
 2. **Cada pedido autenticado**:
    - [`JwtAuthenticationFilter`](../../summit-backend/src/main/java/com/summit/backend/security/JwtAuthenticationFilter.java) lee el token del encabezado `Authorization: Bearer`, lo verifica y **vuelve a cargar el usuario de la base** con [`CustomUserDetailsService`](../../summit-backend/src/main/java/com/summit/backend/security/CustomUserDetailsService.java). Así un token deja de servir apenas la cuenta se desactiva o la contraseña cambia, aunque todavía no haya vencido.
    - Con una contraseña temporal, cualquier pedido fuera de `/api/auth/**` recibe `403` con `codigo: CAMBIAR_PASSWORD`.
+   - **Cerrar sesión** (`POST /api/auth/logout`) guarda `sesionesDesde` en el usuario: el token con el que se llamó y todos los anteriores de esa cuenta dejan de servir, también en otras PC (V4).
+   - El **programa de la cámara** del ingreso facial no usa JWT: [`DispositivoFacialFilter`](../../summit-backend/src/main/java/com/summit/backend/security/DispositivoFacialFilter.java) lo identifica en `/api/facial/dispositivo/**` por el encabezado `X-Summit-Dispositivo` (el `FACIAL_TOKEN`) y le da el rol `DISPOSITIVO_FACIAL`, que solo sirve para esas rutas (capítulo 15).
    - [`SecurityConfig`](../../summit-backend/src/main/java/com/summit/backend/config/SecurityConfig.java) decide por ruta y método HTTP qué roles pueden pasar. Sin token o con token inválido responde `401`; con token pero sin permiso, `403`.
 
 3. **Contraseñas** ([`PasswordService`](../../summit-backend/src/main/java/com/summit/backend/service/PasswordService.java)):
@@ -26,7 +28,7 @@ SUMMIT es un sistema **de uso exclusivo del personal**: solo los roles `ADMIN`, 
    - **Recuperar por email** (`POST /api/auth/olvide-password` y `POST /api/auth/restablecer-password`): un link de un solo uso que vence a los 30 minutos; en la base se guarda solo la huella SHA-256 del token ([`RecuperacionPassword`](../../summit-backend/src/main/java/com/summit/backend/model/RecuperacionPassword.java)).
    - Todo cambio guarda `passwordCambiada` y anula los links pendientes: los tokens emitidos antes dejan de valer.
 
-4. **Gestión del personal** ([`UsuarioController`](../../summit-backend/src/main/java/com/summit/backend/controller/UsuarioController.java) y [`UsuarioService`](../../summit-backend/src/main/java/com/summit/backend/service/UsuarioService.java)): alta (con contraseña inicial que hay que cambiar al entrar), edición, baja lógica (`INACTIVO`), reactivación y restablecimiento de contraseña. En el frontend lo usa *Gestión de personal* (capítulo 02B).
+4. **Gestión del personal** ([`UsuarioController`](../../summit-backend/src/main/java/com/summit/backend/controller/UsuarioController.java) y [`UsuarioService`](../../summit-backend/src/main/java/com/summit/backend/service/UsuarioService.java)): alta (con contraseña inicial que hay que cambiar al entrar), edición, baja lógica (`INACTIVO`, que además borra los datos faciales de un profesor), reactivación y restablecimiento de contraseña. En el frontend lo usa *Gestión de personal* (capítulo 02B).
 
 5. **Funciones opcionales**: `GET /api/auth/funciones` (público) informa si están activas la recuperación por email, la factura electrónica y el cobro con tarjeta, para que el frontend muestre solo esas opciones.
 
@@ -43,6 +45,8 @@ flowchart TD
 
     subgraph Filtros ["Cadena de filtros"]
         Rate["RateLimitingFilter\n(login y contraseñas: 5/min)"]
+        Disp["DispositivoFacialFilter\n(X-Summit-Dispositivo)"]
+        Intentos["IntentosDeLogin\n(5 fallos: 15 min)"]
         JwtF["JwtAuthenticationFilter"]
         Sec["SecurityConfig\n(permisos por ruta y rol)"]
     end
@@ -110,7 +114,7 @@ flowchart TD
 | `idUsuario` | `Long` | `@Id`, `@GeneratedValue(IDENTITY)`, `@Column(name = "id_usuario")` | Clave primaria autoincremental. |
 | `dni` | `String` | `@Column(unique = true, nullable = false, length = 15)` | Documento; recepción busca por DNI. |
 | `nombreCompleto` | `String` | `@Column(nullable = false, length = 100)` | Apellido y nombre. |
-| `email` | `String` | `@Column(unique = true, nullable = false, length = 100)` | Correo; el personal lo usa para iniciar sesión. |
+| `email` | `String` | `@Column(unique = true, length = 100)` | Correo; el personal lo usa para iniciar sesión. Opcional para los socios (V9). |
 | `password` | `String` | `@JsonIgnore`, `@Column(nullable = false, length = 255)` | Hash BCrypt. Nunca sale en las respuestas de la API. |
 | `telefono` | `String` | `@Column(length = 25)` | Contacto (link de WhatsApp). |
 | `rol` | `Rol` | `@Enumerated(STRING)`, `@JdbcTypeCode(SqlTypes.VARCHAR)`, `length = 20` | Rol; se guarda como texto y no como `ENUM` de MySQL, así agregar valores no rompe la base. |
@@ -118,6 +122,7 @@ flowchart TD
 | `fechaCreacion` | `LocalDateTime` | `@Column(name = "fecha_creacion")` | Alta. |
 | `debeCambiarPassword` | `boolean` | `@Column(nullable = false)` | Contraseña temporal: hasta cambiarla, el backend solo deja usar `/api/auth`. |
 | `passwordCambiada` | `LocalDateTime` | `@JsonIgnore` | Último cambio de contraseña: los tokens emitidos antes dejan de servir. |
+| `sesionesDesde` | `LocalDateTime` | `@JsonIgnore`, `@Column(name = "sesiones_desde")` | Último cierre de sesión: los tokens emitidos antes dejan de servir. |
 
 #### Métodos
 1. **`prePersist()`** (`@PrePersist`): pone `fechaCreacion = now()` y, `if (this.estado == null)`, `estado = ACTIVO`.
@@ -135,7 +140,7 @@ flowchart TD
 | `SOCIO` | Ficha de un cliente. No inicia sesión. |
 
 #### Constantes de `EstadoUsuario`
-`ACTIVO`, `INACTIVO` (baja lógica), `PENDIENTE`, `SUSPENDIDO`, `CANCELADO` (socio dado de baja). Solo `ACTIVO` habilita la cuenta.
+`ACTIVO`, `INACTIVO` (baja lógica), `PENDIENTE`, `CANCELADO` (socio dado de baja). Solo `ACTIVO` habilita la cuenta. `SUSPENDIDO` se quitó (V10): nadie lo asignaba; si una base lo tenía, un socio pasó a `CANCELADO` y un empleado a `INACTIVO`.
 
 ---
 
@@ -252,6 +257,8 @@ flowchart TD
 | `/api/pagos/**`, `/api/caja/**`, `/api/seguimiento/**`, `/api/debitos/**` | ADMIN, RECEPCION |
 | `GET /api/facturacion/**`, `POST /api/facturacion/procesar` | ADMIN, RECEPCION |
 | `/api/facturacion/**` (resto) | ADMIN |
+| `/api/facial/dispositivo/**` | Solo el programa de la cámara (rol `DISPOSITIVO_FACIAL`) |
+| `/api/facial/**` | ADMIN, RECEPCION (lo de un profesor, solo ADMIN: lo controla el servicio) |
 | `/api/asistencia/personal/**` | ADMIN |
 | `/api/asistencia/**` | ADMIN, RECEPCION |
 | `/api/ia/**` | ADMIN, RECEPCION, PROFESOR (datos de salud y GPU del gimnasio) |
@@ -329,10 +336,10 @@ flowchart TD
 | Nombre | Tipo | Propósito |
 | :--- | :--- | :--- |
 | `debeCambiarPassword` | `boolean` | Contraseña temporal pendiente de cambio. |
-| `passwordCambiada` | `LocalDateTime` | Último cambio de contraseña (`null` si nunca la cambió). |
+| `passwordCambiada` | `LocalDateTime` | Lo último que pasó entre un cambio de contraseña y un cierre de sesión (`null` si ninguno). |
 
 #### Métodos
-1. **Constructor `UsuarioAutenticado(Usuario usuario, Collection<GrantedAuthority> autoridades)`**: llama a `super(email, password, estado == ACTIVO, true, true, true, autoridades)`. El tercer parámetro es `enabled`: una cuenta que no está `ACTIVO` queda deshabilitada y el filtro deja de aceptar sus tokens aunque no hayan vencido.
+1. **Constructor `UsuarioAutenticado(Usuario usuario, Collection<GrantedAuthority> autoridades)`**: llama a `super(email, password, estado == ACTIVO, true, true, true, autoridades)`. El tercer parámetro es `enabled`: una cuenta que no está `ACTIVO` queda deshabilitada y el filtro deja de aceptar sus tokens aunque no hayan vencido. Toma como corte el más nuevo entre `passwordCambiada` y `sesionesDesde`.
 2. **`tokenAnteriorAlCambio(Date emitido)`**: `if (passwordCambiada == null) return false;`. Si no, convierte el cambio a segundos (`toEpochSecond()`) y devuelve `true` si el token no tiene fecha de emisión o se emitió antes (`emitido.getTime() / 1000 < cambio`). Se compara en segundos porque es la precisión que guarda el token (y `passwordCambiada` se guarda truncada a segundos).
 
 ---
@@ -347,6 +354,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | `POST /login` | `@Valid LoginRequest` | `AuthResponse` | `authService.login(request)`. |
 | `PUT /password` | `{ actual, nueva }` | `AuthResponse` (token nuevo) | `authService.cambiarPassword(auth.getName(), actual, nueva)`. Requiere token. |
+| `POST /logout` | — | `{ mensaje }` | `authService.cerrarSesion(email)`: el token con que se llamó y los anteriores dejan de servir. |
 | `GET /funciones` | — | `{ recuperacionPorEmail, facturacion, cobroConTarjeta }` | Lo consulta `funciones.js` del frontend. |
 | `POST /olvide-password` | `{ email }` | `{ mensaje }` | Llama a `solicitarRecuperacion` y responde **siempre lo mismo**, para no revelar qué emails están registrados. |
 | `POST /restablecer-password` | `{ token, password }` | `{ email }` | Elige la contraseña nueva con el link; devuelve el email para entrar. |
@@ -359,13 +367,15 @@ flowchart TD
 
 #### Métodos
 1. **`login(LoginRequest request)`**:
-   - `findByEmail(...).filter(u -> u.getRol() != Rol.SOCIO && u.getPassword() != null).orElseThrow(BadCredentialsException("Credenciales inválidas"))`: los socios no entran al sistema.
-   - `if (!passwordEncoder.matches(...))` → `BadCredentialsException("Credenciales inválidas")` (mismo mensaje que un email inexistente).
+   - Si la cuenta está bloqueada por intentos fallidos (`intentosDeLogin.minutosDeEspera`), "Demasiados intentos fallidos con esta cuenta: probá de nuevo en N minutos".
+   - `findByEmail(...).filter(u -> u.getRol() != Rol.SOCIO && u.getPassword() != null)`: los socios no entran al sistema.
+   - Compara con BCrypt aunque la cuenta no exista (contra `hashDeRelleno()`), así el tiempo de respuesta no revela qué emails existen. Si no coincide: `anotarFallo` y `BadCredentialsException("Credenciales inválidas")` (mismo mensaje que un email inexistente); si coincide, `anotarExito`.
    - `if (usuario.getEstado() != ACTIVO)` → `BadCredentialsException("La cuenta está <estado>: comunicate con el administrador")`. Se verifica después de la contraseña, para no revelar el estado de una cuenta a quien no sabe la clave.
    - Devuelve `respuesta(usuario)`.
 2. **`cambiarPassword(email, actual, nueva)`**: delega en `passwordService.cambiar` y devuelve una respuesta con token nuevo (los anteriores dejaron de servir).
+2. **`cerrarSesion(email)`** (`@Transactional`): `sesionesDesde = ahora` truncado a segundos más uno (es la precisión del token), así ni el token de ahora sirve.
 3. **`respuesta(Usuario usuario)`** (`private`): arma el `AuthResponse` con `generateToken(email, rol)` y los datos del usuario.
-4. **`textoEstado(EstadoUsuario estado)`** (`private static`): `switch` que concuerda en femenino con "cuenta": `INACTIVO` → "inactiva", `PENDIENTE` → "pendiente de activación", `SUSPENDIDO` → "suspendida", `CANCELADO` → "dada de baja".
+4. **`textoEstado(EstadoUsuario estado)`** (`private static`): `switch` que concuerda en femenino con "cuenta": `INACTIVO` → "inactiva", `PENDIENTE` → "pendiente de activación", `CANCELADO` → "dada de baja".
 
 ---
 
@@ -451,5 +461,5 @@ flowchart TD
 2. **`restablecerPassword(Long id, String emailAdmin)`**: `if (usuario.getEmail().equalsIgnoreCase(emailAdmin))` → "Tu propia contraseña la cambiás desde tu perfil, con la actual"; si no, `passwordService.restablecerConTemporal(usuario)`.
 3. **`listarTodos(Pageable)`**, **`listarPorRol(Rol)`**, **`buscarPorId(Long)`**, **`buscarPorDni(String)`**: consultas; las búsquedas lanzan `NoSuchElementException` (404).
 4. **`actualizar(Long id, Usuario datos)`**: actualiza solo los campos que vienen (`if (... != null)`) de nombre, teléfono y email.
-5. **`desactivar(Long id)`** (`@Transactional`): `estado = INACTIVO` (baja lógica: el registro y su historial quedan). Desde ese momento sus tokens dejan de servir.
+5. **`desactivar(Long id, String emailQuien)`** (`@Transactional`): `estado = INACTIVO` (baja lógica: el registro y su historial quedan) y `reconocimientoFacialService.borrarDatosFaciales(id, emailQuien)` (un profesor deja de entrar por la cara y su consentimiento queda retirado). Desde ese momento sus tokens dejan de servir.
 6. **`activar(Long id)`**: `estado = ACTIVO`.

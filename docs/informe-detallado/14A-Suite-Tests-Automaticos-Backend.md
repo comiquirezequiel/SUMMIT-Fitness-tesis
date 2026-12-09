@@ -1,6 +1,6 @@
 # 14A - Suite de Tests Automáticos (Backend)
 
-Este documento detalla la **suite de tests automáticos** del backend de **SUMMIT**: 105 pruebas en 13 clases que verifican de punta a punta las reglas críticas del gimnasio (permisos, control de acceso, cobros (también por la API y con pedidos simultáneos), cobro con tarjeta, caja, congelamientos, certificados, seguimiento, importación, factura electrónica y las reglas del asistente de IA) contra un **MySQL real**, sin tocar la base de desarrollo ni llamar a servicios externos.
+Este documento detalla la **suite de tests automáticos** del backend de **SUMMIT**: 255 pruebas en 35 clases (al 26/11/2026; la sección 2.4 lista las que se agregaron después de la primera versión) que verifican de punta a punta las reglas críticas del gimnasio (permisos, control de acceso, cobros (también por la API y con pedidos simultáneos), cobro con tarjeta, caja, congelamientos, certificados, seguimiento, importación, factura electrónica y las reglas del asistente de IA) contra un **MySQL real**, sin tocar la base de desarrollo ni llamar a servicios externos.
 
 ---
 
@@ -10,7 +10,7 @@ Este documento detalla la **suite de tests automáticos** del backend de **SUMMI
 
 1. **Ejecución**: `./mvnw.cmd test` (o `mvnw test`) dentro de `summit-backend`. Las clases de integración activan el perfil `test` y cargan [`application-test.properties`](../../summit-backend/src/test/resources/application-test.properties).
 
-2. **Aislamiento de la base**: los tests usan una base aparte, **`summit_test`**, en el mismo MySQL que la de desarrollo (con el usuario y la contraseña de `application-local.properties`). Se crea sola (`createDatabaseIfNotExist=true`), Hibernate arma todas las tablas al empezar y las borra al terminar (`ddl-auto=create-drop`). Se usa MySQL y no una base en memoria para no ocultar diferencias de dialecto.
+2. **Aislamiento de la base**: los tests usan una base aparte, **`summit_test`**, en el mismo MySQL que la de desarrollo (con el usuario y la contraseña de `application-local.properties`). Se crea sola (`createDatabaseIfNotExist=true`) y se vacía al empezar cada corrida: la arman de cero las **migraciones de Flyway** y Hibernate solo controla que coincidan con las entidades (`ddl-auto=validate`), así un error en una migración aparece en los tests. Antes, Hibernate armaba todas las tablas al empezar y las borraba al terminar (`ddl-auto=create-drop`). Se usa MySQL y no una base en memoria para no ocultar diferencias de dialecto.
 
 3. **Aislamiento entre tests**: la clase base [`PruebaIntegracion`](../../summit-backend/src/test/java/com/summit/backend/PruebaIntegracion.java) es `@Transactional`: **cada test corre en una transacción que se deshace al terminar**, así nada de lo que crea un test (socios, planes, cobros, cambios en las reglas) lo ve el siguiente.
 
@@ -83,14 +83,16 @@ flowchart TD
 | Propiedad | Valor | Propósito |
 | :--- | :--- | :--- |
 | `spring.datasource.url` | `jdbc:mysql://localhost:3306/summit_test?createDatabaseIfNotExist=true...` | Base aparte que se crea sola. |
-| `spring.jpa.hibernate.ddl-auto` | `create-drop` | Esquema completo al empezar, borrado al terminar. |
+| `spring.jpa.hibernate.ddl-auto`, `spring.flyway.clean-disabled` | `validate`, `false` | La base se vacía y se arma con las migraciones; Hibernate solo verifica que coincidan con las entidades. |
 | `jwt.secret` | clave de prueba | Solo sirve para los tests. |
 | `summit.uploads.dir` | `target/uploads-test` | Archivos (certificados, fotos, logo) fuera del proyecto real. |
 | `summit.ia.habilitada` | `false` | Sin Ollama. |
 | `summit.pagos.mp.sincronizar-ms` | 86400000 | Sin sincronizar débitos con Mercado Pago. |
 | `summit.pagos.tarjeta.modo`, `summit.pagos.tarjeta.revisar-ms` | `SIMULADOR`, 86400000 | Tarjeta contra el simulador; la revisión de los pagos en proceso la llama cada test. |
 | `summit.arca.habilitada`, `summit.arca.ambiente`, `summit.arca.reintentos-ms` | `true`, `SIMULADOR`, 86400000 | Factura contra el simulador de ARCA; cada test procesa la cola cuando quiere. |
-| `logging.level.*` | `WARN` / `ERROR` | Salida limpia (el aviso de `create-drop` sobre un esquema inexistente no es un error). |
+| `summit.facial.token`, `summit.facial.clave` | claves fijas de prueba | El ingreso facial prendido en los tests. |
+| `summit.facial.tarea-servicio`, `summit.facial.carpeta-servicio` | vacías | Los tests nunca abren el programa de la cámara, aunque la configuración local diga cómo. |
+| `logging.level.*` | `WARN` / `ERROR` | Salida limpia. |
 
 ### 2.2. [`PruebaIntegracion.java`](../../summit-backend/src/test/java/com/summit/backend/PruebaIntegracion.java)
 
@@ -162,5 +164,78 @@ Un socio al día que hace 20 días que no viene es **alerta media**; quien vino 
 - **Anulación**: se anula con una nota de crédito de la misma letra; un cobro con la factura anulada se vuelve a facturar con el DNI; con "identificar socio" sale con su DNI si es válido.
 - **Varios**: si ARCA desconoce el permiso de acceso se pide otro; el estado y la prueba de conexión con el simulador; la CUIT se valida con su dígito verificador (con guiones y espacios se acepta y se guarda sin ellos); recepción ve las facturas pero solo el admin carga los datos y anula (`MockMvc`).
 
-#### [`AsistenteIaReglasTest`](../../summit-backend/src/test/java/com/summit/backend/service/AsistenteIaReglasTest.java) (11) — reglas exactas con las que `AsistenteIaService` revisa lo que leyó la IA
+#### [`AsistenteIaReglasTest`](../../summit-backend/src/test/java/com/summit/backend/service/AsistenteIaReglasTest.java) (17) — reglas exactas con las que `AsistenteIaService` revisa lo que leyó la IA
 Un certificado en regla no tiene advertencias; el DNI se compara solo por los números; avisa si es de otra persona; si no se leyó el DNI no acusa en falso; avisa si dice que no está apto; avisa si tiene más de un año; distingue una fecha futura de una que no existe; pide la matrícula del médico con número; acepta la fecha escrita como día/mes/año (`fechaEnIso`); descarta un DNI que no tiene 7 u 8 dígitos (`dniValido`); no toma como patología los signos vitales ni las negaciones (`noEsPatologia`).
+
+---
+
+### 2.4. Clases agregadas después (al 26/11/2026)
+
+A las 13 clases de arriba (con más casos: `AsistenteIaReglasTest` tiene hoy 17) se sumaron 22. **Total: 255 tests en 35 clases** (1 salteado, `OcrParidadManualTest`). Además, el panel tiene 16 tests (`npm test`) y el programa de la cámara 96 (`summit-facial/tests`).
+
+#### [`CatalogoContraindicacionesTest`](../../summit-backend/src/test/java/com/summit/backend/config/CatalogoContraindicacionesTest.java) (3)
+Contraindicaciones del catálogo base que no se pueden perder (LUMBAR, HERNIA, CERVICAL, HOMBRO): son las que hacen que el constructor avise antes de indicar un ejercicio que carga una zona lesionada.
+
+#### [`CatalogoVideosTest`](../../summit-backend/src/test/java/com/summit/backend/config/CatalogoVideosTest.java) (2)
+Cada ejercicio visible del catálogo base trae su video del frontend (`/ejercicios/x.webm`) y su miniatura `x.jpg`, y los archivos existen.
+
+#### [`DataSeederContraindicacionesTest`](../../summit-backend/src/test/java/com/summit/backend/config/DataSeederContraindicacionesTest.java) (5)
+Cómo se sincronizan las contraindicaciones de los ejercicios base: manda el catálogo (también cuando quita una etiqueta), pero se respeta lo que el gimnasio agregó o sacó a mano.
+
+#### [`LimiteDePedidosFacialTest`](../../summit-backend/src/test/java/com/summit/backend/config/LimiteDePedidosFacialTest.java) (2)
+El programa de la cámara y los paneles están en la misma PC (misma IP): que los paneles lleguen a su límite no le hace perder un ingreso a la cámara.
+
+#### [`AltaSocioSinEmailTest`](../../summit-backend/src/test/java/com/summit/backend/service/AltaSocioSinEmailTest.java) (5)
+El alta de socios sin email (V9): varios socios sin email, email inválido o repetido, edición, alta por la API e importación sin email.
+
+#### [`AnularIngresoTest`](../../summit-backend/src/test/java/com/summit/backend/service/AnularIngresoTest.java) (8)
+Anular un ingreso mal reconocido: no cuenta como día, solo de hoy y una vez, por la API recepción sí y el profesor no, borra la lectura de la cara sin tocar el alta, y las reglas de días por semana con varios ingresos el mismo día.
+
+#### [`ArchivoMediaEjercicioTest`](../../summit-backend/src/test/java/com/summit/backend/service/ArchivoMediaEjercicioTest.java) (2)
+La demostración de un ejercicio puede ser GIF, imagen o video (WebM o MP4): se reconoce por el contenido, no por la extensión.
+
+#### [`AuditoriaFase1Test`](../../summit-backend/src/test/java/com/summit/backend/service/AuditoriaFase1Test.java) (10)
+Lo que corrigió la fase 1 de la auditoría: la membresía solo se extiende con un cobro, la baja de un socio corta su débito automático (sin la credencial de Mercado Pago se da de baja solo en el sistema y avisa), el cruce de patologías, entre otros. En una PC con la credencial real de Mercado Pago en `application-local.properties`, el test de la baja sin credencial falla: hay que vaciarla para correrlo.
+
+#### [`AuditoriaFase2Test`](../../summit-backend/src/test/java/com/summit/backend/service/AuditoriaFase2Test.java) (12)
+Lo que corrigió la fase 2: la caja mira cuándo se acreditó cada cobro, un cobro aprobado se puede anular (con su factura), el tope de descuento de recepción, el seguimiento de los débitos dados de baja y las alertas por reembolsos y contracargos.
+
+#### [`AuditoriaPendientesTest`](../../summit-backend/src/test/java/com/summit/backend/service/AuditoriaPendientesTest.java) (8)
+Lo que había quedado sin test en las fases 2 y 3: reglas de las reservas, el rastro de un ejercicio contraindicado que se agrega igual, y otros.
+
+#### [`AvisosYBotonCamaraTest`](../../summit-backend/src/test/java/com/summit/backend/service/AvisosYBotonCamaraTest.java) (9)
+El aviso de cada ingreso en la barra del panel y el botón para prender, apagar y prestar la cámara.
+
+#### [`IngresoFacialProfesoresTest`](../../summit-backend/src/test/java/com/summit/backend/service/IngresoFacialProfesoresTest.java) (10)
+Los profesores por la cara: el alta la hace solo el administrador, cada paso es la entrada o la salida de su turno (como con el DNI), una lectura repetida no se registra, recepción deshace un paso mal reconocido dentro de los 15 minutos y al desactivarlo se borran sus datos faciales.
+
+#### [`IngresoFacialTest`](../../summit-backend/src/test/java/com/summit/backend/service/IngresoFacialTest.java) (12)
+Ingreso facial de socios: alta con consentimiento, vectores cifrados (y atados a la persona), las mismas reglas que con el DNI, lecturas recientes que rotan sin tocar el alta, borrado con la baja y permisos del programa de la cámara.
+
+#### [`PedidosCamaraTest`](../../summit-backend/src/test/java/com/summit/backend/service/PedidosCamaraTest.java) (8)
+El alta facial pedida desde el panel que hace la cámara (también con la cámara apagada) y el préstamo de la cámara para la foto del socio.
+
+#### [`TamanoCertificadoTest`](../../summit-backend/src/test/java/com/summit/backend/service/TamanoCertificadoTest.java) (5)
+Antes de abrir un certificado se mira el tamaño que declara la imagen: un archivo chico que declara una imagen enorme no deja al backend sin memoria.
+
+#### [`ZonasDelCuerpoTest`](../../summit-backend/src/test/java/com/summit/backend/service/ZonasDelCuerpoTest.java) (9)
+El diccionario de patologías → zonas del cuerpo de la regla firme (sin IA), con casos de los aptos de prueba.
+
+#### [`ArranqueCamaraTest`](../../summit-backend/src/test/java/com/summit/backend/service/facial/ArranqueCamaraTest.java) (3)
+Cómo abre el backend el programa de la cámara (la tarea de Windows y la carpeta de desarrollo).
+
+#### [`ConsultaAbiertaTest`](../../summit-backend/src/test/java/com/summit/backend/service/facial/ConsultaAbiertaTest.java) (5)
+La consulta abierta del panel (long polling): contesta en cuanto pasa algo y, si no pasa nada, al vencer la espera. Sin Spring.
+
+#### [`RenovacionAltaTest`](../../summit-backend/src/test/java/com/summit/backend/service/facial/RenovacionAltaTest.java) (9)
+La renovación lenta del alta facial: una captura por mes como mucho, nunca las 2 fijas, nada si hubo una anulación y solo con lecturas de varios días parecidas entre sí y al alta.
+
+#### [`MotorOcrTest`](../../summit-backend/src/test/java/com/summit/backend/service/ocr/MotorOcrTest.java) (4)
+El OCR (modelos ONNX) y la detección de casillas, con imágenes dibujadas en el test.
+
+#### [`ParserCertificadoTest`](../../summit-backend/src/test/java/com/summit/backend/service/ocr/ParserCertificadoTest.java) (9)
+Las reglas del camino rápido de la lectura de certificados (`ParserCertificado`), con renglones como los que devuelve el OCR en certificados de prueba.
+
+#### [`OcrParidadManualTest`](../../summit-backend/src/test/java/com/summit/backend/service/ocr/OcrParidadManualTest.java) (1)
+Herramienta de medición (salteada en la corrida normal): pasa un set de aptos de prueba por el OCR y el parser y guarda el resultado.
+

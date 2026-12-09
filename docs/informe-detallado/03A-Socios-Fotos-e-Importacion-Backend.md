@@ -12,8 +12,9 @@ Un socio es un `Usuario` con rol `SOCIO` más una ficha [`PerfilSocio`](../../su
 
 1. **Alta y edición**:
    - El frontend (`NuevoSocio.jsx`, `EditarSocioModal.jsx`) envía un [`SocioRequestDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/SocioRequestDTO.java) o [`SocioUpdateRequestDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/SocioUpdateRequestDTO.java) a [`SocioController`](../../summit-backend/src/main/java/com/summit/backend/controller/SocioController.java) (`/api/socios`).
-   - [`SocioService`](../../summit-backend/src/main/java/com/summit/backend/service/SocioService.java) valida que el email y el DNI no estén repetidos, crea el `Usuario` y su `PerfilSocio` en la misma transacción, y asocia un descuento habitual si se eligió uno (solo si está activo).
-   - Las bajas son lógicas: el socio pasa a `CANCELADO` y se puede reactivar.
+   - [`SocioService`](../../summit-backend/src/main/java/com/summit/backend/service/SocioService.java) valida que el DNI no esté repetido (y el email, si se cargó: para los socios es **opcional**), crea el `Usuario` y su `PerfilSocio` en la misma transacción, y asocia un descuento habitual si se eligió uno (solo si está activo).
+   - Las bajas son lógicas: el socio pasa a `CANCELADO` y se puede reactivar. Con la baja se cancela su débito automático y se borran sus datos faciales (dato biométrico, Ley 25.326).
+   - El alta del panel es una sola pantalla con foto, nombre completo, DNI, teléfono, género, observaciones y apto médico; ya no pide email, fecha de nacimiento, objetivo, domicilio ni ciudad (la API los sigue aceptando y la planilla de importación también).
 
 2. **Vista consolidada del socio** ([`SocioResponseDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/SocioResponseDTO.java)): cada socio se devuelve con datos calculados de otras áreas:
    - **Apto médico** (`CertificadoMedicoService`): si está vigente y hasta cuándo.
@@ -137,7 +138,7 @@ flowchart TD
 | :--- | :---: | :---: | :--- |
 | `dni` | ✓ | — | `@NotBlank`, `@Size(7..15)`, `@Pattern("^[0-9]+$")`. |
 | `nombreCompleto` | ✓ | ✓ | `@NotBlank`, `@Size(3..100)`. |
-| `email` | ✓ | ✓ | `@NotBlank`, `@Email`. |
+| `email` | ✓ | ✓ | Opcional; si viene, `@Email` y hasta 100 caracteres (y no repetido, lo controla el servicio). |
 | `telefono` | ✓ | ✓ | `@Size(max = 25)`. |
 | `fechaNacimiento` | ✓ | ✓ | `@Past` (anterior a hoy). |
 | `genero`, `domicilio`, `ciudad`, `objetivo`, `observaciones` | ✓ | ✓ | `@Size` según el largo de la columna (20, 150, 80, 150 y 500). |
@@ -204,16 +205,16 @@ flowchart TD
    - **Lógica**: `findByRol(Rol.SOCIO).stream().map(... mapToDTO(usuario, config, congelados.get(id), conCobroAVerificar.contains(id)))`. Esas dos consultas se hacen una sola vez para toda la lista.
 2. **`buscarPorId(Long id)`**: `mapToDTO(buscarSocio(id), config)`.
 3. **`crearSocio(SocioRequestDTO request)`** (`@Transactional`):
-   - Email o DNI repetidos → `IllegalArgumentException`.
+   - DNI repetido, o email repetido si se cargó → `IllegalArgumentException`. Sin email queda en `null` (la columna admite varios `NULL`).
    - Crea el `Usuario` con rol `SOCIO`, estado `ACTIVO` y `password(passwordEncoder.encode(passwordService.alAzar()))`: la columna es obligatoria y los socios no entran, así que lleva una al azar que nadie conoce.
    - Crea el `PerfilSocio` con los textos opcionales limpios (`textoOpcional`) y el descuento: `request.idDescuento() != null ? descuentoService.activo(id) : null` (un descuento inactivo da error).
 4. **`actualizarSocio(Long id, SocioUpdateRequestDTO request)`** (`@Transactional`):
-   - `if (!socio.getEmail().equals(request.email()) && existsByEmail(...))` → "El nuevo email ya se encuentra registrado por otro usuario".
-   - Actualiza nombre, email y teléfono.
+   - Si el email cambió (y no quedó vacío) y lo usa otro → "El nuevo email ya se encuentra registrado por otro usuario".
+   - Actualiza nombre, email (puede quedar vacío) y teléfono.
    - `findByUsuarioIdUsuario(id).orElseGet(() -> PerfilSocio.builder().usuario(usuario).build())`: los socios creados antes de existir el perfil no lo tienen; se crea al editar.
    - Reemplaza los campos del perfil y el descuento con `descuentoElegido`.
 5. **`descuentoElegido(Long idDescuento, Descuento actual)`** (`private`): `null` si no se eligió; el actual si se mantiene el mismo (aunque después se haya desactivado); si es otro, tiene que estar activo (`descuentoService.activo`).
-6. **`cancelarSocio(Long id)`** (`@Transactional`): `estado = CANCELADO` (baja lógica).
+6. **`cancelarSocio(Long id, String emailQuien)`** (`@Transactional`): primero da de baja el débito automático (`darDeBajaAlCancelarSocio`); si Mercado Pago está configurado y no responde, el socio **no** se da de baja (si no, le seguirían cobrando). Después `estado = CANCELADO` (baja lógica) y `reconocimientoFacialService.borrarDatosFaciales(id, emailQuien)`. Sin la credencial de Mercado Pago devuelve un aviso: el débito se dio de baja solo en el sistema y hay que cancelarlo en la cuenta de Mercado Pago.
 7. **`reactivarSocio(Long id)`**: `estado = ACTIVO`.
 8. **`buscarSocio(Long id)`** (`private`): `findById(id).filter(u -> u.getRol() == Rol.SOCIO).orElseThrow(NoSuchElementException)`: un id de un empleado no se trata como socio.
 9. **`textoOpcional(String)`** (`private static`): `null` si está vacío; si no, el texto sin espacios de los bordes.
@@ -309,7 +310,7 @@ flowchart TD
    - DNI repetido en la planilla → `ERROR` con la fila donde apareció antes.
    - DNI ya registrado → `EXISTE` ("Ya estaba registrado: no se modificó").
    - Arma un `SocioRequestDTO` y lo valida con `validator.validate`: los mensajes, ordenados y unidos por " · ", son el error de la fila.
-   - Email repetido en la planilla o ya usado por otra persona → `ERROR`.
+   - El email es opcional: las filas sin email no se comparan entre sí. Email repetido en la planilla o ya usado por otra persona → `ERROR`.
    - **Membresía opcional**: con plan, busca el plan por su clave; si no existe, aviso "No existe el plan X: quedó sin membresía"; si falta el vencimiento, aviso y sin membresía. Con vencimiento pero sin plan, aviso "Falta el plan".
    - `transacciones.execute(...)`: crea el socio con `socioService.crearSocio` y, si hay plan, una `Suscripcion` activa con `fechaInicio = vence - duracionDias` y `fechaVencimiento = vence`.
    - Devuelve `CREADO` con "Importado con <plan> hasta el <fecha>" o "Importado", y el aviso si hubo.

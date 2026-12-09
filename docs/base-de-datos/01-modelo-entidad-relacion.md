@@ -1,9 +1,9 @@
 # SUMMIT · Modelo Entidad-Relación (DER)
 
-Sistema de gestión de gimnasio (Panel Administrativo y Operativo) · base de datos MySQL `summit_fitness_db` · **30 entidades relacionales** (28 entidades JPA y 2 colecciones dependientes).
+Sistema de gestión de gimnasio (Panel Administrativo y Operativo) · base de datos MySQL `summit_fitness_db` · **34 entidades relacionales** (32 entidades JPA y 2 colecciones dependientes). El esquema lo arman las migraciones de Flyway (`V1` a `V11`).
 
 > **Alcance:**
-> El modelo corresponde al **sistema de gestión del gimnasio**, que usa solo el personal (dueño/administración, recepción y profesores). Los socios están en `usuarios` con rol `SOCIO`, pero no inician sesión: son fichas que maneja el personal. La app móvil de socios, el chat, las notificaciones push, las novedades, la lista de espera y el registro de entrenamientos se retiraron del sistema. Se incorporaron la facturación electrónica de ARCA y el seguimiento de socios.
+> El modelo corresponde al **sistema de gestión del gimnasio**, que usa solo el personal (dueño/administración, recepción y profesores). Los socios están en `usuarios` con rol `SOCIO`, pero no inician sesión: son fichas que maneja el personal. La app móvil de socios, el chat, las notificaciones push, las novedades, la lista de espera y el registro de entrenamientos se retiraron del sistema. Se incorporaron la facturación electrónica de ARCA, el seguimiento de socios y el **ingreso por reconocimiento facial** (socios y profesores), que guarda solo vectores cifrados de la cara (`plantillas_faciales`) y el consentimiento firmado (`consentimientos_biometricos`).
 
 ---
 
@@ -30,9 +30,9 @@ La entidad troncal es **`usuarios`**: el personal (administración, recepción, 
 |---|---|
 | 1. Personas y seguridad | `usuarios`, `perfiles_socio`, `recuperaciones_password` |
 | 2. Control médico y membresías | `certificados_medicos`, `planes`, `descuentos`, `suscripciones`, `congelamientos`, `reglas_membresia` |
-| 3. Cobros, pagos y caja | `pago_historial`, `debitos_automaticos`, `gastos`, `cierres_caja`, `cierres_caja_metodos` |
+| 3. Cobros, pagos y caja | `pago_historial`, `intentos_cobro_tarjeta`, `debitos_automaticos`, `gastos`, `cierres_caja`, `cierres_caja_metodos`, `caja_candado` |
 | 4. Facturación electrónica (ARCA) | `datos_fiscales`, `comprobantes_fiscales`, `tickets_acceso_arca` |
-| 5. Control de acceso y asistencia del personal | `configuracion_acceso`, `logs_asistencia`, `turnos_personal`, `correcciones_turno` |
+| 5. Control de acceso, ingreso facial y asistencia del personal | `configuracion_acceso`, `logs_asistencia`, `plantillas_faciales`, `consentimientos_biometricos`, `turnos_personal`, `correcciones_turno` |
 | 6. Clases y reservas | `clases`, `clase_horarios`, `reservas_clases` |
 | 7. Entrenamiento | `ejercicios`, `rutinas`, `rutina_ejercicios` |
 | 8. Seguimiento de socios (CRM) | `tareas_seguimiento` |
@@ -42,7 +42,7 @@ La entidad troncal es **`usuarios`**: el personal (administración, recepción, 
 
 ## 1. DER General (Vista de Conjunto)
 
-Visión global de las 30 entidades y sus relaciones (diagrama [`01-der-general`](diagramas/01-der-general.svg)):
+Visión global de las 34 entidades y sus relaciones (el diagrama [`01-der-general`](diagramas/01-der-general.svg) es de antes del ingreso facial y del candado de caja: el Mermaid de abajo es el actual):
 
 ```mermaid
 erDiagram
@@ -62,6 +62,8 @@ erDiagram
     usuarios ||--o{ pago_historial : "paga (socio)"
     planes ||--o{ pago_historial : "corresponde a"
     usuarios |o--o{ pago_historial : "cobra / verifica (personal)"
+    usuarios ||--o{ intentos_cobro_tarjeta : "intenta pagar con tarjeta"
+    pago_historial |o--o{ intentos_cobro_tarjeta : "queda registrado en"
     usuarios ||--o{ debitos_automaticos : "adhiere"
     planes ||--o{ debitos_automaticos : "cobra"
     usuarios |o--o{ gastos : "registra / anula"
@@ -73,7 +75,11 @@ erDiagram
     usuarios |o--o{ comprobantes_fiscales : "solicita"
 
     usuarios ||--o{ logs_asistencia : "pasa por recepción"
-    usuarios |o--o{ logs_asistencia : "autoriza excepción"
+    usuarios |o--o{ logs_asistencia : "autoriza excepción / anula"
+    usuarios ||--o{ plantillas_faciales : "tiene vectores de su cara"
+    logs_asistencia |o--o{ plantillas_faciales : "lectura tomada en"
+    usuarios ||--o{ consentimientos_biometricos : "firma"
+    usuarios |o--o{ consentimientos_biometricos : "registra / retira (personal)"
     usuarios ||--o{ turnos_personal : "cumple"
     logs_asistencia |o--o{ turnos_personal : "abre o cierra"
     turnos_personal ||--o{ correcciones_turno : "se corrige con"
@@ -98,29 +104,31 @@ erDiagram
     reglas_membresia
     datos_fiscales
     tickets_acceso_arca
+    caja_candado
 
     usuarios {
         bigint id_usuario PK "Identificador único central"
         varchar dni UK "Documento de identidad"
         varchar nombre_completo "Apellido y nombre"
-        varchar email UK "Correo de acceso del personal"
+        varchar email UK "Correo de acceso del personal; opcional en socios"
         varchar password "Hash BCrypt"
         varchar telefono "Contacto (WhatsApp)"
         varchar rol "ADMIN, RECEPCION, PROFESOR, SOCIO"
-        varchar estado "ACTIVO, INACTIVO, etc."
+        varchar estado "ACTIVO, INACTIVO, PENDIENTE, CANCELADO"
         datetime fecha_creacion "Alta en el sistema"
         boolean debe_cambiar_password "Contraseña temporal"
         datetime password_cambiada "Último cambio"
+        datetime sesiones_desde "Cierre de sesión: invalida los tokens anteriores"
     }
 ```
 
-> **Nota de diseño:** `configuracion_acceso`, `reglas_membresia`, `datos_gimnasio` y `datos_fiscales` son tablas de **registro único** (id `1`) para la configuración del gimnasio: no dependen de datos transaccionales. Las tres primeras las crea el backend al arrancar con valores por defecto; `datos_fiscales` se crea al guardar por primera vez *Ajustes > Facturación*. `tickets_acceso_arca` guarda el permiso vigente para los web services de ARCA y no se relaciona con otras tablas.
+> **Nota de diseño:** `configuracion_acceso`, `reglas_membresia`, `datos_gimnasio` y `datos_fiscales` son tablas de **registro único** (id `1`) para la configuración del gimnasio: no dependen de datos transaccionales. Las tres primeras las crea el backend al arrancar con valores por defecto; `datos_fiscales` se crea al guardar por primera vez *Ajustes > Facturación*. `tickets_acceso_arca` guarda el permiso vigente para los web services de ARCA y no se relaciona con otras tablas. `caja_candado` también tiene una sola fila, que se bloquea (`SELECT … FOR UPDATE`) para que los movimientos de la caja pasen de a uno.
 
 ---
 
 ## 2. Personas y Seguridad
 
-Una sola tabla de personas con autenticación centralizada. La ficha del socio (`perfiles_socio`) es 1:1 y opcional: el personal no la tiene. El descuento habitual del socio se le propone en cada cobro. Los pedidos de "¿Olvidaste tu contraseña?" guardan solo la huella del link.
+Una sola tabla de personas con autenticación centralizada. La ficha del socio (`perfiles_socio`) es 1:1 y opcional: el personal no la tiene. El email es obligatorio para el personal (es su usuario) y opcional para los socios (`V9`); si se carga, no se puede repetir. El estado `SUSPENDIDO` se quitó (`V10`): para frenar a un socio está la baja (`CANCELADO`). El descuento habitual del socio se le propone en cada cobro. Los pedidos de "¿Olvidaste tu contraseña?" guardan solo la huella del link. El alta de un socio ya no pide fecha de nacimiento, objetivo, domicilio ni ciudad: las columnas siguen y quedan vacías en los socios nuevos.
 
 ```mermaid
 erDiagram
@@ -132,14 +140,15 @@ erDiagram
         bigint id_usuario PK
         varchar dni UK
         varchar nombre_completo
-        varchar email UK
+        varchar email UK "NULL en socios sin email"
         varchar password "Hash BCrypt"
         varchar telefono
         varchar rol "ADMIN, RECEPCION, PROFESOR, SOCIO"
-        varchar estado "ACTIVO, INACTIVO, PENDIENTE, SUSPENDIDO, CANCELADO"
+        varchar estado "ACTIVO, INACTIVO, PENDIENTE, CANCELADO"
         datetime fecha_creacion
         boolean debe_cambiar_password
         datetime password_cambiada
+        datetime sesiones_desde
     }
     perfiles_socio {
         bigint id_perfil PK
@@ -202,6 +211,7 @@ erDiagram
         varchar resumen_ia "Lectura de la IA confirmada"
         varchar motivo_rechazo
         datetime fecha_revision
+        boolean apto_declarado "NO APTO se guarda rechazado"
     }
     planes {
         bigint id_plan PK
@@ -244,13 +254,15 @@ erDiagram
 
 ## 4. Cobros, Pagos y Caja
 
-Cada cobro guarda la foto de lo que se cobró (precio de lista, descuento, matrícula y hasta cuándo quedó paga la membresía). El débito automático registra cada cobro de Mercado Pago como un `pago_historial` más. La caja se cierra por turnos: cada cierre guarda el arqueo y su desglose por medio de pago.
+Cada cobro guarda la foto de lo que se cobró (precio de lista, descuento, matrícula y hasta cuándo quedó paga la membresía). Un cobro con tarjeta deja antes un `intentos_cobro_tarjeta` con la clave del intento: si Mercado Pago lo toma y el registro falla, con esa constancia se registra después (en el reintento o por una tarea programada). El débito automático registra cada cobro de Mercado Pago como un `pago_historial` más. La caja se cierra por turnos: cada cierre guarda el arqueo y su desglose por medio de pago. Los movimientos de caja pasan de a uno bloqueando la única fila de `caja_candado`.
 
 ```mermaid
 erDiagram
     usuarios ||--o{ pago_historial : "paga (socio)"
-    usuarios |o--o{ pago_historial : "cobra / verifica (personal)"
+    usuarios |o--o{ pago_historial : "cobra / verifica / anula (personal)"
     planes ||--o{ pago_historial : "corresponde a"
+    usuarios ||--o{ intentos_cobro_tarjeta : "intenta pagar con tarjeta"
+    pago_historial |o--o{ intentos_cobro_tarjeta : "queda registrado en"
     usuarios ||--o{ debitos_automaticos : "adhiere"
     planes ||--o{ debitos_automaticos : "cobra"
     usuarios |o--o{ gastos : "registra / anula"
@@ -279,6 +291,29 @@ erDiagram
         datetime fecha_pago
         date vence_membresia
         varchar mp_payment_id UK
+        varchar clave_idempotencia UK "clave del intento de cobro"
+        datetime fecha_acreditacion "cuándo entra en la caja"
+        boolean anulado
+        bigint anulado_por_id FK
+        datetime fecha_anulacion
+        varchar motivo_anulacion
+    }
+    intentos_cobro_tarjeta {
+        bigint id_intento PK
+        varchar clave UK "clave del intento (Idempotency-Key)"
+        bigint usuario_id FK
+        bigint pago_id FK "NULL mientras está abierto"
+        decimal monto
+        text pedido "cobro pedido, en JSON"
+        text detalle "cobro calculado, en JSON"
+        varchar registrado_por_email
+        varchar mp_payment_id
+        varchar mp_estado
+        varchar estado "ABIERTO, REGISTRADO, RECHAZADO"
+        datetime creado
+    }
+    caja_candado {
+        bigint id_candado PK "registro único (1)"
     }
     debitos_automaticos {
         bigint id_debito PK
@@ -387,14 +422,20 @@ erDiagram
 
 ---
 
-## 6. Control de Acceso Presencial y Asistencia del Personal
+## 6. Control de Acceso Presencial, Ingreso Facial y Asistencia del Personal
 
-Todo paso por el control de acceso de recepción queda en `logs_asistencia`: los ingresos de los socios (permitidos o denegados, y las excepciones con quién las autorizó y por qué) y las marcas del personal. Para el personal, la entrada y la salida además abren y cierran un `turno_personal`, que el admin corrige dejando el motivo.
+Todo paso por el control de acceso de recepción queda en `logs_asistencia`: los ingresos de los socios (permitidos o denegados, y las excepciones con quién las autorizó y por qué) y las marcas del personal. Cada registro dice cómo se identificó a la persona (`metodo`: DNI o FACIAL, con el puntaje de la cámara). Recepción puede **anular** un ingreso mal reconocido (resultado `ANULADO`, con el resultado que tenía, quién lo anuló, cuándo y por qué): no cuenta como día usado. Para el personal, la entrada y la salida además abren y cierran un `turno_personal`, que el admin corrige dejando el motivo.
+
+El **ingreso facial** guarda por persona (socio o profesor) solo vectores de 384 números, cifrados con AES-256-GCM: las capturas del alta y las últimas lecturas de sus ingresos (`plantillas_faciales`). Una lectura recuerda de qué ingreso salió: si ese ingreso se anula, la lectura se borra. Algunas capturas del alta se renuevan despacio con lecturas (`renovada`). El consentimiento firmado queda en `consentimientos_biometricos`, con quién lo registró y, si se retiró, cuándo y quién (los vectores se borran; el consentimiento queda como retirado).
 
 ```mermaid
 erDiagram
     usuarios ||--o{ logs_asistencia : "pasa por recepción"
-    usuarios |o--o{ logs_asistencia : "autoriza excepción"
+    usuarios |o--o{ logs_asistencia : "autoriza excepción / anula"
+    usuarios ||--o{ plantillas_faciales : "tiene vectores de su cara"
+    logs_asistencia |o--o{ plantillas_faciales : "lectura tomada en"
+    usuarios ||--o{ consentimientos_biometricos : "firma"
+    usuarios |o--o{ consentimientos_biometricos : "registra / retira (personal)"
     usuarios ||--o{ turnos_personal : "cumple"
     logs_asistencia |o--o{ turnos_personal : "abre o cierra"
     turnos_personal ||--o{ correcciones_turno : "se corrige con"
@@ -417,8 +458,32 @@ erDiagram
         bigint autorizado_por_id FK
         datetime fecha_hora
         varchar tipo_evento "INGRESO_MOLINETE, CHECKOUT, INGRESO_EXCEPCION"
-        varchar resultado "PERMITIDO, DENEGADO_..."
+        varchar resultado "PERMITIDO, DENEGADO_..., ANULADO"
         varchar motivo_excepcion
+        varchar metodo "DNI, FACIAL"
+        double puntaje_facial
+        varchar resultado_anulado
+        bigint anulado_por_id FK
+        datetime fecha_anulacion
+        varchar motivo_anulacion
+    }
+    plantillas_faciales {
+        bigint id_plantilla PK
+        bigint usuario_id FK
+        bigint log_id FK "ingreso del que salió la lectura"
+        varchar tipo "ALTA, RECIENTE"
+        varbinary vector_cifrado "AES-256-GCM, 1.564 bytes"
+        double puntaje
+        boolean renovada "captura del alta que salió de una lectura"
+        datetime fecha_creacion
+    }
+    consentimientos_biometricos {
+        bigint id_consentimiento PK
+        bigint usuario_id FK
+        bigint registrado_por_id FK
+        bigint retirado_por_id FK
+        datetime fecha
+        datetime fecha_retiro
     }
     turnos_personal {
         bigint id_turno PK
@@ -495,6 +560,7 @@ erDiagram
     usuarios |o--o{ rutinas : "arma (profesor)"
     rutinas ||--o{ rutina_ejercicios : "contiene"
     ejercicios ||--o{ rutina_ejercicios : "se prescribe en"
+    usuarios |o--o{ rutina_ejercicios : "indica con precaución (profesor)"
 
     usuarios {
         bigint id_usuario PK
@@ -507,6 +573,8 @@ erDiagram
         varchar url_media
         varchar svg_target_id "zona del modelo muscular"
         varchar patologias_contraindicadas
+        varchar contraindicaciones_catalogo "lo que puso el catálogo base"
+        boolean oculto "fuera del catálogo; las rutinas que lo usan siguen"
     }
     rutinas {
         bigint id_rutina PK
@@ -528,6 +596,9 @@ erDiagram
         double peso_sugerido_kg
         int descanso_segundos
         varchar observaciones
+        bigint forzado_por_id FK "indicado a pesar de una contraindicación"
+        datetime fecha_forzado
+        varchar riesgos_al_forzar
     }
 ```
 
@@ -535,7 +606,7 @@ erDiagram
 
 ## 9. Seguimiento de Socios (CRM)
 
-Las tareas automáticas las genera el backend cada hora (cuota vencida hace pocos días, apto médico por vencer, socio al día que hace días que no viene); las manuales las carga el equipo. La `clave` identifica la situación de una tarea automática, así la misma situación no genera dos tareas.
+Las tareas automáticas las genera el backend cada hora (cuota vencida hace pocos días, apto médico por vencer, socio al día que hace días que no viene); las manuales las carga el equipo. La cuota por vencer ya no genera tarea: el tipo `CUOTA_POR_VENCER` queda solo para las tareas viejas. La `clave` identifica la situación de una tarea automática, así la misma situación no genera dos tareas.
 
 ```mermaid
 erDiagram
@@ -553,7 +624,7 @@ erDiagram
         bigint usuario_id FK "socio"
         bigint creada_por_id FK "NULL = automática"
         bigint resuelta_por_id FK
-        varchar tipo "CUOTA_VENCIDA, APTO_POR_VENCER, INACTIVO, MANUAL"
+        varchar tipo "CUOTA_VENCIDA, APTO_POR_VENCER, INACTIVO, MANUAL (y CUOTA_POR_VENCER, de antes)"
         varchar descripcion
         date vence
         date fecha_referencia
@@ -614,7 +685,11 @@ erDiagram
 | `cierres_caja` — `cierres_caja_metodos` | 1 : 1..N | Cada arqueo se desglosa por medio de pago. |
 | `pago_historial` — `comprobantes_fiscales` | 1 : N | Un cobro tiene su factura y, si se anula, la nota de crédito. |
 | `comprobantes_fiscales` — `comprobantes_fiscales` | 0..1 : N | Una nota de crédito apunta a la factura que anula. |
-| `usuarios` — `logs_asistencia` | 1 : N | Todo paso por recepción queda registrado. |
+| `usuarios` — `logs_asistencia` | 1 : N | Todo paso por recepción queda registrado; un ingreso anulado no cuenta como día. |
+| `usuarios` — `plantillas_faciales` | 1 : N | Solo socios y profesores con consentimiento: hasta 5 capturas del alta y 5 lecturas recientes; se borran con la baja o al retirar el consentimiento. |
+| `logs_asistencia` — `plantillas_faciales` | 0..1 : N | La lectura recuerda su ingreso: anularlo la borra. |
+| `usuarios` — `consentimientos_biometricos` | 1 : N | Uno por cada alta facial; el vigente es el que no tiene fecha de retiro. |
+| `usuarios` — `intentos_cobro_tarjeta` | 1 : N | Cada cobro con tarjeta deja su constancia antes de ir a Mercado Pago. |
 | `usuarios` — `turnos_personal` | 1 : N | Cada persona del equipo marca su entrada y su salida. |
 | `logs_asistencia` — `turnos_personal` | 0..1 : N | El paso por recepción que abrió o cerró el turno; vacío si el turno lo cargó el admin. |
 | `turnos_personal` — `correcciones_turno` | 1 : N | Cada corrección deja autor, motivo y las horas de antes y después. |

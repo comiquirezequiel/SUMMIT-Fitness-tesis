@@ -1,12 +1,12 @@
 # 07A - Control de Acceso y Asistencia del Personal (Backend)
 
-Este documento detalla el backend del control de acceso de recepción de **SUMMIT**: las reglas que decide si un socio puede entrar (cuenta, congelamiento, cuota, límite semanal y apto médico), el ingreso por excepción con auditoría, la configuración de esas reglas y el registro de entradas y salidas del personal con sus horas trabajadas y correcciones.
+Este documento detalla el backend del control de acceso de recepción de **SUMMIT**: las reglas que decide si un socio puede entrar (cuenta, congelamiento, cuota, límite semanal y apto médico), el ingreso por excepción con auditoría, la anulación de un ingreso mal reconocido, el aviso de cada ingreso para la barra del panel, la configuración de esas reglas y el registro de entradas y salidas del personal con sus horas trabajadas y correcciones. El ingreso por la **cámara de reconocimiento facial** usa estas mismas reglas; el programa de la cámara y la parte facial del backend están en el capítulo [15](15-Ingreso-Facial.md).
 
 ---
 
 ## 1. Explicación de Relaciones del Área (Arquitectura Punta a Punta)
 
-En recepción se escribe (o se lee con un lector) el **DNI** de quien llega. El mismo control sirve para los socios y para el personal:
+En recepción se escribe (o se lee con un lector) el **DNI** de quien llega, o la **cámara** lo reconoce. El mismo control sirve para los socios y para el personal:
 
 ### Flujo Integral Backend + Frontend
 
@@ -16,12 +16,15 @@ En recepción se escribe (o se lee con un lector) el **DNI** de quien llega. El 
    - Registra el intento en [`LogAsistencia`](../../summit-backend/src/main/java/com/summit/backend/model/LogAsistencia.java) con el resultado (el primer motivo de rechazo) y responde `200` o `403`. La ficha lleva el id de ese registro (`idLog`).
    - **Una visita, un registro**: si recepción resuelve en el momento un intento denegado (cobra la cuota, termina el congelamiento o lo deja pasar por excepción), el frontend manda ese `idLog` y se **actualiza el mismo registro** en vez de sumar otro. Así el socio no queda dos veces en la actividad en vivo, denegado y permitido. Solo se actualiza un intento denegado de hoy y del mismo socio; si el id no cumple eso, se registra uno nuevo.
    - Volver a entrar el mismo día no descuenta otro día del plan.
+   - **Por la cámara** (`AsistenciaService.verificarAccesoFacial`, llamado por `ReconocimientoFacialService`): a un socio le aplica exactamente las mismas reglas y el registro queda con `metodo = FACIAL` y el puntaje; a un profesor le marca la entrada o la salida (`AsistenciaPersonalService.ficharPorCamara`). Recepción y los administradores marcan siempre con el DNI.
+   - **Anular** (`POST /api/asistencia/ingresos/{idLog}/anular`): si la cámara confundió a la persona, recepción anula el ingreso desde la ficha o la actividad. Pasa a `ANULADO` (guarda el resultado que tenía, quién, cuándo y por qué), no cuenta como día usado, sale de la actividad y del aviso, y se borra la lectura de la cara que salió de él. Solo ingresos de socios y de hoy; de un profesor, su último paso por la cámara dentro de los 15 minutos.
+   - **Aviso de ingresos** (`GET /api/asistencia/avisos?desde=&espera=`): cada ingreso (DNI o cámara) se publica en [`AvisosIngreso`](../../summit-backend/src/main/java/com/summit/backend/service/AvisosIngreso.java) para el aviso verde o rojo de la barra superior del panel; el panel deja la consulta abierta y se entera al instante.
 
 2. **Ingreso por excepción** (`POST /api/asistencia/molinete/excepcion`): recepción puede dejar pasar a un socio con la cuota vencida o sin días del plan esta semana (por ejemplo, "pagó por transferencia y todavía no se acreditó"), **nunca** sin apto médico (exigencia legal) ni con la cuenta inactiva o la membresía congelada. Debe estar habilitado en las reglas (`permitirOverrideManual`). Queda registrado quién lo autorizó y por qué. El intento denegado que recepción tiene en pantalla **pasa a ser** el ingreso por excepción (mismo registro, conserva la hora en que llegó el socio): en la actividad en vivo esa fila cambia de "Cuota vencida" a "Permitido".
 
 3. **Reglas** ([`ConfiguracionAcceso`](../../summit-backend/src/main/java/com/summit/backend/model/ConfiguracionAcceso.java), fila única): exigir cuota al día, exigir apto médico, permitir excepciones y los días de gracia de cada uno. Las administra [`ConfiguracionAccesoService`](../../summit-backend/src/main/java/com/summit/backend/service/ConfiguracionAccesoService.java) (`/api/configuracion/acceso`).
 
-4. **Personal** (el mismo `verificar`): si el DNI es de alguien del equipo, [`AsistenciaPersonalService.ficharEnRecepcion`](../../summit-backend/src/main/java/com/summit/backend/service/AsistenciaPersonalService.java) decide si es su **entrada** o su **salida** (si tiene un turno en curso, es la salida) y abre o cierra un [`TurnoPersonal`](../../summit-backend/src/main/java/com/summit/backend/model/TurnoPersonal.java). Maneja los casos raros: turno partido, turno que pasa la medianoche, salida olvidada, lectura repetida y paso tomado al revés (recepción lo corrige en el momento con "Es una entrada" / "Es una salida").
+4. **Personal** (el mismo `verificar`, o la cámara si es un profesor): si el DNI es de alguien del equipo, [`AsistenciaPersonalService.ficharEnRecepcion`](../../summit-backend/src/main/java/com/summit/backend/service/AsistenciaPersonalService.java) decide si es su **entrada** o su **salida** (si tiene un turno en curso, es la salida) y abre o cierra un [`TurnoPersonal`](../../summit-backend/src/main/java/com/summit/backend/model/TurnoPersonal.java). Maneja los casos raros: turno partido, turno que pasa la medianoche, salida olvidada, lectura repetida y paso tomado al revés (recepción lo corrige en el momento con "Es una entrada" / "Es una salida").
 
 5. **Horas del equipo** (solo ADMIN, `/api/asistencia/personal`): un reporte por persona y por día ([`AsistenciaPersonalDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/AsistenciaPersonalDTO.java)) con quién está trabajando ahora y los turnos sin salida; el admin carga turnos olvidados, corrige horas y anula turnos, y cada cambio queda en [`CorreccionTurno`](../../summit-backend/src/main/java/com/summit/backend/model/CorreccionTurno.java).
 
@@ -30,7 +33,9 @@ En recepción se escribe (o se lee con un lector) el **DNI** de quien llega. El 
 ```mermaid
 flowchart TD
     subgraph Front ["Frontend (07B)"]
-        Control["ControlAcceso.jsx\n(DNI, ficha, excepción, invertir)"]
+        Control["ControlAcceso.jsx\n(DNI, ficha, excepción, invertir, anular)"]
+        Barra["AvisoIngresos.jsx\n(aviso de cada ingreso)"]
+        Camara["summit-facial (15)\nReconocimientoFacialService"]
         Reglas["ConfiguracionAcceso.jsx"]
         Horas["AjustesAsistencia.jsx"]
     end
@@ -58,7 +63,9 @@ flowchart TD
         ConfR["ConfiguracionAccesoRepository"]
     end
 
-    Control -->|verificar, excepcion, invertir-fichada| AsC
+    Control -->|verificar, excepcion, invertir-fichada, anular| AsC
+    Barra -->|avisos| AsC
+    Camara -->|verificarAccesoFacial| AsS
     Reglas --> ConfC --> ConfS --> ConfR
     Horas --> PerC --> PerS
     AsC --> AsS
@@ -111,12 +118,16 @@ flowchart TD
 | `resultado` | `ResultadoAsistencia` | texto, `length = 35` | Resultado (el primer motivo de rechazo). |
 | `autorizadoPor` | `Usuario` | `@JsonIgnore`, `@ManyToOne(LAZY)` | Quién autorizó una excepción. En el historial sale solo el nombre (`@JsonProperty("autorizadoPorNombre")`), no la cuenta completa del empleado. |
 | `motivoExcepcion` | `String` | `length = 200` | Por qué. |
+| `metodo` | `MetodoIngreso` | texto, `length = 10`, no nulo (`prePersist` = `DNI`) | `DNI` o `FACIAL`. |
+| `puntajeFacial` | `Double` | | Con la cámara, el parecido con que se reconoció (0 a 1). |
+| `resultadoAnulado`, `anuladoPor`, `fechaAnulacion`, `motivoAnulacion` | | `anuladoPor` con `@JsonIgnore` (sale `anuladoPorNombre`) | Ingreso anulado por recepción: qué resultado tenía, quién, cuándo y por qué. |
 
 #### Enums relacionados
 | Enum | Constantes |
 | :--- | :--- |
 | [`TipoEventoAsistencia`](../../summit-backend/src/main/java/com/summit/backend/model/TipoEventoAsistencia.java) | `INGRESO_MOLINETE` (ingreso de un socio o entrada del personal), `CHECKOUT` (salida del personal), `INGRESO_EXCEPCION` (recepción lo dejó pasar). |
-| [`ResultadoAsistencia`](../../summit-backend/src/main/java/com/summit/backend/model/ResultadoAsistencia.java) | `PERMITIDO`, `DENEGADO_CUENTA_INACTIVA`, `DENEGADO_MEMBRESIA_CONGELADA`, `DENEGADO_CUOTA_VENCIDA`, `DENEGADO_LIMITE_SEMANAL`, `DENEGADO_CERTIFICADO_MEDICO`. |
+| [`ResultadoAsistencia`](../../summit-backend/src/main/java/com/summit/backend/model/ResultadoAsistencia.java) | `PERMITIDO`, `DENEGADO_CUENTA_INACTIVA`, `DENEGADO_MEMBRESIA_CONGELADA`, `DENEGADO_CUOTA_VENCIDA`, `DENEGADO_LIMITE_SEMANAL`, `DENEGADO_CERTIFICADO_MEDICO`, `ANULADO` (recepción lo anuló: no cuenta). |
+| [`MetodoIngreso`](../../summit-backend/src/main/java/com/summit/backend/model/MetodoIngreso.java) | `DNI`, `FACIAL`. |
 
 ---
 
@@ -154,6 +165,10 @@ flowchart TD
 | | `ingresosPermitidos(desde, hasta)` | Filas `[fechaHora, idUsuario, tipoEvento]` de socios para las métricas. |
 | | `ultimoIngresoPorSocio()` | `MAX(fechaHora)` por socio, para el seguimiento de inactividad. |
 | | `ingresosDeSocios(desde, hasta)` | Filas `[fechaHora, idUsuario]` para la ocupación. |
+| | `findByUsuarioIdUsuarioOrderByFechaHoraDesc(id, Pageable)` | Historial acotado (los últimos N). |
+| | `countByTipoEventoNotAndResultadoNotAndFechaHoraBetween` | Contadores del tablero sin los anulados. |
+| | `existsByIdLogAndUsuarioRolNot` | Si un registro es de alguien del personal (para anularlo por la vía del personal). |
+| | `existsByUsuarioIdUsuarioAndMetodoAndResultadoAndFechaAnulacionAfter` | Si a la persona le anularon un ingreso por la cámara hace poco (frena la renovación del alta facial). |
 | [`TurnoPersonalRepository`](../../summit-backend/src/main/java/com/summit/backend/repository/TurnoPersonalRepository.java) | `findFirstByUsuarioIdUsuarioAndAnuladoFalseOrderByEntradaDescIdTurnoDesc` | Último turno: decide si el paso es entrada o salida. |
 | | `findFirstBy...AndIdTurnoNotAndEntradaLessThanEqual...` | El turno anterior a uno. |
 | | `findByUsuarioIdUsuarioAndAnuladoFalseAndEntradaBetween` | Superposiciones al corregir. |
@@ -171,7 +186,7 @@ flowchart TD
 #### [`CheckInResponse`](../../summit-backend/src/main/java/com/summit/backend/dto/CheckInResponse.java) (la ficha del monitor)
 | Grupo | Campos |
 | :--- | :--- |
-| Resultado | `permitido`, `resultado`, `mensaje`, `fechaHora`, `idLog` (el registro del intento, para actualizarlo si recepción lo resuelve en el momento). |
+| Resultado | `permitido`, `resultado`, `mensaje`, `fechaHora`, `idLog` (el registro del intento, para actualizarlo si recepción lo resuelve en el momento o para anularlo), `metodo` (`DNI` o `FACIAL`) y `puntajeFacial`. |
 | Persona | `nombreSocio`, `idUsuario`, `fotoVersion` (si no tiene, recepción la puede sacar en ese momento), `dni`, `rol`, `plan`. |
 | Motivos | `faltas` (bloquean) y `avisos` (no bloquean). |
 | Semana | `diasSemanaPermitidos` (`null` = pase libre), `diasSemanaUsados`, `diasSemanaRestantes`. |
@@ -180,7 +195,7 @@ flowchart TD
 | Personal | `fichada` (`ENTRADA` o `SALIDA`), `idTurno`, `entradaTurno`, `minutosTrabajados`, `fichadaRepetida`, `inversionPosible`. |
 
 #### [`IngresoDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/IngresoDTO.java)
-Un intento de ingreso para la "Actividad en vivo" del tablero: `idLog`, `fechaHora`, `idUsuario`, `nombre`, `dni`, `rol`, `resultado`, `tipoEvento`, `fotoVersion`.
+Un intento de ingreso para la "Actividad en vivo" del tablero: `idLog`, `fechaHora`, `idUsuario`, `nombre`, `dni`, `rol`, `resultado`, `tipoEvento`, `fotoVersion` y `metodo` (el panel muestra el ícono de la cara o del DNI). Los anulados no aparecen.
 
 #### [`AsistenciaPersonalDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/AsistenciaPersonalDTO.java)
 `record` con `desde`, `hasta`, `equipo` (`Miembro`: todo el personal, también el inactivo, para el filtro), `personas` (`Persona` con días trabajados, minutos, días incompletos y su detalle `Dia` con los `Turno`), `totales` (`Totales`), `trabajandoAhora` y `sinSalida`. Cada `Turno` tiene su `estado` (`COMPLETO`, `EN_CURSO`, `SIN_SALIDA`), los minutos, si está anulado, el origen y sus `Correccion`.
@@ -205,7 +220,7 @@ Un intento de ingreso para la "Actividad en vivo" del tablero: `idLog`, `fechaHo
 ### 2.7. [`AsistenciaService.java`](../../summit-backend/src/main/java/com/summit/backend/service/AsistenciaService.java)
 
 - **Ruta**: `summit-backend/src/main/java/com/summit/backend/service/AsistenciaService.java`
-- **Propósito del archivo**: Reglas de ingreso de los socios, ficha del monitor e ingreso por excepción.
+- **Propósito del archivo**: Reglas de ingreso de los socios (por DNI o por la cámara), ficha del monitor, ingreso por excepción y anulación de un ingreso.
 
 #### Constantes
 `DIAS_AVISO_CUOTA` (7), `DIAS_AVISO_APTO` (15), `FECHA_CORTA` (`dd/MM`), `DIAS_SEMANA` (`lun` ... `dom`).
@@ -217,6 +232,7 @@ Un intento de ingreso para la "Actividad en vivo" del tablero: `idLog`, `fechaHo
 Contiene el usuario, la fecha, la configuración, la suscripción activa, el certificado que rige, el congelamiento de hoy, las vigencias de cuota y apto, los días de la semana con ingreso, si se excedió el límite y la lista de `motivos`. Métodos derivados: `permitido()` (sin motivos), `resultado()` (el primer motivo), `esPersonal()`, `diasSemanaPermitidos()`, `yaIngresoHoy()`, `diasParaVencerCuota()`, `diasParaVencerApto()`, `graciaRestanteCuota()` y `graciaRestanteApto()`.
 
 #### Métodos
+1. **`verificarAccesoFacial(Usuario persona, double puntaje)`**: `switch` por rol: `SOCIO` → `validarAccesoInterno(persona, null, FACIAL, puntaje)`; `PROFESOR` → `asistenciaPersonalService.ficharPorCamara(persona, puntaje)`; otro rol → error (el resto del personal marca con el DNI).
 1. **`verificarAccesoMolinete(String dni, Long idLogAnterior)`** (y la variante de un solo parámetro, para un intento nuevo): DNI vacío → 400; no existe → 404. `if (usuario.getRol() != Rol.SOCIO)` → `asistenciaPersonalService.ficharEnRecepcion(usuario)`. Si es socio, `validarAccesoInterno(usuario, idLogAnterior)`. `idLogAnterior` es opcional: el intento denegado de la ficha que recepción vuelve a verificar después de cobrar la cuota o terminar el congelamiento.
 2. **`evaluarAcceso(Usuario usuario)`** (`readOnly`): evalúa sin registrar:
    - Cuenta no `ACTIVO` → `DENEGADO_CUENTA_INACTIVA`. Para el personal termina ahí.
@@ -239,15 +255,16 @@ Contiene el usuario, la fecha, la configuración, la suscripción activa, el cer
     - Toma el intento denegado de la ficha (`intentoDenegado(socio, idLog)`) y lo convierte en un `INGRESO_EXCEPCION` con resultado `PERMITIDO` (cuenta como visita y como día usado), quién autorizó y el motivo. No se suma un registro: es el mismo, con la hora en que llegó. Sin ese intento (por ejemplo, si no se lo verificó antes) se registra uno nuevo.
     - La ficha pasa las faltas a avisos y el mensaje dice "Ingreso por excepción autorizado por <nombre>: <motivo>".
 11. **`admiteExcepcion(EvaluacionAcceso)`** (`private static`): no permitido, no es personal, el gimnasio lo habilitó y **todos** los motivos son cuota vencida o límite semanal.
-12. **`historial(Long idUsuario)`**: los pasos de una persona, del más nuevo al más viejo.
-13. Auxiliares: `textoDias`, `textoEstado` (en femenino: "activa", "dada de baja"...), `detalleDias`, `textoGracia` y `fichaBase` (con la versión de la foto).
+12. **`anularIngreso(idLog, motivo, emailQuien)`** (`@Transactional`): solo ingresos de socios (no salidas ni pasos del personal), no anulados antes y de hoy; motivo de hasta 200 caracteres. Guarda el resultado anterior, pone `ANULADO` con quién y cuándo, y si fue por la cámara borra la lectura de la cara que salió de ese ingreso (`PlantillaFacialRepository.borrarDelIngreso`), para que la cámara no aprenda del error. Devuelve un `AnulacionDTO` (id, socio y si se borró la lectura).
+13. **`historial(Long idUsuario, int cantidad)`**: los últimos pasos de una persona (por defecto 200, como máximo 1000), del más nuevo al más viejo.
+14. Auxiliares: `textoDias`, `textoEstado` (en femenino: "activa", "dada de baja"...), `detalleDias`, `textoGracia` y `fichaBase` (con la versión de la foto).
 
 ---
 
 ### 2.8. [`AsistenciaPersonalService.java`](../../summit-backend/src/main/java/com/summit/backend/service/AsistenciaPersonalService.java)
 
 - **Ruta**: `summit-backend/src/main/java/com/summit/backend/service/AsistenciaPersonalService.java`
-- **Propósito del archivo**: Entradas y salidas del equipo, horas trabajadas y correcciones (Fase 9). El equipo ficha en el mismo control de acceso que los socios, sin pasos de más.
+- **Propósito del archivo**: Entradas y salidas del equipo, horas trabajadas y correcciones (Fase 9). El equipo ficha en el mismo control de acceso que los socios, sin pasos de más; los profesores, también por la cámara.
 
 #### Constantes
 | Nombre | Valor | Propósito |
@@ -265,7 +282,9 @@ Contiene el usuario, la fecha, la configuración, la suscripción activa, el cer
 
 #### Métodos de recepción
 1. **`ficharEnRecepcion(Usuario persona)`**: `synchronized (candado)` + transacción → `fichar(id)`.
-2. **`fichar(Long idUsuario)`** (`private`):
+1. **`ficharPorCamara(Usuario persona, double puntaje)`**: lo mismo que con el DNI, con el mismo candado; el paso queda con `metodo = FACIAL` y el puntaje. Si es una lectura repetida (dentro de los 2 minutos), no se registra ni se avisa.
+1. **`anularPasoDeCamara(idLog, emailOperador)`**: recepción deshace un paso mal reconocido por la cámara: solo si es el último paso de la persona, fue por la cámara y pasaron menos de 15 minutos. Si fue una entrada, el turno queda anulado; si fue una salida, el turno vuelve a estar en curso. Deja una corrección con el motivo "En recepción: la cámara lo confundió con otra persona" y borra la lectura de la cara. `esPasoDelPersonal(idLog)` le dice al controller por qué vía anular.
+2. **`fichar(Long idUsuario, MetodoIngreso metodo, Double puntaje)`** (`private`):
    - Si el último paso por recepción fue hace menos de 2 minutos: devuelve la misma ficha (entrada o salida) con `fichadaRepetida` y el aviso "Ya se había registrado su ... a las HH:mm: no se registró otra vez".
    - `if (ultimo != null && enCurso(ultimo, ahora))`: es la **salida**: pone la hora, registra un `CHECKOUT` y devuelve `fichaSalida`. Con la cuenta inactiva también puede cerrar el turno que tenía en curso.
    - Cuenta no activa: registra un `INGRESO_MOLINETE` denegado y devuelve `fichaCuentaInactiva`.
@@ -279,7 +298,7 @@ Contiene el usuario, la fecha, la configuración, la suscripción activa, el cer
 7. **`persona(...)`** (`private`): agrupa los turnos por el día en que empezaron (`TreeMap`). Por día: minutos de los turnos completos no anulados, si alguno quedó sin salida o sigue en curso. Suma minutos, días trabajados e incompletos.
 8. **`agregarTurno(TurnoRequest, emailAdmin)`**: persona del equipo (no socio), motivo válido, `validarHorario`, guarda un turno `MANUAL` y una corrección `ALTA`.
 9. **`corregirTurno(idTurno, TurnoRequest, emailAdmin)`**: no anulado; lo que no cambió **al minuto** (lo que se ve) queda como estaba, con sus segundos; si no cambió nada → "No cambiaste ninguna hora"; `validarHorario`; corrección `CAMBIO` (guardada antes de cambiar, así las horas "anteriores" son las de ahora).
-10. **`anularTurno(idTurno, motivo, emailAdmin)`**: no anulado; corrección `ANULACION`; `anulado = true`.
+10. **`anularTurno(idTurno, motivo, emailAdmin)`**: no anulado; corrección `ANULACION`; `anulado = true`; borra las lecturas de la cara que salieron de los pasos de ese turno.
 11. **`validarHorario(persona, idTurno, entrada, salida)`** (`private`): entrada obligatoria y no futura; con salida: posterior a la entrada, no más de 24 horas después y no futura; sin salida: solo el último turno de alguien que empezó hace menos de 16 horas. Revisa que no se superponga con otro turno de la persona (busca los que empezaron hasta 24 horas antes) y, si se superpone, describe con cuál ("el del jue 22/10 de 07:58 a 16:03").
 12. **`seSuperponen(...)`** (`private static`): intervalos `[entrada, salida)`; uno en curso ocupa desde su entrada en adelante; uno sin salida, solo el minuto de su entrada (no se sabe hasta cuándo trabajó).
 
@@ -300,7 +319,9 @@ Contiene el usuario, la fecha, la configuración, la suscripción activa, el cer
 | `POST /api/asistencia/molinete/verificar` | ADMIN, RECEPCION | `{ dni, idLog }` (record `VerificarRequest`; `idLog` opcional: el intento denegado que se vuelve a verificar) → `CheckInResponse` con `200` si se permite o `403` si no. |
 | `POST /api/asistencia/molinete/excepcion` | ADMIN, RECEPCION | `{ dni, motivo, idLog }` (record `ExcepcionRequest`; `idLog`: el intento denegado que pasa a ser el ingreso por excepción); quién autoriza sale del token. |
 | `POST /api/asistencia/molinete/invertir-fichada` | ADMIN, RECEPCION | `{ idTurno, fichada }` (record `InvertirFichadaRequest`). |
-| `GET /api/asistencia/historial/{idUsuario}` | ADMIN, RECEPCION | Historial de pasos. |
+| `POST /api/asistencia/ingresos/{idLog}/anular` | ADMIN, RECEPCION | `{ motivo }` opcional. Socio: `anularIngreso`; profesor: `anularPasoDeCamara`. Avisa a la cámara que puede volver a registrar a esa persona y saca el aviso de la barra. |
+| `GET /api/asistencia/avisos?desde=&espera=` | ADMIN, RECEPCION | Avisos de ingreso para la barra (consulta abierta hasta 25 s). |
+| `GET /api/asistencia/historial/{idUsuario}?cantidad=` | ADMIN, RECEPCION | Historial de pasos (los últimos 200 por defecto, hasta 1000). |
 | `GET /api/asistencia/personal?desde=&hasta=&idUsuario=` | ADMIN | Reporte de horas. |
 | `POST /api/asistencia/personal/turnos` | ADMIN | Carga un turno olvidado (`201`). |
 | `PUT /api/asistencia/personal/turnos/{id}` | ADMIN | Corrige horas (salida vacía = sigue trabajando). |

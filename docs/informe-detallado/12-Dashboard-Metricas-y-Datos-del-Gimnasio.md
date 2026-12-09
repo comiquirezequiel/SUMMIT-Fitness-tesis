@@ -11,7 +11,7 @@ Este documento detalla el **tablero principal** de **SUMMIT** (indicadores del d
 1. **Tablero** (`/`, ADMIN y RECEPCION; el PROFESOR empieza en Rutinas): [`Dashboard.jsx`](../../summit-frontend/src/pages/Dashboard.jsx) reúne en una pantalla el trabajo diario de recepción:
    - En el encabezado, el **resumen de socios** (`GET /api/dashboard/resumen`): activos, nuevos del mes, membresías que vencen en 7 días e inactivos.
    - El **control de acceso por DNI** (`ControlAcceso`, 07B) con los botones "Nuevo socio" y "Cobrar cuota" (`CobroRapido`, 05B).
-   - La **actividad en vivo** (`GET /api/dashboard/ingresos-hoy`): los intentos de ingreso de hoy con su resultado; tocar un socio abre su ficha completa (`FichaSocioModal`, 03B). Se actualiza cada 30 segundos.
+   - La **actividad en vivo** (`GET /api/dashboard/ingresos-hoy`): los intentos de ingreso de hoy con su resultado y un ícono de **cómo entró** (la cara, por la cámara, o la tarjeta del DNI); tocar un socio abre su ficha completa (`FichaSocioModal`, 03B). El botón **↶** anula un ingreso mal reconocido por la cámara (capítulo 07A) y la fila desaparece. Se actualiza cada 30 segundos (no con la pestaña oculta) y al instante cuando la cámara registra a alguien. Los ingresos anulados no se cuentan ni se muestran.
    - Abajo, el **panel de métricas**.
 
 2. **Métricas** ([`MetricasService`](../../summit-backend/src/main/java/com/summit/backend/service/MetricasService.java)): cada indicador se compara con el **período anterior del mismo largo** (por ejemplo, los últimos 30 días contra los 30 previos). Las consultas traen filas simples y se agrupan en Java (con el volumen de un gimnasio es rápido y no depende de funciones de fecha propias de MySQL).
@@ -110,8 +110,8 @@ flowchart TD
    - `sociosActivos`: si las reglas exigen membresía activa, socios con la cuenta activa y la **membresía al día con los días de gracia** (`countConMembresiaAlDia`); si no, solo con la cuenta activa. Así coincide con la lista de socios. `sociosInactivos` es la diferencia.
    - `nuevosEsteMes`: altas desde el día 1.
    - `membresiasPorVencer`: suscripciones activas que vencen entre hoy y dentro de 7 días.
-   - `ingresosHoy`, `permitidosHoy`, `denegadosHoy` e `ingresosUltimaHora`, sin las salidas del personal.
-2. **`ingresosDeHoy()`** (`GET /ingresos-hoy`): los intentos de hoy del más reciente al más antiguo, como `IngresoDTO` (nombre, DNI, rol, resultado, tipo de evento y la versión de la foto, pedida para todos juntos con `FotoSocioService.versiones`).
+   - `ingresosHoy`, `permitidosHoy`, `denegadosHoy` e `ingresosUltimaHora`, sin las salidas del personal ni los ingresos anulados.
+2. **`ingresosDeHoy()`** (`GET /ingresos-hoy`): los intentos de hoy del más reciente al más antiguo, como `IngresoDTO` (nombre, DNI, rol, resultado, tipo de evento, método —DNI o FACIAL— y la versión de la foto, pedida para todos juntos con `FotoSocioService.versiones`), sin los anulados.
 
 ---
 
@@ -223,17 +223,18 @@ Los datos de contacto, `logoUrl` (la dirección con su versión, `/api/configura
 - **`Resumen`**: un dato del encabezado con su tono (verde, azul, ámbar, gris); "vencen en 7 días" se resalta con un anillo si hay alguno.
 
 #### Lógica
-1. **`cargarDatos()`**: pide el resumen y los ingresos de hoy en paralelo; se repite cada 30 s (`setInterval`) y después de cada ingreso o cobro.
-2. **Actividad en vivo**: búsqueda por nombre o DNI; el primero de la lista es el último que entró (marca **ÚLTIMO**); el personal lleva la marca **PERSONAL**; cada fila muestra la foto (`FotoSocio`), la hora y el resultado (`resultadoIngreso`).
-3. **`abrirFicha(ingreso)`**: lee el socio (`GET /socios/{id}`) y abre `FichaSocioModal`; desde la ficha se pasa a `EditarSocioModal` y, al guardar, se vuelve a la ficha actualizada (`alGuardarEdicion`). `refrescarFicha` la relee después de un cambio (foto, apto, congelamiento).
-4. **Distribución**: en la PC, el control de acceso ocupa 3/5 y la actividad 2/5 con el mismo alto (la tabla se desplaza adentro); en pantallas chicas, uno debajo del otro.
+1. **`cargarDatos()`**: pide el resumen y los ingresos de hoy en paralelo; se repite cada 30 s (`setInterval`, salteando las vueltas con la pestaña oculta) y después de cada ingreso (por DNI o por la cámara) o cobro. Mientras llega la primera vez, la actividad muestra [`Esqueleto`](../../summit-frontend/src/components/Esqueleto.jsx) (filas grises que laten).
+2. **Actividad en vivo**: búsqueda por nombre o DNI; el primero de la lista es el último que entró (marca **ÚLTIMO**); el personal lleva la marca **PERSONAL**; cada fila muestra la foto (`FotoSocio`), la hora, el resultado (`resultadoIngreso`) y el ícono de cómo entró (`METODOS`: `ScanFace` violeta "Por la cámara: compará la foto con la persona" o `IdCard` "Con el DNI").
+3. **`anularDesdeActividad(ingreso)`**: el botón ↶ (`Undo2`) de un ingreso por la cámara (también de la entrada de un profesor) llama a `anularIngreso` y saca la fila; es de un clic, sin confirmación.
+4. **`abrirFicha(ingreso)`**: lee el socio (`GET /socios/{id}`) y abre `FichaSocioModal`; desde la ficha se pasa a `EditarSocioModal` y, al guardar, se vuelve a la ficha actualizada (`alGuardarEdicion`). `refrescarFicha` la relee después de un cambio (foto, apto, congelamiento).
+5. **Distribución**: en la PC, el control de acceso ocupa 3/5 y la actividad 2/5 con el mismo alto (la tabla se desplaza adentro); en pantallas chicas, uno debajo del otro.
 
 ---
 
 ### 2.7. Panel de métricas ([`components/metricas`](../../summit-frontend/src/components/metricas/PanelMetricas.jsx))
 
 #### [`PanelMetricas.jsx`](../../summit-frontend/src/components/metricas/PanelMetricas.jsx)
-- Pestañas **Socios**, **Planes / Membresías** y **Ganancias** (solo ADMIN), recordadas en la dirección (`?metricas=`; las direcciones viejas `/socios/metricas`, `/membresias/metricas` y `/membresias/debitos` redirigen aquí).
+- Pestañas **Socios**, **Planes / Membresías**, **Ganancias** y **Descuentos** (estas dos, solo ADMIN), recordadas en la dirección (`?metricas=`; las direcciones viejas `/socios/metricas`, `/membresias/metricas` y `/membresias/debitos` redirigen aquí).
 - `usePanelPestanas` (01B): las pestañas ya vistas quedan armadas y entran suave.
 - **`FiltroPeriodo`** (no aplica a Planes / Membresías, que es una foto de hoy).
 - **"Ocultar gráficos" / "Ver gráficos"**: preferencia por computadora en `localStorage` (`summit.tablero.graficos`), con `try/catch`.
@@ -255,6 +256,9 @@ Los datos de contacto, `logoUrl` (la dirección con su versión, `/api/configura
 #### [`MetricasGanancias.jsx`](../../summit-frontend/src/components/metricas/MetricasGanancias.jsx) (solo ADMIN)
 - **Indicadores**: ingresos aprobados, cobros aprobados, ticket promedio, ingreso por socio activo (calculado en el frontend, comparado con el período anterior), cobro recurrente con los débitos activos y pagos a verificar con su monto.
 - **Gráficos**: ingresos en el tiempo (línea, por día o por mes), cómo se cobra (dona por método con un color fijo por método) e ingresos por plan (barras).
+
+#### [`MetricasDescuentos.jsx`](../../summit-frontend/src/components/metricas/MetricasDescuentos.jsx) (solo ADMIN)
+- `GET /api/metricas/descuentos` (`ReporteDescuentosService`, 05A): quién descontó, cuánto y con qué motivo en el período, y cuántas matrículas bonificó cada uno. El tope de recepción frena un descuento grande; esto deja ver los chicos que se repiten. Cuentan los cobros aprobados y sin anular; los descuentos especiales se listan uno por uno (los más recientes).
 
 ---
 

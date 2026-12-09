@@ -22,6 +22,7 @@ erDiagram
         varchar resumen_ia "Lectura de la IA confirmada"
         varchar motivo_rechazo
         datetime fecha_revision
+        boolean apto_declarado "NO APTO se guarda rechazado"
     }
     planes {
         bigint id_plan PK

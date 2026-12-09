@@ -1,6 +1,6 @@
 # 07B - Control de Acceso y Asistencia del Personal (Frontend)
 
-Este documento detalla los componentes y pantallas del frontend de **SUMMIT** del control de acceso de recepción (la ficha que ve el recepcionista al escribir un DNI), las reglas de acceso y la asistencia del personal (horas trabajadas y correcciones).
+Este documento detalla los componentes y pantallas del frontend de **SUMMIT** del control de acceso de recepción (la ficha que ve el recepcionista al escribir un DNI o cuando la cámara reconoce a alguien), el aviso de ingresos de la barra, las reglas de acceso y la asistencia del personal (horas trabajadas y correcciones). El alta facial y el resto del ingreso facial están en el capítulo [15](15-Ingreso-Facial.md).
 
 ---
 
@@ -8,12 +8,15 @@ Este documento detalla los componentes y pantallas del frontend de **SUMMIT** de
 
 ### Flujo Integral Backend + Frontend
 
-1. **Control de acceso** ([`ControlAcceso.jsx`](../../summit-frontend/src/components/ControlAcceso.jsx), dentro del tablero): recepción escanea o escribe el DNI y se llama a `POST /api/asistencia/molinete/verificar`.
+1. **Control de acceso** ([`ControlAcceso.jsx`](../../summit-frontend/src/components/ControlAcceso.jsx), dentro del tablero): recepción escanea o escribe el DNI y se llama a `POST /api/asistencia/molinete/verificar`. Si la **cámara** reconoce a alguien, la ficha aparece sola (llega por `useEventosFaciales`, con una consulta abierta a `/api/facial/eventos`), con "Reconocimiento facial" y el botón **"No es esta persona: anular"**.
    - Si es un **socio**, muestra la ficha: foto (o el botón para sacarla ahí mismo), "Acceso permitido/denegado", lo que le falta ([`FichaIngreso.jsx`](../../summit-frontend/src/components/FichaIngreso.jsx): `FaltasIngreso`), los avisos (`AvisosIngreso`) y los datos de la semana, la cuota y el apto (`DatosFicha`).
    - Desde la misma ficha se puede **cobrar la cuota** (si está vencida o por vencer), **terminar un congelamiento** (si volvió antes) o **dejarlo pasar por excepción** escribiendo el motivo.
    - Esas tres acciones resuelven el intento que está en pantalla: el frontend manda el `idLog` de la ficha y el backend actualiza ese registro. En la actividad en vivo la fila del socio cambia de "Cuota vencida" a "Permitido"; no aparece una segunda fila.
    - Si el apto médico del socio está pendiente de revisión, la ficha lo dice en un aviso y el ingreso se permite igual.
-   - Si es alguien del **equipo**, muestra [`FichaPersonal.jsx`](../../summit-frontend/src/components/asistencia/FichaPersonal.jsx): "Entrada registrada" o "Salida registrada" con la hora en grande y, si el sistema lo tomó al revés, el botón para corregirlo en el momento.
+   - Si es alguien del **equipo**, muestra [`FichaPersonal.jsx`](../../summit-frontend/src/components/asistencia/FichaPersonal.jsx): "Entrada registrada" o "Salida registrada" con la hora en grande y, si el sistema lo tomó al revés, el botón para corregirlo en el momento. Si fue un profesor por la cámara, también "No es esta persona: anular" (15 minutos).
+   - **Anular** un ingreso (`anularIngreso`, `POST /api/asistencia/ingresos/{idLog}/anular`) es de un clic, sin confirmación: no cuenta como día, sale de la actividad y del aviso de la barra, y la cámara puede volver a registrar a la persona.
+   - El **botón de la cámara** (`BotonCamara`) muestra su estado (prendida, apagada, sin cámara, prestada para una foto, haciendo un alta, "El reconocimiento falla") y la prende o apaga; titila mientras cambia.
+   - La campanita de la barra superior se reemplazó por [`AvisoIngresos.jsx`](../../summit-frontend/src/components/AvisoIngresos.jsx): un aviso verde (puede pasar) o rojo (no) por cada ingreso, por DNI o por la cámara, con su historial.
 
 2. **Reglas de acceso** ([`ConfiguracionAcceso.jsx`](../../summit-frontend/src/pages/ConfiguracionAcceso.jsx), dentro de *Configuración y reglas*): interruptores para exigir la cuota y el apto médico, permitir excepciones y los días de gracia. Recepción las ve; solo el ADMIN las cambia.
 
@@ -28,9 +31,10 @@ flowchart TD
     end
 
     subgraph Acceso ["Control de acceso"]
-        Control["ControlAcceso.jsx\n(DNI, ficha, cobrar, congelamiento, excepción)"]
+        Control["ControlAcceso.jsx\n(DNI o cámara, ficha, cobrar, congelamiento, excepción, anular,\nbotón de la cámara)"]
         Ficha["FichaIngreso.jsx\n(FaltasIngreso, AvisosIngreso, DatosFicha)"]
-        FichaP["asistencia/FichaPersonal.jsx\n(entrada/salida, invertir)"]
+        FichaP["asistencia/FichaPersonal.jsx\n(entrada/salida, invertir, anular)"]
+        Facial["services/facial.js\n(useEventosFaciales, encenderCamara)"]
         Foto["FotoSocio · CapturaFoto (03B)"]
         Cobro["CobroRapido (05B)"]
     end
@@ -47,12 +51,14 @@ flowchart TD
     Control --> FichaP
     Control --> Foto
     Control --> Cobro
+    Control --> Facial
     FichaP --> Ficha
     Asis --> Turno
     Asis --> Comun
     Turno --> Comun
     FichaP --> Comun
-    Control -->|/api/asistencia/molinete/*| Backend["Backend (07A)"]
+    Control -->|/api/asistencia/molinete/*, /ingresos/id/anular| Backend["Backend (07A y 15)"]
+    Facial -->|/api/facial/eventos, /camara| Backend
     Reglas -->|/api/configuracion/acceso| Backend
     Asis -->|/api/asistencia/personal| Backend
     Turno -->|/api/asistencia/personal/turnos| Backend
@@ -67,14 +73,14 @@ flowchart TD
 ### 2.1. [`ControlAcceso.jsx`](../../summit-frontend/src/components/ControlAcceso.jsx)
 
 - **Ruta**: `summit-frontend/src/components/ControlAcceso.jsx`
-- **Propósito del archivo**: Control de acceso de recepción.
+- **Propósito del archivo**: Control de acceso de recepción, por DNI o por la cámara.
 - **Props**: `onIngreso` (para que el tablero recargue la actividad en vivo) y `acciones` (botones al lado del DNI; en el tablero, "Nuevo socio" y "Cobrar cuota").
 
 #### Funciones del módulo
 - **`cuotaParaCobrar(r)`**: un socio no congelado sin membresía, con la cuota vencida (aunque esté en los días de gracia) o que vence dentro de `DIAS_PARA_OFRECER_COBRO` (7) días.
 
 #### Estados
-`dni`, `loading`, `resultado` (la ficha del backend), `error`, `excepcion` (`{ motivo, enviando, error }`), `terminando`, `cobrando`, `cobrado`, `sacandoFoto`, `invirtiendo`; `inputRef` mantiene el foco en el campo del DNI.
+`dni`, `loading`, `resultado` (la ficha del backend), `error`, `excepcion` (`{ motivo, enviando, error }`), `terminando`, `cobrando`, `cobrado`, `sacandoFoto`, `invirtiendo`, `avisoFacial` (un aviso corto de la cámara que no tapa la ficha) y `anulando`; `inputRef` mantiene el foco en el campo del DNI. `camara` es el estado que devuelve `useEventosFaciales`.
 
 #### Funciones
 1. **`verificar(dniLimpio, idLog = null)`**: limpia el estado anterior, `POST /asistencia/molinete/verificar` con `{ dni, idLog }`. `idLog` solo va cuando se vuelve a verificar el intento denegado de la ficha (después de cobrar o de terminar el congelamiento), para que se actualice ese registro; al escanear un DNI va en `null` (intento nuevo). Un `200` (permitido) o `403` con ficha (denegado) se muestran como ficha; cualquier otra cosa es un error ("Tu usuario no tiene permiso para registrar ingresos" o "No se pudo verificar el ingreso"). Siempre vacía el campo y le devuelve el foco, para el siguiente.
@@ -84,11 +90,14 @@ flowchart TD
 5. **`terminarYVerificar()`**: con confirmación, termina el congelamiento (`terminarCongelamiento`) y vuelve a verificar el ingreso con el `idLog` de la ficha.
 6. **`alCobrar(pago)`**: si no lo dejaba pasar, vuelve a verificar con el `idLog` de la ficha (con la cuota al día, ahora puede entrar) y muestra el cobro.
 7. **`limpiar()`**: vuelve a "esperando" para que la ficha del anterior no quede a la vista del que sigue.
+8. **`useEventosFaciales((evento) => …)`**: cuando la cámara registra un ingreso, muestra esa ficha (la misma que con el DNI) y avisa al tablero para recargar la actividad.
+9. **`anular()`**: `anularIngreso({ idLog })` de la ficha en pantalla; la ficha queda como anulada y el tablero saca la fila.
+10. **`BotonCamara`** (componente del mismo archivo): textos y colores de `BOTONES_CAMARA` según `camara.boton`; `alternar()` llama a `encenderCamara`.
 
 #### JSX
 - Es un `@container`: con lugar a lo ancho, la ficha pone al lado de la foto lo que le falta y los botones.
 - Campo del DNI con `inputMode="numeric"`, "Verificar" y, al lado, las `acciones`.
-- `resultado.fichada` → `FichaPersonal`; si no, la ficha del socio: la foto (para comparar la cara con quien tiene adelante) o un ícono, el estado, DNI, plan y hora, el botón "Sacar foto" si no tiene, las faltas, el cobro recién hecho, los botones (cobrar, terminar congelamiento, dejar pasar) en una fila, el formulario del motivo de la excepción (5 caracteres o más), los avisos y `DatosFicha`.
+- `resultado.fichada` → `FichaPersonal`; si no, la ficha del socio: la foto (para comparar la cara con quien tiene adelante) o un ícono, el estado, DNI, plan y hora, el botón "Sacar foto" si no tiene, las faltas, el cobro recién hecho, los botones (cobrar, terminar congelamiento, dejar pasar) en una fila, el formulario del motivo de la excepción (5 caracteres o más), los avisos y `DatosFicha`. Con `metodo === 'FACIAL'` la ficha dice "Reconocimiento facial" y el botón para anular dice "No es esta persona: anular" (con DNI, "Anular ingreso").
 
 ---
 
@@ -118,6 +127,7 @@ flowchart TD
 - Título "Entrada/Salida registrada" o "... ya registrada" si fue una lectura repetida; la hora en grande y el rol.
 - En una salida: "Trabajó **8 h 05 min** · entró a las 07:58".
 - Si `inversionPosible`, el botón "¿Está llegando? Es una entrada" o "¿Se está yendo? Es una salida".
+- Si el paso fue por la cámara (`ficha.metodo === 'FACIAL'`): la etiqueta "Reconocimiento facial" y el botón "No es esta persona: anular" (props `onAnular` y `anulando`).
 
 ---
 

@@ -7,14 +7,15 @@ erDiagram
         bigint id_usuario PK
         varchar dni UK
         varchar nombre_completo
-        varchar email UK
+        varchar email UK "NULL en socios sin email"
         varchar password "Hash BCrypt"
         varchar telefono
         varchar rol "ADMIN, RECEPCION, PROFESOR, SOCIO"
-        varchar estado "ACTIVO, INACTIVO, PENDIENTE, SUSPENDIDO, CANCELADO"
+        varchar estado "ACTIVO, INACTIVO, PENDIENTE, CANCELADO"
         datetime fecha_creacion
         boolean debe_cambiar_password
         datetime password_cambiada
+        datetime sesiones_desde
     }
     perfiles_socio {
         bigint id_perfil PK

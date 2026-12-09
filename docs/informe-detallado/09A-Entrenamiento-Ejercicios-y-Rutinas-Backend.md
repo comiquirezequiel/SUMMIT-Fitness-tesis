@@ -9,9 +9,9 @@ Este documento detalla el backend del módulo de **entrenamiento** de **SUMMIT**
 ### Flujo Integral Backend + Frontend
 
 1. **Catálogo de ejercicios**:
-   - En cada arranque, `DataSeeder.crearEjerciciosBase()` (01A) se asegura de que estén los **29 ejercicios base** (uno o más por grupo muscular, con su zona del modelo 2D y sus contraindicaciones): crea los que falten (buscándolos por nombre) y, en los que ya existen, solo completa el GIF (`urlMedia`) o la zona (`svgTargetId`) si estaban vacíos. Lo que el gimnasio cargó o editó no se toca.
-   - **GIF demostrativo**: 10 ejercicios base traen un GIF en `urlMedia` (`/gym-exercises/<archivo>.gif`). Los archivos están en `summit-frontend/public/gym-exercises/` y los sirve el frontend como estáticos (Vite en desarrollo, Caddy en producción): el backend solo guarda la ruta.
-   - ADMIN y PROFESOR dan de alta y editan ejercicios desde la pantalla de Entrenamiento ([`EjercicioController`](../../summit-backend/src/main/java/com/summit/backend/controller/EjercicioController.java)). Todo el personal puede consultarlos.
+   - En cada arranque, `DataSeeder.crearEjerciciosBase()` (01A) sincroniza el **catálogo base** de [`ejercicios_catalogo.csv`](../../summit-backend/src/main/resources/ejercicios_catalogo.csv): **706 ejercicios**, de los que quedan **visibles 118** (los más usados de cada músculo del modelo 2D: 3 por sección de brazos y 5 en las demás; sin cardio). Los demás quedan **ocultos** (`oculto`), no se borran: las rutinas que ya los usan siguen andando. Crea los que faltan, aplica los renombres del catálogo, y sincroniza las contraindicaciones respetando lo que el gimnasio cambió a mano (`contraindicacionesCatalogo`). Lo que cargó el gimnasio no se toca.
+   - **Video demostrativo**: los ejercicios visibles traen un **video WebM local** en `urlMedia` (`/ejercicios/<archivo>.webm`, en `summit-frontend/public/ejercicios/` y `public/gym-exercises/`), cada uno con su **miniatura** `.jpg` de 160 px; los sirve el frontend como estáticos (Vite en desarrollo, Caddy en producción, con una semana de caché) y el backend solo guarda la ruta. Pasar de GIF a WebM bajó los archivos de 95,8 MB a 12 MB.
+   - ADMIN y PROFESOR dan de alta, editan y borran ejercicios desde el **editor de ejercicios** de la pantalla de Entrenamiento ([`EjercicioController`](../../summit-backend/src/main/java/com/summit/backend/controller/EjercicioController.java)), y pueden subir su propia demostración (imagen, GIF o video, `POST /api/ejercicios/media`). Todo el personal puede consultarlos; las listas muestran solo los visibles.
    - Las contraindicaciones se guardan normalizadas (`"HERNIA,RODILLA"`) para que se crucen igual con la ficha médica.
 
 2. **Rutina del socio**:
@@ -20,7 +20,7 @@ Este documento detalla el backend del módulo de **entrenamiento** de **SUMMIT**
 
 3. **Cruce preventivo (RF-09)**:
    - Al agregar un ejercicio, [`RutinaService`](../../summit-backend/src/main/java/com/summit/backend/service/RutinaService.java) compara las patologías del certificado del socio (08) con las contraindicaciones del ejercicio, sin distinguir mayúsculas ni tildes y buscando la contraindicación **dentro** del texto de la patología ("Condromalacia rotuliana en rodilla izquierda" contiene "RODILLA").
-   - Si hay riesgo, responde `400` con la lista de `riesgos` (`RiesgoLesionException`): el frontend muestra la advertencia y el profesor puede **forzarlo** asumiendo el riesgo (`?forzar=true`).
+   - Si hay riesgo, responde `400` con la lista de `riesgos` (`RiesgoLesionException`): el frontend muestra la advertencia y el profesor puede **forzarlo** asumiendo el riesgo (`?forzar=true`). Queda constancia en el ejercicio de la rutina: quién lo indicó así, cuándo y qué riesgos se le mostraron (`forzadoPor`, `fechaForzado`, `riesgosAlForzar`); la rutina y el PDF lo muestran como "Indicado con precaución".
    - `contraindicadosPorRegla` aplica la misma regla a todo el catálogo de una vez: es la "regla firme" que el asistente de IA (08) combina con su propia opinión.
 
 4. **Salida**: el detalle de la rutina alimenta el constructor y el PDF de la rutina (06), que el profesor imprime o descarga para el socio.
@@ -46,7 +46,7 @@ flowchart TD
         EjS["EjercicioService\n(normaliza contraindicaciones)"]
         RuS["RutinaService\n(días, orden, RF-09)"]
         IaS["AsistenteIaService (08)"]
-        Seed["DataSeeder (01A)\n29 ejercicios base (10 con GIF)"]
+        Seed["DataSeeder (01A)\n706 ejercicios base, 118 visibles con video"]
         GEH["GlobalExceptionHandler\nRiesgoLesionException → 400 + riesgos"]
     end
 
@@ -91,9 +91,11 @@ flowchart TD
 | `nombre` | `String` | no nulo, `length = 100` | Nombre (único sin distinguir mayúsculas; lo controla el servicio). |
 | `descripcion` | `String` | `length = 500` | Cómo se ejecuta. |
 | `grupoMuscular` | `GrupoMuscular` | `@Enumerated(STRING)` + `@JdbcTypeCode(VARCHAR)`, `length = 30` | Se guarda como texto y no como `ENUM` de MySQL: agregar un grupo no obliga a modificar la columna. |
-| `urlMedia` | `String` | `length = 255` | GIF, video o imagen del ejercicio. Los ejercicios base con GIF guardan una ruta relativa al frontend (`/gym-exercises/air_bike.gif`); también acepta una URL completa. |
+| `urlMedia` | `String` | `length = 255` | Video (WebM o MP4), GIF o imagen del ejercicio. Los visibles del catálogo base guardan una ruta relativa al frontend (`/ejercicios/<archivo>.webm`); lo que sube el gimnasio queda en `/api/ejercicios/media/<archivo>`; también acepta una URL completa. |
 | `svgTargetId` | `String` | `length = 50` | Zona del modelo muscular 2D (por ejemplo, `pecho-medio`, `dorsales-anchos`, `cuadriceps`). |
-| `patologiasContraindicadas` | `String` | `length = 500` | Palabras separadas por coma (`HERNIA,LUMBAR`). |
+| `patologiasContraindicadas` | `String` | `length = 500` | Palabras separadas por coma (`HERNIA,LUMBAR`). El catálogo base usa, entre otras, LUMBAR, HERNIA, CERVICAL, HOMBRO y RODILLA (ASMA se sacó). |
+| `contraindicacionesCatalogo` | `String` | `length = 500`, no se manda al frontend | Lo que puso el catálogo base la última vez: distingue lo que cambió el gimnasio (se respeta) de lo que cambió el catálogo (se actualiza). `null` en los que cargó el gimnasio. |
+| `oculto` | `boolean` | `@ColumnDefault("false")` | Fuera del catálogo y del constructor; las rutinas que ya lo usan lo siguen mostrando. Lo decide el catálogo base. |
 
 #### `GrupoMuscular`
 `PECHO`, `ESPALDA`, `BICEPS`, `TRICEPS`, `HOMBROS`, `CUADRICEPS`, `ISQUIOS`, `GLUTEOS`, `PANTORRILLAS`, `ABDOMINALES`, `CORE`.
@@ -128,6 +130,7 @@ flowchart TD
 | `pesoSugeridoKg` | `Double` | | 0 a 500 kg. |
 | `descansoSegundos` | `Integer` | | 0 a 600 s. |
 | `observaciones` | `String` | `length = 300` | Indicaciones del profesor. |
+| `forzadoPor`, `fechaForzado`, `riesgosAlForzar` | `Usuario`, `LocalDateTime`, `String` (`length = 500`) | Si el profesor lo indicó a pesar de una contraindicación: quién, cuándo y los riesgos que se le mostraron. Vacíos en los ejercicios sin contraindicación. |
 
 ---
 
@@ -135,14 +138,14 @@ flowchart TD
 
 | Repositorio | Método | Uso |
 | :--- | :--- | :--- |
-| [`EjercicioRepository`](../../summit-backend/src/main/java/com/summit/backend/repository/EjercicioRepository.java) | `findByGrupoMuscularOrderByNombre` | Ejercicios del grupo que se tocó en el modelo 2D. |
-| | `findByNombreIgnoreCase` (`Optional<Ejercicio>`) | `DataSeeder` busca cada ejercicio base por nombre para crearlo si falta o completarle el GIF y la zona. |
+| [`EjercicioRepository`](../../summit-backend/src/main/java/com/summit/backend/repository/EjercicioRepository.java) | `findByOcultoFalse` (`Pageable` o `Sort`) | El catálogo visible. |
+| | `findByGrupoMuscularAndOcultoFalseOrderByNombre` | Ejercicios visibles del grupo que se tocó en el modelo 2D. |
 | | `existsByNombreIgnoreCase`, `existsByNombreIgnoreCaseAndIdEjercicioNot` | Nombre único en el alta y en la edición. |
 | [`RutinaRepository`](../../summit-backend/src/main/java/com/summit/backend/repository/RutinaRepository.java) | `findBySocioIdUsuarioAndActivaTrue` | Rutinas activas a desactivar al crear una nueva. |
 | | `findBySocioIdUsuarioAndActivaTrueOrderByFechaCreacionDescIdRutinaDesc` | Con `@EntityGraph` (socio, profesor, ejercicios y su ejercicio): trae todo en una consulta y evita el problema N+1. |
 | | `findConDetalleByIdRutina` | Detalle de una rutina con el mismo `@EntityGraph`. |
 | | `resumenActivas()` | `@Query` que devuelve, por rutina activa, los datos del socio y del profesor, el mayor día con ejercicios (`MAX(COALESCE(diaNumero, 1))`) y la cantidad de ejercicios, con subconsultas: el listado del personal sin traer los ejercicios. |
-| [`RutinaEjercicioRepository`](../../summit-backend/src/main/java/com/summit/backend/repository/RutinaEjercicioRepository.java) | (solo `JpaRepository`) | Guarda el ejercicio recién agregado para devolverlo con su id. |
+| [`RutinaEjercicioRepository`](../../summit-backend/src/main/java/com/summit/backend/repository/RutinaEjercicioRepository.java) | `save` / `deleteByEjercicio` | Guarda el ejercicio recién agregado para devolverlo con su id; al borrar un ejercicio del catálogo, lo saca de las rutinas. |
 
 ---
 
@@ -151,16 +154,18 @@ flowchart TD
 - **Propósito del archivo**: Catálogo filtrable por grupo muscular, con las contraindicaciones que usa el cruce preventivo.
 
 #### Métodos
-1. **`listar(Pageable)`**: página del catálogo convertida a `EjercicioDTO`.
-2. **`buscarPorGrupoMuscular(GrupoMuscular)`**: ordenados por nombre.
+1. **`listar(Pageable)`**: página del catálogo **visible** (sin los ocultos) convertida a `EjercicioDTO`.
+2. **`buscarPorGrupoMuscular(GrupoMuscular)`**: los visibles del grupo, ordenados por nombre.
 3. **`buscarPorId(Long)`**: 404 si no existe.
 4. **`crear(EjercicioDTO)`**:
    - Nombre obligatorio y único ("Ya existe un ejercicio llamado ...").
    - Grupo muscular obligatorio y válido (si no, informa las opciones).
    - Textos opcionales con su largo máximo (reutiliza `RutinaService.textoOpcional`).
    - Contraindicaciones normalizadas.
-5. **`actualizar(Long, EjercicioDTO)`**: actualiza **solo los campos que vienen**; un texto vacío borra ese dato. Controla el nombre único excluyendo al propio ejercicio.
-6. **`toDTO(Ejercicio)`** (`public static`): también lo usa el asistente de IA.
+5. **`actualizar(Long, EjercicioDTO)`**: actualiza **solo los campos que vienen**; un texto vacío borra ese dato. Controla el nombre único excluyendo al propio ejercicio. Si cambió la demostración y la anterior era un archivo subido al gimnasio, lo borra.
+6. **`eliminar(Long)`** (`@Transactional`): saca el ejercicio de las rutinas que lo usan (`deleteByEjercicio`), lo borra y borra su archivo subido, si tenía.
+7. **`guardarMedia(MultipartFile)`** / **`cargarMedia(nombre)`**: guarda una demostración subida (imagen, GIF o video, validada por `ArchivoService.guardarImagenOGif`) en `uploads/ejercicios` y devuelve `/api/ejercicios/media/<archivo>`; la sirve con una semana de caché, rechazando nombres con `/`, `\` o `..`.
+8. **`toDTO(Ejercicio)`** (`public static`): también lo usa el asistente de IA.
 
 #### Métodos privados
 - **`validarNombre`**, **`grupoMuscular`** (`valueOf` en mayúsculas dentro de `try/catch`).
@@ -170,15 +175,18 @@ flowchart TD
 
 ### 2.5. [`EjercicioController.java`](../../summit-backend/src/main/java/com/summit/backend/controller/EjercicioController.java)
 
-- **Ruta base**: `/api/ejercicios`. Consulta cualquier usuario del personal; alta y edición, ADMIN y PROFESOR (`SecurityConfig`).
+- **Ruta base**: `/api/ejercicios`. Consulta cualquier usuario del personal; alta, edición y borrado, ADMIN y PROFESOR (`SecurityConfig`). Las demostraciones subidas (`GET /media/**`) son públicas, para poder mostrarlas en un `<img>` o `<video>`.
 
 | Método y ruta | Lógica |
 | :--- | :--- |
 | `GET /` | Página del catálogo (`Pageable`: 20 por defecto y 50 como máximo, `spring.data.web.pageable.*`). El frontend pide `?size=50&sort=nombre&page=N` hasta la última página. |
 | `GET /grupo/{grupo}` | Ejercicios del grupo (`GrupoMuscular.valueOf` en mayúsculas). |
 | `GET /{id}` | Un ejercicio. |
-| `POST /` | Alta (`201`). El frontend también lo usa para crear un ejercicio con GIF que todavía no está en la base (09B, `cargarCatalogo`). |
-| `PUT /{id}` | Edición parcial. El frontend manda solo `{ urlMedia, svgTargetId }` para vincular el GIF a un ejercicio que no lo tenía. |
+| `POST /` | Alta (`201`) desde el editor de ejercicios. |
+| `PUT /{id}` | Edición parcial desde el editor. |
+| `DELETE /{id}` | Borra el ejercicio (y lo saca de las rutinas) (`204`). |
+| `POST /media` | Sube una demostración (`multipart`, parte `archivo`) → `{ urlMedia }` (`201`). |
+| `GET /media/{archivo}` | Sirve una demostración subida. |
 
 ---
 

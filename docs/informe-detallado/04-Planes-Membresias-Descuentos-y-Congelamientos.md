@@ -250,7 +250,7 @@ No tiene métodos propios (Lombok genera getters, setters y builder).
 #### Métodos
 1. **`listar()`**, **`buscarPorId(Long id)`** (404 si no existe).
 2. **`crear(Plan plan)`**: normaliza la frecuencia y guarda.
-3. **`actualizar(Long id, Plan planData)`**: actualización **parcial**: cada campo se cambia solo si viene (`if (... != null)`), incluido `activo` (permite reactivar). Para pasar a pase libre se envía `vecesPorSemana = 0`. Guarda el `precioAnterior` y, si el precio nuevo es distinto (`compareTo != 0`), llama a `debitoAutomaticoService.actualizarMontoDelPlan(id, precio)`: los socios con débito en ese plan pagan el precio nuevo desde el próximo cobro.
+3. **`actualizarConAviso(Long id, PlanRequestDTO planData)`** (antes `actualizar`): actualización **parcial**: cada campo se cambia solo si viene (`if (... != null)`), incluido `activo` (permite reactivar). Para pasar a pase libre se envía `vecesPorSemana = 0`. Guarda el `precioAnterior` y, si el precio nuevo es distinto (`compareTo != 0`), llama a `debitoAutomaticoService.actualizarMontoDelPlan(id, precio)`: los socios con débito en ese plan pagan el precio nuevo desde el próximo cobro. Devuelve un `PlanActualizado(plan, avisoDebitos)`: si alguna adhesión no tomó el precio nuevo en Mercado Pago, `PlanController` manda el aviso en el encabezado **`X-Aviso`** (el cuerpo sigue siendo el plan) y la pantalla de planes se lo muestra al admin.
 4. **`normalizarVecesPorSemana(Integer veces)`** (`private`): `null` o 0 → `null`; fuera de 1..7 → "Las veces por semana deben estar entre 1 y 7 (0 = pase libre)".
 5. **`desactivar(Long id)`**: `activo = false` (baja lógica).
 

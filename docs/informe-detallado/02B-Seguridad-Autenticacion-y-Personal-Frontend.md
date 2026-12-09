@@ -10,7 +10,7 @@ Este documento detalla las pantallas y servicios del frontend de **SUMMIT** que 
 
 1. **Ingreso**: [`Login.jsx`](../../summit-frontend/src/pages/Login.jsx) envía las credenciales a `POST /api/auth/login`. Con la respuesta, [`auth.js`](../../summit-frontend/src/services/auth.js) guarda el token en `localStorage.token` y los datos del usuario en `localStorage.user`. Si la contraseña es temporal, recuerda en memoria la que se acaba de escribir y lleva a `/cambiar-password`.
 
-2. **Sesión**: `ProtectedRoute` (`App.jsx`) usa `sesionVigente()`, que decodifica el token y mira su campo `exp`. `api.js` cierra la sesión ante un `401` y lleva a cambiar la contraseña ante un `403 CAMBIAR_PASSWORD`. El backend invalida el token si la cuenta se desactiva o la contraseña cambia.
+2. **Sesión**: `ProtectedRoute` (`App.jsx`) usa `sesionVigente()`, que decodifica el token y mira su campo `exp`. `api.js` cierra la sesión ante un `401` y lleva a cambiar la contraseña ante un `403 CAMBIAR_PASSWORD`. El backend invalida el token si la cuenta se desactiva, la contraseña cambia o se cierra la sesión ("Cerrar sesión" avisa al backend). Un aviso (`AvisoSesion.jsx`) anuncia 15 minutos antes que la sesión va a vencer, y cada ruta exige su rol también en el panel (`SoloRoles`, capítulo 01B). Después de 5 contraseñas equivocadas seguidas, el login de esa cuenta queda bloqueado 15 minutos (lo decide el backend y el panel muestra su mensaje).
 
 3. **Contraseñas** (todas usan [`FormCambiarPassword.jsx`](../../summit-frontend/src/cuenta/FormCambiarPassword.jsx), que revisa las mismas reglas que el backend, y [`cuenta.js`](../../summit-frontend/src/services/cuenta.js)):
    - **Temporal** → [`CambiarPassword.jsx`](../../summit-frontend/src/cuenta/CambiarPassword.jsx): elige una propia sin volver a escribir la temporal.
@@ -19,7 +19,7 @@ Este documento detalla las pantallas y servicios del frontend de **SUMMIT** que 
    - **Desde el panel** → el menú de la cuenta de `Navbar.jsx` abre un modal con el mismo formulario.
    - Las pantallas de la cuenta comparten el marco bordó de [`Marco.jsx`](../../summit-frontend/src/cuenta/Marco.jsx).
 
-4. **Equipo** (solo ADMIN): [`GestionPersonal.jsx`](../../summit-frontend/src/pages/GestionPersonal.jsx) reúne en pestañas [`AjustesEquipo.jsx`](../../summit-frontend/src/pages/AjustesEquipo.jsx) (alta, baja, reactivación y contraseña temporal con [`RestablecerPasswordModal.jsx`](../../summit-frontend/src/components/RestablecerPasswordModal.jsx)) y la asistencia del personal (capítulo 07B).
+4. **Equipo** (solo ADMIN): [`GestionPersonal.jsx`](../../summit-frontend/src/pages/GestionPersonal.jsx) reúne en pestañas [`AjustesEquipo.jsx`](../../summit-frontend/src/pages/AjustesEquipo.jsx) (alta, baja, reactivación, contraseña temporal con [`RestablecerPasswordModal.jsx`](../../summit-frontend/src/components/RestablecerPasswordModal.jsx) y el **alta facial de los profesores**, con la que marcan su entrada y salida por la cámara) y la asistencia del personal (capítulo 07B).
 
 ### Diagrama de Arquitectura y Relaciones del Módulo
 
@@ -86,7 +86,7 @@ flowchart TD
 3. **`recordarClaveDelLogin(clave)`** y **`tomarClaveDelLogin()`**: la contraseña temporal recién escrita queda en una variable del módulo (`claveDelLogin`), **solo en memoria** (nunca en `localStorage` ni en el historial). `tomar` la devuelve y la borra: se usa una sola vez.
 4. **`limpiarSesion()`**: borra `token` y `user`.
 5. **`sesionVigente()`**: `if (!token) return false`. Decodifica la parte central del JWT (Base64 URL → Base64 con `replace(/-/g, '+')` y `replace(/_/g, '/')`, luego `atob` y `JSON.parse`) y devuelve `true` si no tiene `exp` o si `exp` es posterior a ahora. Si no se puede leer, lo da por vencido (`catch → false`).
-6. **`cerrarSesion(motivo)`**: limpia la sesión y navega a `/login?sesion=<motivo>` o a `/login` (recarga completa: no quedan datos de la sesión anterior en memoria).
+6. **`cerrarSesion(motivo)`**: si queda un token, avisa al backend (`POST /api/auth/logout`, con `keepalive` para que salga aunque la página se vaya), así ese token y los anteriores dejan de servir; limpia la sesión y navega a `/login?sesion=<motivo>` o a `/login` (recarga completa: no quedan datos de la sesión anterior en memoria).
 
 ---
 
@@ -229,13 +229,13 @@ flowchart TD
 - La ayuda de la contraseña inicial avisa que al entrar por primera vez la persona elige una propia.
 
 #### Componente `AjustesEquipo`
-- **Estados**: `miembros` (`null` mientras carga), `error`, `modalAbierto`, `restableciendo` (miembro al que se le da una temporal).
+- **Estados**: `miembros` (`null` mientras carga), `error`, `modalAbierto`, `restableciendo` (miembro al que se le da una temporal), `facial` (el profesor del que se abrió el ingreso facial) y `hayFacial` (si el ingreso facial está prendido en este gimnasio, según `estadoCamara()`).
 - **`cargar()`** (`useCallback`): pide en paralelo (`Promise.all`) `/usuarios/rol/ADMIN`, `/usuarios/rol/RECEPCION` y `/usuarios/rol/PROFESOR`; si alguna falla lanza error. Une las tres listas (`flat()`) y las ordena por nombre con `localeCompare`.
-- **`cambiarEstado(m)`**: si está activo, pide confirmación ("No podrá iniciar sesión") y llama a `DELETE /usuarios/{id}` (baja lógica); si no, `PATCH /usuarios/{id}/activar`. Después recarga.
+- **`cambiarEstado(m)`**: si está activo, pide confirmación con la ventana propia (`confirmar`: "No podrá iniciar sesión", y si es un profesor con ingreso facial, "también se borran sus datos faciales") y llama a `DELETE /usuarios/{id}` (baja lógica); si no, `PATCH /usuarios/{id}/activar`. Después recarga.
 - **JSX**:
   - Botón "Nuevo miembro" solo si el usuario actual es ADMIN.
   - Tabla con las iniciales, el nombre (con "(vos)" en el propio), teléfono o DNI, el aviso "Con contraseña temporal" si todavía no eligió la suya, email, rol y estado con sus colores.
-  - Acciones solo para el ADMIN y nunca sobre sí mismo (`!esYo`): restablecer contraseña (`KeyRound`) y activar o desactivar (`Power`).
+  - Acciones solo para el ADMIN y nunca sobre sí mismo (`!esYo`): restablecer contraseña (`KeyRound`) y activar o desactivar (`Power`). En un profesor activo, con el ingreso facial prendido, el botón de la cara (`ScanFace`) abre una ventana con [`IngresoFacialSocio`](../../summit-frontend/src/components/socios/IngresoFacialSocio.jsx) en modo `profesor`: alta facial con consentimiento o borrado de sus datos faciales (capítulo 15).
 
 ---
 

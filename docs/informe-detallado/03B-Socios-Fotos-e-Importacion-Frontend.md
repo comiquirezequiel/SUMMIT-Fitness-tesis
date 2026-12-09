@@ -8,13 +8,13 @@ Este documento detalla las pantallas y componentes del frontend de **SUMMIT** qu
 
 ### Flujo Integral Backend + Frontend
 
-1. **Lista de socios** ([`Socios.jsx`](../../summit-frontend/src/pages/Socios.jsx), ruta `/socios`): pide `GET /api/socios` (la vista consolidada de cada socio, capítulo 03A), los planes y los débitos automáticos activos. Muestra indicadores, busca por nombre, DNI, email o teléfono, filtra por estado, pagina de a 15, exporta a CSV y abre tres ventanas: **cobro** (`CobroModal`, capítulo 05B), **ficha** y **edición**.
+1. **Lista de socios** ([`Socios.jsx`](../../summit-frontend/src/pages/Socios.jsx), ruta `/socios`): pide `GET /api/socios` (la vista consolidada de cada socio, capítulo 03A), los planes y los débitos automáticos activos. Muestra indicadores, busca por nombre, DNI, email (si tiene) o teléfono, filtra por estado, pagina de a 15, exporta a CSV y abre tres ventanas: **cobro** (`CobroModal`, capítulo 05B), **ficha** y **edición**.
 
-2. **Alta** ([`NuevoSocio.jsx`](../../summit-frontend/src/pages/NuevoSocio.jsx), ruta `/socios/nuevo`): un asistente de cuatro pasos (datos personales con la foto, contacto, apto médico con lectura por IA, y cobro). El último botón registra al socio y le cobra de una vez: `POST /api/socios`, luego el cobro (`POST /api/pagos`), el certificado y la foto. Una pantalla final muestra qué se guardó y qué falta.
+2. **Alta** ([`NuevoSocio.jsx`](../../summit-frontend/src/pages/NuevoSocio.jsx), ruta `/socios/nuevo`): **una sola pantalla** con foto, nombre completo, DNI, teléfono, género, observaciones y apto médico (con lectura por IA). "Registrar y pasar al cobro" guarda al socio (`POST /api/socios`), sube el certificado y la foto, y abre la ventana de cobro (`CobroModal`), donde se eligen el plan, el descuento y cómo paga; "Todavía no paga" lo deja registrado sin plan. Una pantalla final muestra qué se guardó y qué falta. El email ya no se pide (para los socios es opcional).
 
-3. **Ficha** ([`FichaSocioModal.jsx`](../../summit-frontend/src/components/socios/FichaSocioModal.jsx)): datos personales con la foto, membresía (con congelamiento y débito automático), certificados médicos (ver, analizar con IA, rechazar, volver a aprobar, cargar uno nuevo) y los últimos ingresos.
+3. **Ficha** ([`FichaSocioModal.jsx`](../../summit-frontend/src/components/socios/FichaSocioModal.jsx)): datos personales con la foto, membresía (con congelamiento, débito automático e **ingreso facial**: alta con consentimiento o borrado de los datos faciales, capítulo 15), certificados médicos (ver, analizar con IA, rechazar, volver a aprobar, cargar uno nuevo) y los últimos ingresos (con "Anulado" si recepción anuló alguno).
 
-4. **Foto**: [`CapturaFoto.jsx`](../../summit-frontend/src/components/socios/CapturaFoto.jsx) usa la cámara del navegador (o una imagen elegida), recorta un cuadrado de 480 px y lo entrega como JPG. [`fotos.js`](../../summit-frontend/src/services/fotos.js) la sube y la descarga con el token (no alcanza con un `<img src>`), y [`FotoSocio.jsx`](../../summit-frontend/src/components/socios/FotoSocio.jsx) la muestra recién cuando aparece en pantalla, con las iniciales mientras tanto.
+4. **Foto**: [`CapturaFoto.jsx`](../../summit-frontend/src/components/socios/CapturaFoto.jsx) usa la cámara del navegador (o una imagen elegida; si la cámara de recepción la está usando el programa del ingreso facial, se la pide prestada mientras la ventana está abierta), recorta un cuadrado de 480 px y lo entrega como JPG. [`fotos.js`](../../summit-frontend/src/services/fotos.js) la sube y la descarga con el token (no alcanza con un `<img src>`), y [`FotoSocio.jsx`](../../summit-frontend/src/components/socios/FotoSocio.jsx) la muestra recién cuando aparece en pantalla, con las iniciales mientras tanto.
 
 5. **Importación** ([`ImportarSocios.jsx`](../../summit-frontend/src/pages/ImportarSocios.jsx) + [`planilla.js`](../../summit-frontend/src/utils/planilla.js), solo ADMIN): lee el Excel o CSV **en el navegador**, reconoce las columnas por su título, muestra una vista previa con los problemas de cada fila y manda al backend solo las filas válidas.
 
@@ -26,7 +26,7 @@ Este documento detalla las pantallas y componentes del frontend de **SUMMIT** qu
 flowchart TD
     subgraph Pantallas ["Pantallas"]
         Lista["Socios.jsx\n(/socios)"]
-        Alta["NuevoSocio.jsx\n(4 pasos, registra y cobra)"]
+        Alta["NuevoSocio.jsx\n(una pantalla; registra y abre el cobro)"]
         Imp["ImportarSocios.jsx\n(vista previa + resultado)"]
         Estado["EstadoSocios.jsx\n(Membresías / Inactividad)"]
     end
@@ -130,49 +130,39 @@ flowchart TD
 ### 2.2. [`NuevoSocio.jsx`](../../summit-frontend/src/pages/NuevoSocio.jsx)
 
 - **Ruta**: `summit-frontend/src/pages/NuevoSocio.jsx`
-- **Propósito del archivo**: Alta de un socio en un asistente de cuatro pasos. El cobro va último: su botón registra al socio y le cobra de una vez.
-- **Relaciones**: `CapturaFoto`, `DetalleCobro`, `CobroModal`, `ComprobantePago`, `SelectorPlan`, `SelectorMetodo` y `OpcionAVerificar` (`OpcionesCobro.jsx`), `usePresupuesto`, `registrarCobro`, `listarDescuentos` (`membresias.js`), `subirFotoSocio`, `subirCertificado`, `validarArchivoApto` (`certificados.js`), `analizarArchivo` (`ia.js`) y los componentes del asistente de IA.
+- **Propósito del archivo**: Alta de un socio en **una sola pantalla**. El cobro no va acá: al registrar se abre la ventana de cobro (`CobroModal`) con el socio ya guardado.
+- **Relaciones**: `CapturaFoto`, `CobroModal` (con textos propios para el alta), `ComprobantePago`, `subirFotoSocio`, `subirCertificado`, `validarArchivoApto` (`certificados.js`), `analizarArchivo` y `useEstadoIa` (`ia.js`), los componentes del asistente de IA y `ErrorDeRed` / `esErrorDeConexion` (`api.js`).
 
-#### Constantes
-- `STEPS`: `['Datos Personales', 'Contacto y Acceso', 'Apto Médico', 'Cobro']`.
-- `FORM_INICIAL`: datos personales, contacto, cobro (`idPlan`, `sinCobro`, `idDescuento`, `bonificarMatricula`, `metodoPago: 'EFECTIVO'`, `comprobante`, `aVerificar`), apto (`archivoApto`, `fechaEmisionApto`, `patologias`, `resumenIa`, `aptoPendiente`), `observaciones` y `foto` (el JPG de `CapturaFoto`, que se sube después de crear al socio).
-
-#### Función `validarPaso(paso, form)`
-Devuelve `{ campo: mensaje }`:
-- **Paso 0**: nombre y apellido obligatorios; DNI de 7 a 15 dígitos (`/^\d{7,15}$/`); fecha de nacimiento anterior a hoy.
-- **Paso 1**: email con formato válido.
-- **Paso 2**: si se eligió un certificado, el archivo válido (`validarArchivoApto`) y la fecha de emisión obligatoria, no futura y de no más de 365 días.
-- **Paso 3**: un plan o "todavía no paga".
+#### Constantes y funciones del módulo
+- `FORM_INICIAL`: `nombreCompleto`, `dni`, `genero`, `telefono`, `observaciones`; el apto (`archivoApto`, `fechaEmisionApto`, `patologias`, `resumenIa`, `aptoPendiente`) y `foto` (el JPG de `CapturaFoto`, que se sube después de crear al socio). Ya no pide email, fecha de nacimiento, objetivo, domicilio ni ciudad.
+- **`validar(form)`**: devuelve `{ campo: mensaje }`: nombre y apellido (3 caracteres o más), DNI de 7 a 15 dígitos y, si se eligió un certificado, el archivo válido y la fecha de emisión obligatoria, no futura y de no más de 365 días.
+- **`subirOpcional(subir)`**: sube el certificado o la foto con el socio ya creado; si se corta la conexión devuelve `{ ok: false, error }` en vez de cortar el alta (reintentarla chocaría con "El DNI ya se encuentra registrado").
 
 #### Estados principales
-`step`, `form`, `errores`, `planes` (solo activos), `descuentos` (solo activos), `enviando`, `errorEnvio`, `resultado` (`{ socio, cobro, apto, foto }`), `cobrando` ("Cobrar ahora" en la pantalla final), los del asistente de IA (`estadoIa`, `analisisIa`, `analizandoIa`, `errorIa`), `sacandoFoto` y `urlFoto` (vista previa; la dirección `blob:` se libera al cambiar la foto).
+`form`, `errores`, `planes` (solo activos), `enviando`, `errorEnvio`, `resultado` (`{ socio, cobro, apto, foto }`: el socio ya quedó guardado), `cobrando` (la ventana de cobro abierta), `verResumen` (la pantalla final, después de cerrar esa ventana), los del asistente de IA (`estadoIa`, `analisisIa`, `analizandoIa`, `errorIa`), `sacandoFoto` y `urlFoto` (vista previa; la dirección `blob:` se libera al cambiar la foto).
 
 #### Funciones
-1. **`usePresupuesto(...)`**: con un plan elegido, el backend calcula el total del primer cobro como para un socio nuevo (plan − descuento + matrícula).
-2. **`elegirArchivoApto(archivo)`**: con otro archivo, lo que la IA leyó del anterior ya no vale: limpia el resumen y la lectura.
-3. **`leerCertificadoConIa()`**: manda el archivo y el DNI del paso 1 (para detectar un certificado de otra persona). No guarda nada: solo muestra la lectura.
-4. **`usarAnalisisIa()`**: copia la fecha, las patologías y el resumen al formulario; se pueden corregir antes de registrar.
-5. **`siguiente()` / `anterior()`**: valida el paso actual antes de avanzar.
-6. **`elegirPlan` / `elegirSinCobro`**: un plan o "todavía no paga", una cosa o la otra. **`elegirMetodo`**: en efectivo se borra el comprobante, y solo una transferencia o un QR pueden quedar "a verificar".
-7. **`cobroListo`**: hay plan, presupuesto calculado y sin errores.
-8. **`registrar()`** (`async`):
-   - Valida el paso 3; con plan, exige que el total ya esté calculado.
-   - **1.** `POST /socios` con el nombre armado como "Nombre Apellido". Si falla, muestra los `detalles` de validación.
-   - **2.** Si hay plan y el método no es tarjeta, `registrarCobro(...)` con `totalMostrado` (si un precio cambió mientras tanto, el backend responde 409). Un error del cobro no deshace el alta: queda en `cobro.error`.
-   - **3.** Si hay certificado, `subirCertificado(...)` (con `aptoPendiente`, queda pendiente de revisión por un profesor). **4.** Si hay foto, `subirFotoSocio(...)`.
-   - Guarda `resultado`; con tarjeta (`TARJETA_MP`) abre enseguida la ventana de cobro, donde se carga la tarjeta.
+1. **`elegirArchivoApto(archivo)`**: con otro archivo, lo que la IA leyó del anterior ya no vale: limpia el resumen y la lectura.
+2. **`leerCertificadoConIa()`**: manda el archivo y el DNI cargado (para detectar un certificado de otra persona). Con la lectura parcial ya muestra los datos críticos; el resto llega solo. No guarda nada.
+3. **`usarAnalisisIa()`**: copia la fecha, las patologías y el resumen al formulario. Si la lectura recomienda revisarlo o dice **NO APTO**, tilda "pendiente de revisión" para que lo vea un profesor (el alta no tiene la opción NO APTO).
+4. **`registrar()`** (`async`):
+   - Valida; **1.** `POST /socios` con DNI, nombre (espacios compactados), teléfono, género y observaciones. Si el servidor tarda demasiado, avisa que hay que **buscar el DNI** en la lista antes de reintentar (el socio pudo haber quedado creado). Si falla, muestra los `detalles` de validación.
+   - **2.** Si hay certificado, `subirCertificado(...)` (con `aptoPendiente`, queda pendiente de revisión). **3.** Si hay foto, `subirFotoSocio(...)`. Las dos con `subirOpcional`.
+   - **4.** Guarda `resultado` y abre la ventana de cobro.
+5. **`terminarCobro(pago)`**: cierra la ventana y pasa a la pantalla final (con el cobro, si se hizo).
+6. **`registrarOtro()`**: formulario vacío.
 
-#### Pantalla final (`if (resultado)`)
-- Un `Item` por cada parte, verde si quedó bien o ámbar si falta: datos guardados; cobro registrado (o "a verificar": la membresía empieza cuando un admin lo confirma) o "Sin cobrar" con el botón **Cobrar ahora**; certificado cargado o pendiente (sin apto vigente no puede ingresar, Ley 5397); foto guardada o pendiente.
+#### Ventana de cobro
+`CobroModal` con el título "Cobro de la membresía", el subtítulo "<nombre> ya quedó registrado. Elegí el plan que paga." y el botón **"Todavía no paga"**: ahí se eligen el plan, el descuento y cómo paga (capítulo 05B). Cerrarla sin cobrar deja al socio registrado sin plan.
+
+#### Pantalla final (`if (resultado && verResumen)`)
+- Un `Item` por cada parte, verde si quedó bien o ámbar si falta: datos guardados; cobro registrado (o "a verificar") o "Sin cobrar" con el botón para cobrar; certificado cargado (o pendiente de revisión) o no cargado; foto guardada o no.
 - Si se cobró, el comprobante (`ComprobantePago`) para entregarle al socio.
-- Botones "Ver lista de socios" y "Registrar otro socio" (vuelve al paso 0 con el formulario vacío).
+- Botones "Ver lista de socios" y "Registrar otro socio".
 
-#### Pasos en el JSX
-- **Paso 1**: foto opcional (sacar, sacar otra, quitar), nombre, apellido, DNI (solo dígitos al escribir), nacimiento, género y objetivo.
-- **Paso 2**: email, teléfono, domicilio, ciudad y observaciones.
-- **Paso 3**: aviso legal del apto, archivo (PDF o imagen, 5 MB), botón "Leer el certificado con IA" con su resultado, fecha de emisión, patologías y la casilla "Dejarlo pendiente para que lo revise un profesor" (el socio puede ingresar igual).
-- **Paso 4**: resumen del socio, `SelectorPlan` o "Todavía no paga", descuento habitual y, con plan, el `DetalleCobro` (con la opción de bonificar la matrícula), `SelectorMetodo` (con "Tarjeta MP" si está habilitada), número de comprobante y la opción "a verificar".
-- El botón final dice "Registrar sin cobrar", "Registrar y cobrar $ X" o "Registrar y cobrar" según el caso.
+#### JSX
+- Una sola tarjeta: foto opcional (sacar, sacar otra, quitar), nombre completo, DNI (solo dígitos al escribir), teléfono, género y observaciones; debajo, el apto médico: aviso legal, archivo (PDF o imagen, 5 MB), "Leer el certificado con IA" con su resultado, fecha de emisión, patologías y la casilla "Dejarlo pendiente para que lo revise un profesor" (el socio puede ingresar igual).
+- El botón **"Registrar y pasar al cobro"**.
 
 ---
 
@@ -200,10 +190,10 @@ Devuelve `{ campo: mensaje }`:
 8. **`idQueRige`**: el certificado que rige el ingreso, calculado igual que el backend: el de vencimiento más lejano entre los no rechazados (`filter` + `reduce`). Se marca "ACTUAL".
 
 #### Secciones del JSX
-- **Datos personales**: foto (con "Sacar/Cambiar foto" y "Quitar"), email, teléfono, nacimiento con la edad, género, domicilio, objetivo y observaciones.
-- **Membresía**: plan, vencimiento con los días, estado ("Congelada hasta...", "Al día" o "Vencida o sin plan"), descuento habitual, y los componentes `CongelamientoSocio` y `DebitoSocio`.
+- **Datos personales**: foto (con "Sacar/Cambiar foto" y "Quitar"), email (vacío si no tiene), teléfono, nacimiento con la edad, género, domicilio, objetivo y observaciones (los socios dados de alta con la pantalla nueva tienen solo los primeros).
+- **Membresía**: plan, vencimiento con los días, estado ("Congelada hasta...", "Al día" o "Vencida o sin plan"), descuento habitual, y los componentes `CongelamientoSocio`, `DebitoSocio` e [`IngresoFacialSocio`](../../summit-frontend/src/components/socios/IngresoFacialSocio.jsx) (alta facial con consentimiento, borrado de los datos faciales; capítulo 15).
 - **Certificados médicos**: un `CertificadoItem` por certificado, con sus fechas, la marca "ACTUAL", "PENDIENTE" (quién lo dejó pendiente y cuándo) o "RECHAZADO" (con motivo, quién y cuándo), las patologías, el resumen de la IA y los botones "Analizar con IA", "Ver archivo", "Corregir", "Aprobar", "Dejar pendiente", "Rechazar" o "Volver a aprobar" según el estado y el rol. El profesor, que abre la ficha solo para consultar, también puede revisar los certificados. Debajo, para ADMIN y RECEPCION, el formulario para cargar uno nuevo con la casilla "Dejarlo pendiente para que lo revise un profesor".
-- **Últimos ingresos**: fecha y hora, y "Permitido", el motivo del rechazo o "Por excepción" con quién la autorizó y por qué.
+- **Últimos ingresos**: fecha y hora, cómo entró (DNI o cámara), y "Permitido", el motivo del rechazo, "Por excepción" con quién la autorizó y por qué, o "Anulado".
 
 ---
 
@@ -216,7 +206,8 @@ Devuelve `{ campo: mensaje }`:
 - `habitualDesactivado`: el descuento que tiene puede haberse desactivado; igual se muestra como opción "(desactivado)" para poder dejarlo (el backend lo acepta si es el mismo).
 - **`ejecutar(accion)`**: envoltura común que maneja `procesando`, el error (con los `detalles` de validación) y `onGuardado`.
 - **`guardar(e)`**: `PUT /socios/{id}` con la fecha vacía como `null` y el descuento como número.
-- **`darDeBaja()`**: con confirmación ("No podrá ingresar al gimnasio"), `DELETE /socios/{id}`.
+- **`darDeBaja()`**: con confirmación ("No podrá ingresar al gimnasio"), `DELETE /socios/{id}`. Si el backend avisa que el débito automático se dio de baja solo en el sistema (sin credencial de Mercado Pago), muestra ese aviso.
+- El email es opcional: se puede dejar vacío.
 - **`reactivar()`**: `PATCH /socios/{id}/reactivar`.
 - El pie muestra "Reactivar socio" si está `CANCELADO` o "Dar de baja" si no.
 
@@ -301,7 +292,7 @@ Devuelve `{ campo: mensaje }`:
 
 #### JSX
 - Botón "Bajar planilla de ejemplo" (CSV con los títulos que entiende y una fila de muestra).
-- Explicación de las columnas obligatorias (nombre, DNI, email) y opcionales (incluidos **Plan** y **Vence**, que dejan al socio con su membresía sin cobro).
+- Explicación de las columnas obligatorias (nombre y DNI) y opcionales (el email también: si viene, tiene que ser válido) (incluidos **Plan** y **Vence**, que dejan al socio con su membresía sin cobro).
 - Después de importar, tres resúmenes: importados, ya estaban y con error (los del backend más los que no se mandaron).
 - Tabla con la fila, el socio, el contacto, la membresía y el estado: los problemas en rojo, el resultado con su mensaje y su aviso, o "Lista para importar".
 
@@ -323,9 +314,9 @@ Devuelve `{ campo: mensaje }`:
 5. **`fechaIso(valor)`**: `'AAAA-MM-DD'` a partir de una fecha de Excel (`Date`), `"31/12/2026"`, `"31-12-26"` o `"2026-12-31"`. Con año de 2 dígitos, más de 40 es 19xx y si no 20xx. Devuelve `null` si no es una fecha válida.
 6. **`sociosDePlanilla(filas)`**:
    - La primera fila con algún dato es la de títulos; busca el índice de cada campo.
-   - Si falta DNI, Email o el nombre (completo o nombre + apellido), devuelve `faltan`.
+   - Si falta el DNI o el nombre (completo o nombre + apellido), devuelve `faltan` (la columna Email es opcional).
    - Por cada fila con datos: `numero` (la fila en el archivo), nombre (completo o armado), DNI sin espacios, puntos ni guiones, email en minúsculas y las fechas convertidas.
-   - Arma `problemas`: falta el nombre, DNI inválido o faltante, email inválido o faltante, fechas que no se pudieron leer, DNI repetido en la planilla (con la fila donde apareció).
+   - Arma `problemas`: falta el nombre, DNI inválido o faltante, email inválido (si viene: es opcional), fechas que no se pudieron leer, DNI repetido en la planilla (con la fila donde apareció).
 
 ---
 

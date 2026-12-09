@@ -48,7 +48,7 @@ flowchart TD
         G["compilar.ps1"] -->|"npm ci & build + mvnw package\n(Verifica ausencia de properties locales)"| H["app\summit-backend.jar\n+ web\ (con retención de assets)"]
         H --> I["instalar-servicios.ps1"]
         I -->|"Descarga y verifica SHA-256\nShawl v1.9.0 + Caddy v2.11.7\n+ Asigna ACLs a NT SERVICE\*\n+ Instala el certificado raíz de Caddy"| J["Servicios Windows\nSUMMIT-Backend & SUMMIT-Web"]
-        J -->|"Hibernate ddl-auto=update\n(Crea/migra las 30 tablas)"| D
+        J -->|"Flyway V1..V11 + ddl-auto=update\n(Crea/migra las 34 tablas)"| D
         K["actualizar.ps1"] -->|"1. Compila en C:\SUMMIT\actualizacion\n2. Backup 'antes-de-actualizar'\n3. Guarda versión en versiones\anterior\n4. Switch-SummitVersion + Wait HTTP"| J
     end
 
@@ -121,12 +121,12 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `if ($valor -is [string] -or $valor -is [int])` (línea 44): Evalúa si el parámetro es texto o entero para agregarlo como par `-$clave` y su valor escapado con `ConvertTo-SummitArgumento`.
 - **Ejecución final**: Agrega `-Pausa` a `$lista` (para que la nueva ventana de consola que abre Windows con `-Verb RunAs` no se cierre sola al finalizar) e invoca `Start-Process -FilePath 'powershell.exe' -Verb RunAs`.
 
-##### 4. [`New-SummitConfigBase`](../../instalacion/comun.ps1#L54-L83)
+##### 4. [`New-SummitConfigBase`](../../instalacion/comun.ps1#L54-L86)
 - **Parámetros**:
   - `[string]$Raiz = 'C:\SUMMIT'`: Carpeta raíz a partir de la cual se calculan todas las subrutas por defecto.
 - **Propósito**: Devuelve un diccionario ordenado (`[ordered]@{...}`) con las 25 claves de configuración por defecto del sistema (`Raiz`, `MysqlBin`, `MysqlServidor`, `MysqlPuerto`, `MysqlServicio`, `Base`, `CarpetaUploads`, `CarpetaCopias`, `DiasRetencion`, `CopiasMinimas`, `DestinoExterno`, `DiasRetencionExterno`, `SieteZip`, `ArchivoSecretos`, `CarpetaRegistros`, `CarpetaRestauraciones`, `HorasAvisoCopia`, `EspacioMinimoGB`, `ServicioBackend`, `ServicioWeb`, `UrlBackend`, `UrlWeb`, `TareaCopia`, `UrlOllama`, `ModeloIa`). Sirve como base de valores predeterminados y como lista blanca de claves válidas al leer `summit.psd1`.
 
-##### 5. [`Get-SummitRutaConfig`](../../instalacion/comun.ps1#L85-L93)
+##### 5. [`Get-SummitRutaConfig`](../../instalacion/comun.ps1#L88-L96)
 - **Parámetros**:
   - `[string]$Ruta`: Ruta explícita pasada por parámetro `-Config` a un script.
 - **Variables locales**:
@@ -137,7 +137,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if (Test-Path -LiteralPath $junto) { return $junto }` (línea 91): Prioridad 3: si existe `..\config\summit.psd1` relativo a la carpeta del script, lo devuelve.
   - Si ninguna condición se cumple, retorna `'C:\SUMMIT\config\summit.psd1'`.
 
-##### 6. [`Read-SummitConfig`](../../instalacion/comun.ps1#L97-L134)
+##### 6. [`Read-SummitConfig`](../../instalacion/comun.ps1#L100-L137)
 - **Parámetros**:
   - `[string]$Ruta`: Ruta opcional al archivo `.psd1`.
   - `[switch]$Opcional`: Indica que si el archivo no existe no debe lanzar excepción sino devolver la configuración por defecto (usado por `doctor.ps1` y `restaurar-copia.ps1`).
@@ -160,14 +160,14 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `foreach ($clave in $datos.Keys)` (línea 125): Recorre cada clave escrita en `summit.psd1`.
     - `if (-not $cfg.Contains($clave))` (línea 126): Verifica si el usuario escribió una clave desconocida o con error de tipeo; emite un `Write-Warning` y hace `continue` para ignorarla sin romper la ejecución.
 
-##### 7. [`Assert-SummitNombreBase`](../../instalacion/comun.ps1#L136-L144)
+##### 7. [`Assert-SummitNombreBase`](../../instalacion/comun.ps1#L139-L147)
 - **Parámetros**:
   - `[string]$Nombre`: Nombre de la base de datos MySQL a validar.
 - **Estructuras de control**:
   - `if ($Nombre -notmatch '^[A-Za-z0-9_]{1,64}$')` (línea 138): Valida por expresión regular que el identificador solo contenga caracteres alfanuméricos ASCII y guiones bajos (1 a 64 caracteres). Sirve para prevenir inyección SQL en sentencias DDL (`CREATE DATABASE`, `DROP DATABASE`, `GRANT`) donde MySQL no admite parámetros preparados.
   - `if (@('mysql', 'sys', 'information_schema', 'performance_schema') -contains $Nombre.ToLowerInvariant())` (línea 141): Bloquea que por error se configure una base interna del motor MySQL como base de SUMMIT, evitando su destrucción durante una restauración.
 
-##### 8. [`Get-SummitReglasPrivadas`](../../instalacion/comun.ps1#L153-L161)
+##### 8. [`Get-SummitReglasPrivadas`](../../instalacion/comun.ps1#L156-L164)
 - **Parámetros**:
   - `[switch]$UsuarioActual`: Fuerza a incluir el SID del usuario actual en la lista de control de acceso.
   - `[string[]]$Extra = @()`: Cuentas adicionales a las que se les otorgará permiso `Modify`.
@@ -178,7 +178,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if ($UsuarioActual -or -not (Test-SummitAdministrador))` (línea 156): Agrega `FullControl` para el usuario actual si el script corre sin privilegios de administrador (de lo contrario, el propio proceso perdería acceso al archivo que acaba de crear) o si se pidió explícitamente `-UsuarioActual` (necesario cuando un proceso hijo como `mysql.exe` o `mysqldump.exe`, corriendo bajo el usuario actual, debe leer un archivo temporal `.cnf`).
   - `foreach ($cuenta in $Extra)` (línea 159): Agrega cada cuenta extra con permiso `Modify`.
 
-##### 9. [`Set-SummitAcl`](../../instalacion/comun.ps1#L166-L184)
+##### 9. [`Set-SummitAcl`](../../instalacion/comun.ps1#L169-L187)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$Ruta`: Ruta del archivo o directorio cuyos permisos NTFS se reemplazarán.
   - `[Parameter(Mandatory)][object[]]$Reglas`: Arreglo de tuplas `@(cuenta, permiso)`.
@@ -195,14 +195,14 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `if ($cuenta -match '^S-1-') { ... } else { ... }` (líneas 175–179): Si la cuenta empieza con `S-1-`, crea directamente un `SecurityIdentifier`; si es un nombre (como `NT SERVICE\SUMMIT-Backend`), lo traduce a SID mediante `NTAccount.Translate`.
   - `if ($esCarpeta) { [IO.Directory]::SetAccessControl(...) } else { [IO.File]::SetAccessControl(...) }` (línea 183): Aplica la ACL al directorio o archivo en disco.
 
-##### 10. [`New-SummitCarpetaPrivada`](../../instalacion/comun.ps1#L186-L190)
+##### 10. [`New-SummitCarpetaPrivada`](../../instalacion/comun.ps1#L189-L193)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$Ruta`: Ruta de la carpeta a crear y blindar.
   - `[switch]$UsuarioActual`: Pasa el switch a `Get-SummitReglasPrivadas`.
 - **Estructuras de control**:
   - `if (-not (Test-Path -LiteralPath $Ruta))` (línea 188): Crea el directorio si no existe antes de aplicarle la ACL privada con `Set-SummitAcl`.
 
-##### 11. [`Read-SummitSecretos`](../../instalacion/comun.ps1#L198-L218)
+##### 11. [`Read-SummitSecretos`](../../instalacion/comun.ps1#L201-L221)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$Ruta`: Ruta del archivo `secretos-copias.dat`.
 - **Variables locales**:
@@ -220,7 +220,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `[Array]::Clear($claro, 0, $claro.Length)` (línea 214): Borra de la memoria RAM el buffer de bytes descifrados inmediatamente después de convertirlo.
   - `foreach ($propiedad in ($json | ConvertFrom-Json).PSObject.Properties)` (línea 216): Convierte las propiedades del objeto JSON a un `[hashtable]` estándar de PowerShell.
 
-##### 12. [`Save-SummitSecretos`](../../instalacion/comun.ps1#L220-L234)
+##### 12. [`Save-SummitSecretos`](../../instalacion/comun.ps1#L223-L237)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$Ruta`: Ruta destino (`secretos-copias.dat`).
   - `[Parameter(Mandatory)][hashtable]$Secretos`: Hashtable con los secretos a persistir (`MysqlUsuario`, `MysqlClave`, `ClaveCifrado`).
@@ -234,7 +234,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if (-not (Test-Path -LiteralPath $carpeta))` (línea 223): Si la carpeta `config\` no existe, la crea como carpeta privada (`New-SummitCarpetaPrivada`).
   - **Secuencia de escritura segura (líneas 229–233)**: Primero crea `$temporal` vacío, le aplica `Set-SummitAcl` con permisos privados **antes** de escribir el contenido, luego escribe `$texto`, lo mueve atómicamente sobre `$Ruta` con `Move-Item -Force` y vuelve a asegurar la ACL sobre `$Ruta`.
 
-##### 13. [`ConvertFrom-SummitClaveSegura`](../../instalacion/comun.ps1#L236-L240)
+##### 13. [`ConvertFrom-SummitClaveSegura`](../../instalacion/comun.ps1#L239-L243)
 - **Parámetros**:
   - `[Parameter(Mandatory)][Security.SecureString]$Clave`: Objeto `SecureString` leído con `Read-Host -AsSecureString`.
 - **Variables locales**:
@@ -242,7 +242,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
 - **Estructuras de control**:
   - `try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($puntero) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($puntero) }` (línea 239): Extrae el string en texto claro y garantiza en el bloque `finally` que el buffer `BSTR` en memoria nativa sea sobrescrito con ceros y liberado (`ZeroFreeBSTR`), incluso si ocurre una excepción.
 
-##### 14. [`New-SummitClaveAnotable`](../../instalacion/comun.ps1#L243-L260)
+##### 14. [`New-SummitClaveAnotable`](../../instalacion/comun.ps1#L246-L263)
 - **Parámetros**:
   - `[int]$Grupos = 6`: Cantidad de bloques de 4 caracteres separados por guion (por defecto 6 grupos = 24 caracteres alfanuméricos, ~118 bits de entropía).
 - **Variables locales**:
@@ -256,7 +256,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `while ($grupo.Length -lt 4)` (línea 252): Extrae bytes aleatorios hasta completar 4 caracteres válidos por grupo.
       - `if ($byte[0] -lt (256 - (256 % $alfabeto.Length)))` (línea 255): Aplica *rejection sampling* (descarta bytes `>= 240`, ya que `256 % 30 = 16` y `256 - 16 = 240`) para eliminar el sesgo de módulo y garantizar que los 30 caracteres del alfabeto tengan exactamente la misma probabilidad matemática de salir.
 
-##### 15. [`New-SummitClaveInterna`](../../instalacion/comun.ps1#L263-L274)
+##### 15. [`New-SummitClaveInterna`](../../instalacion/comun.ps1#L266-L277)
 - **Parámetros**:
   - `[int]$Largo = 32`: Longitud de la contraseña generada.
 - **Variables locales**:
@@ -266,7 +266,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `while ($clave.Length -lt $Largo)` (línea 269): Genera caracteres hasta alcanzar `$Largo`.
     - `if ($byte[0] -lt (256 - (256 % $alfabeto.Length)))` (línea 271): Aplica *rejection sampling* (descarta bytes `>= 248`, pues `256 % 62 = 8`) para distribución uniforme perfecta.
 
-##### 16. [`Test-SummitClaveCifrado`](../../instalacion/comun.ps1#L276-L283)
+##### 16. [`Test-SummitClaveCifrado`](../../instalacion/comun.ps1#L279-L286)
 - **Parámetros**:
   - `[string]$Clave`: Contraseña de cifrado de copias a validar.
 - **Estructuras de control**:
@@ -276,7 +276,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if ($Clave -ne $Clave.Trim())` (línea 281): Rechaza espacios al inicio o al final para evitar errores invisibles al anotarla o copiarla.
   - Si pasa las 4 validaciones, retorna `$null`.
 
-##### 17. [`Start-SummitRegistro`](../../instalacion/comun.ps1#L289-L296)
+##### 17. [`Start-SummitRegistro`](../../instalacion/comun.ps1#L292-L299)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$Carpeta`: Directorio de logs (`C:\SUMMIT\logs`).
   - `[Parameter(Mandatory)][string]$Nombre`: Nombre del archivo (`copias.log`, `restauraciones.log`, `actualizaciones.log`).
@@ -284,7 +284,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if (-not (Test-Path -LiteralPath $Carpeta))` (línea 291): Crea la carpeta de logs si no existe.
   - `if ((Test-Path -LiteralPath $script:SummitArchivoRegistro) -and (Get-Item -LiteralPath $script:SummitArchivoRegistro).Length -gt 5MB)` (línea 293): Rotación automática de logs; si el archivo supera los 5 MB, lo mueve a `<Nombre>.anterior` para evitar que los registros llenen el disco con el paso de los años.
 
-##### 18. [`Write-SummitRegistro`](../../instalacion/comun.ps1#L298-L307)
+##### 18. [`Write-SummitRegistro`](../../instalacion/comun.ps1#L301-L310)
 - **Parámetros**:
   - `[Parameter(Mandatory)][AllowEmptyString()][string]$Mensaje`: Texto a registrar.
   - `[ValidateSet('INFO', 'OK', 'AVISO', 'ERROR')][string]$Nivel = 'INFO'`: Severidad del evento.
@@ -295,7 +295,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if ($script:SummitArchivoRegistro)` (línea 301): Si hay un archivo de log activo, agrega la línea en UTF-8 sin BOM dentro de un `try/catch` silencioso (para que un fallo circunstancial de disco o bloqueo del log no aborte una copia o restauración en curso).
   - `switch ($Nivel)` (línea 305): Asigna el color visual para `Write-Host`: `'OK'` -> `'Green'`, `'AVISO'` -> `'Yellow'`, `'ERROR'` -> `'Red'`.
 
-##### 19. [`ConvertTo-SummitArgumento`](../../instalacion/comun.ps1#L314-L331)
+##### 19. [`ConvertTo-SummitArgumento`](../../instalacion/comun.ps1#L317-L334)
 - **Parámetros**:
   - `[AllowEmptyString()][string]$Texto`: Argumento individual a escapar según las reglas de `CommandLineToArgvW` de Windows (C runtime).
 - **Variables locales**:
@@ -309,7 +309,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `if ($caracter -eq '"') { ... } else { ... }` (líneas 322–326): Si aparece una comilla interna, emite `2 * $barras + 1` barras seguidas de `"`; si es cualquier otro carácter, emite las `$barras` literales acumuladas seguidas del carácter, y reinicia `$barras = 0`.
   - Al salir del bucle (línea 329), duplica las `$barras` finales (`$barras * 2`) para que no escapen la comilla de cierre.
 
-##### 20. [`Set-SummitEntradaSinBom`](../../instalacion/comun.ps1#L336-L342)
+##### 20. [`Set-SummitEntradaSinBom`](../../instalacion/comun.ps1#L339-L345)
 - **Parámetros**: Ninguno.
 - **Variables locales**:
   - `$anterior`: Codificación original de `[Console]::InputEncoding`.
@@ -318,7 +318,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `try { [Console]::InputEncoding = $script:SummitUtf8SinBom } catch { }` (línea 339): Intenta reemplazar la codificación de entrada por UTF-8 sin BOM (en Windows PowerShell 5.1, cuando `RedirectStandardInput = $true`, `.NET` inicializa `Process.StandardInput` con `[Console]::InputEncoding` y escribe el preámbulo BOM al abrir el stream; si 7-Zip recibe esos 3 bytes invisibles antes de la contraseña, cifra el archivo con una clave corrompida imposible de abrir manualmente).
   - `if ([Console]::InputEncoding.GetPreamble().Length -ne 0) { throw 'SUMMIT_ENTRADA_CON_BOM' }` (línea 340): Si el entorno no tiene consola adjunta y no permitió cambiar `InputEncoding`, lanza el código centinela `'SUMMIT_ENTRADA_CON_BOM'` para que `Invoke-Summit7Zip` active su fallback seguro.
 
-##### 21. [`Invoke-SummitPrograma`](../../instalacion/comun.ps1#L346-L403)
+##### 21. [`Invoke-SummitPrograma`](../../instalacion/comun.ps1#L349-L406)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$Programa`: Ruta del ejecutable externo.
   - `[string[]]$Argumentos = @()`: Lista de argumentos.
@@ -344,7 +344,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `if (-not $proceso.WaitForExit($TiempoMaximoSegundos * 1000))` (línea 396): Si el proceso no termina a tiempo, lo mata con `$proceso.Kill()` y lanza excepción.
   - Retorna `[pscustomobject]@{ Codigo = $proceso.ExitCode; Salida = $salida.Result; Errores = $errores.Result }`.
 
-##### 22. [`New-SummitOpcionesMysql`](../../instalacion/comun.ps1#L407-L422)
+##### 22. [`New-SummitOpcionesMysql`](../../instalacion/comun.ps1#L410-L425)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$Carpeta`: Carpeta privada donde crear el archivo `.cnf`.
   - `[Parameter(Mandatory)][string]$Usuario`: Usuario de MySQL.
@@ -356,7 +356,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `$texto`: Bloque `[client]` con `user`, `password`, `host` y `port`.
 - **Propósito y seguridad**: Crea primero el archivo vacío, le aplica `Set-SummitAcl` con `Get-SummitReglasPrivadas -UsuarioActual` y recién después escribe la contraseña. De este modo, `mysql.exe` y `mysqldump.exe` reciben `--defaults-file=$ruta` y la contraseña jamás viaja en la línea de comandos del proceso (donde cualquier usuario local podría verla con `Get-CimInstance Win32_Process`).
 
-##### 23. [`Remove-SummitArchivo`](../../instalacion/comun.ps1#L424-L434)
+##### 23. [`Remove-SummitArchivo`](../../instalacion/comun.ps1#L427-L437)
 - **Parámetros**:
   - `[string]$Ruta`: Ruta del archivo sensible a eliminar (como el `.cnf` temporal).
 - **Variables locales**:
@@ -364,7 +364,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
 - **Estructuras de control**:
   - `if ($Ruta -and (Test-Path -LiteralPath $Ruta))` (línea 426): Si el archivo existe, dentro de un `try/catch` sobrescribe todo su contenido con un arreglo de bytes en cero (`New-Object byte[] $largo`) antes de invocar `Remove-Item -Force`, para que la contraseña no quede recuperable en los sectores del disco o en la MFT de NTFS.
 
-##### 24. [`Invoke-SummitMysql`](../../instalacion/comun.ps1#L438-L460)
+##### 24. [`Invoke-SummitMysql`](../../instalacion/comun.ps1#L441-L463)
 - **Parámetros**:
   - `[Parameter(Mandatory)][Collections.IDictionary]$Cfg`: Configuración de SUMMIT.
   - `[Parameter(Mandatory)][string]$Opciones`: Ruta del archivo `.cnf` creado con `New-SummitOpcionesMysql`.
@@ -382,24 +382,24 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if ($Sql)`, `if ($Base)`, `if ($ArchivoEntrada)`, `if ($SqlPorEntrada)` (líneas 449–453): Agregan condicionalmente los argumentos o fuentes de entrada según el modo de invocación.
   - `if ($r.Codigo -ne 0)` (línea 455): Si `mysql.exe` devuelve un código distinto de 0, lanza una excepción con el detalle del error de MySQL.
 
-##### 25. [`Get-SummitLineas`](../../instalacion/comun.ps1#L462-L465)
+##### 25. [`Get-SummitLineas`](../../instalacion/comun.ps1#L465-L468)
 - **Parámetros**:
   - `[AllowEmptyString()][string]$Texto`: Salida de texto multilínea.
 - **Propósito**: Divide el texto por saltos de línea (`\r?\n`) y filtra con `Where-Object { $_ -ne '' }` las líneas vacías, devolviendo siempre un arreglo `@(...)`.
 
-##### 26. [`Get-SummitTablas`](../../instalacion/comun.ps1#L467-L472)
+##### 26. [`Get-SummitTablas`](../../instalacion/comun.ps1#L470-L475)
 - **Parámetros**: `$Cfg`, `$Opciones`, `$Base`.
 - **Variables locales**:
   - `$sql`: Consulta a `information_schema.tables` filtrando `table_schema = '$Base'` y `table_type = 'BASE TABLE'` (excluyendo vistas) ordenada por `table_name`.
 - **Propósito**: Valida el nombre de la base con `Assert-SummitNombreBase` y devuelve el listado ordenado de todas las tablas físicas del esquema.
 
-##### 27. [`Test-SummitBaseExiste`](../../instalacion/comun.ps1#L474-L479)
+##### 27. [`Test-SummitBaseExiste`](../../instalacion/comun.ps1#L477-L482)
 - **Parámetros**: `$Cfg`, `$Opciones`, `$Base`.
 - **Variables locales**:
   - `$sql`: `SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '$Base'`.
 - **Propósito**: Devuelve `$true` si el esquema existe en el servidor MySQL o `$false` si no existe.
 
-##### 28. [`Get-SummitConteos`](../../instalacion/comun.ps1#L482-L494)
+##### 28. [`Get-SummitConteos`](../../instalacion/comun.ps1#L485-L497)
 - **Parámetros**: `$Cfg`, `$Opciones`, `[string]$Base`, `[string[]]$Tablas`.
 - **Variables locales**:
   - `$resultado`: Diccionario ordenado `@{ nombreTabla = cantidadFilas }`.
@@ -410,7 +410,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `foreach ($tabla in $Tablas)` (línea 486): Construye una consulta `SELECT 'tabla', COUNT(*)` por cada tabla, escapando comillas simples y backticks, para unirlas todas con `UNION ALL` en una única llamada a `mysql.exe` (obteniendo el conteo exacto de InnoDB y no la estimación aproximada de `information_schema.tables.table_rows`).
   - `foreach ($linea in ...)` (línea 489): Separa cada fila por tabulación (`\t`) y guarda el conteo convertido a `[long]`.
 
-##### 29. [`Get-SummitChecksums`](../../instalacion/comun.ps1#L498-L510)
+##### 29. [`Get-SummitChecksums`](../../instalacion/comun.ps1#L501-L513)
 - **Parámetros**: `$Cfg`, `$Opciones`, `[string]$Base`, `[string[]]$Tablas`.
 - **Variables locales**:
   - `$resultado`: Diccionario ordenado `@{ nombreTabla = checksum }`.
@@ -421,7 +421,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `foreach ($linea in ...)` (línea 502): Ejecuta una sola sentencia `CHECKSUM TABLE $lista` y recorre cada fila devuelta.
     - `if ($nombre.StartsWith("$Base."))` (línea 506): Quita el prefijo `<Base>.` que devuelve MySQL en la primera columna de `CHECKSUM TABLE` para que las claves del diccionario sean solo el nombre de la tabla y puedan compararse entre bases con distinto nombre (por ejemplo, `summit_fitness_db` contra `summit_restauracion_20261025_230000`).
 
-##### 30. [`Get-Summit7Zip`](../../instalacion/comun.ps1#L516-L521)
+##### 30. [`Get-Summit7Zip`](../../instalacion/comun.ps1#L519-L524)
 - **Parámetros**: `[Collections.IDictionary]$Cfg`.
 - **Variables locales**:
   - `$candidatos`: Rutas posibles de `7z.exe` (`$Cfg.SieteZip`, `C:\Program Files\7-Zip\7z.exe` y `C:\Program Files (x86)\7-Zip\7z.exe`).
@@ -429,7 +429,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
 - **Estructuras de control**:
   - `foreach ($ruta in $candidatos) { if (Test-Path -LiteralPath $ruta) { return $ruta } }` (línea 519): Devuelve la primera ruta existente; si ninguna existe, lanza una excepción con el comando exacto de `winget` para instalar 7-Zip.
 
-##### 31. [`Invoke-Summit7Zip`](../../instalacion/comun.ps1#L526-L542)
+##### 31. [`Invoke-Summit7Zip`](../../instalacion/comun.ps1#L529-L545)
 - **Parámetros**:
   - `[Parameter(Mandatory)][string]$SieteZip`: Ruta de `7z.exe`.
   - `[Parameter(Mandatory)][string[]]$Argumentos`: Argumentos para 7-Zip (el primero es el comando `a`, `t` o `x`).
@@ -442,26 +442,26 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `try { return Invoke-SummitPrograma ... -Entrada ($Clave + "`n") ... } catch { ... }` (líneas 534–541): Intenta ejecutar 7-Zip enviando la contraseña por `stdin` (para que no aparezca en la línea de comandos del proceso).
     - `if ($_.Exception.Message -ne 'SUMMIT_ENTRADA_CON_BOM') { throw }` (línea 537): Si la excepción es cualquier otra distinta de la imposibilidad de quitar el BOM de consola, la relanza. Si es `'SUMMIT_ENTRADA_CON_BOM'`, registra un aviso y ejecuta 7-Zip pasando `-p$Clave` por argumento como último recurso.
 
-##### 32. [`Get-SummitMensaje7Zip`](../../instalacion/comun.ps1#L544-L551)
+##### 32. [`Get-SummitMensaje7Zip`](../../instalacion/comun.ps1#L547-L554)
 - **Parámetros**: `$Resultado` (objeto devuelto por `Invoke-Summit7Zip`).
 - **Variables locales**: `$texto`, `$lineas`.
 - **Estructuras de control**:
   - `if ($texto -match 'Wrong password')` (línea 547): Traduce el mensaje técnico en inglés de 7-Zip a `'la clave de cifrado no es la correcta'`.
   - `if ($lineas.Count -gt 0)` (línea 549): Si hay líneas con palabras clave de error (`ERROR|WARNING|Cannot|Can not|No files`), devuelve las primeras 5 unidas por `' | '`; si no, devuelve el código numérico de salida.
 
-##### 33. [`Format-SummitTamano`](../../instalacion/comun.ps1#L557-L563)
+##### 33. [`Format-SummitTamano`](../../instalacion/comun.ps1#L560-L566)
 - **Parámetros**: `[double]$Bytes`.
 - **Estructuras de control**:
   - Tres `if` sucesivos (`$Bytes -ge 1GB`, `$Bytes -ge 1MB`, `$Bytes -ge 1KB`) que formatean un número de bytes en `GB`, `MB`, `KB` o `bytes` legibles por humanos.
 
-##### 34. [`Get-SummitEspacioLibre`](../../instalacion/comun.ps1#L565-L570)
+##### 34. [`Get-SummitEspacioLibre`](../../instalacion/comun.ps1#L568-L573)
 - **Parámetros**: `[string]$Ruta`.
 - **Variables locales**: `$raiz` (letra de unidad extraída con `GetPathRoot`).
 - **Estructuras de control**:
   - `if (-not $raiz -or -not (Test-Path -LiteralPath $raiz)) { return $null }` (línea 568): Si la unidad no está montada, devuelve `$null`.
   - `try { return (New-Object IO.DriveInfo($raiz)).AvailableFreeSpace } catch { return $null }` (línea 569): Obtiene los bytes disponibles para el usuario actual en esa unidad.
 
-##### 35. [`Get-SummitFechaCopia`](../../instalacion/comun.ps1#L574-L582)
+##### 35. [`Get-SummitFechaCopia`](../../instalacion/comun.ps1#L577-L585)
 - **Parámetros**: `[string]$Nombre` (nombre del archivo `.7z`).
 - **Variables locales**: `$segundos`.
 - **Estructuras de control**:
@@ -469,7 +469,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `if ($Matches[6]) { $segundos = [int]$Matches[6] }` (línea 578): Si el nombre incluye segundos, los toma; si no, usa 0.
     - `try { return [datetime]::new(...) } catch { return $null }` (línea 579): Construye el objeto `[datetime]`; si los números no forman una fecha válida en el calendario, devuelve `$null`.
 
-##### 36. [`Get-SummitCopias`](../../instalacion/comun.ps1#L584-L592)
+##### 36. [`Get-SummitCopias`](../../instalacion/comun.ps1#L587-L595)
 - **Parámetros**: `[string]$Carpeta`.
 - **Variables locales**: `$copias`, `$archivo`, `$fecha`.
 - **Estructuras de control**:
@@ -477,24 +477,24 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `foreach ($archivo in ...)` (línea 587): Recorre los archivos `summit-copia-*.7z` de la carpeta.
     - `if ($fecha)` (línea 589): Solo incluye los archivos cuyo nombre tenga una fecha válida según `Get-SummitFechaCopia`, y los devuelve ordenados de más nuevo a más viejo (`Sort-Object Fecha -Descending`).
 
-##### 37. [`Get-SummitHash`](../../instalacion/comun.ps1#L594-L597)
+##### 37. [`Get-SummitHash`](../../instalacion/comun.ps1#L597-L600)
 - **Parámetros**: `[string]$Ruta`.
 - **Propósito**: Calcula el hash SHA-256 del archivo en minúsculas usando `Get-FileHash -Algorithm SHA256`.
 
-##### 38. [`Test-SummitVolcadoCompleto`](../../instalacion/comun.ps1#L600-L613)
+##### 38. [`Test-SummitVolcadoCompleto`](../../instalacion/comun.ps1#L603-L616)
 - **Parámetros**: `[string]$Ruta` (ruta del archivo `.sql` generado por `mysqldump`).
 - **Variables locales**: `$archivo` (`FileStream`), `$largo` (mínimo entre 400 bytes y el tamaño del archivo), `$bytes`.
 - **Estructuras de control**:
   - `try { ... } finally { $archivo.Dispose() }` (líneas 603–612): Abre el archivo, verifica `if ($largo -le 0) { return $false }`, posiciona el puntero a 400 bytes del final (`Seek(-$largo, [IO.SeekOrigin]::End)`) y comprueba que contenga la firma `-- Dump completed` que `mysqldump` escribe únicamente cuando el volcado finalizó de punta a punta sin truncarse.
 
-##### 39. [`Get-SummitPropiedad`](../../instalacion/comun.ps1#L619-L626)
+##### 39. [`Get-SummitPropiedad`](../../instalacion/comun.ps1#L622-L629)
 - **Parámetros**: `[Parameter(Mandatory)][string]$Ruta`, `[Parameter(Mandatory)][string]$Nombre`.
 - **Variables locales**: `$linea`.
 - **Estructuras de control**:
   - `if (-not (Test-Path -LiteralPath $Ruta)) { return $null }` (línea 621): Si el archivo `.properties` no existe, devuelve `$null`.
   - `foreach ($linea in ...)` (línea 622): Recorre las líneas buscando con regex una clave no comentada (`^\s*<Nombre>\s*[=:]\s*(.*)$`) y devuelve su valor sin espacios alrededor.
 
-##### 40. [`Set-SummitPropiedad`](../../instalacion/comun.ps1#L630-L641)
+##### 40. [`Set-SummitPropiedad`](../../instalacion/comun.ps1#L633-L644)
 - **Parámetros**: `$Ruta`, `$Nombre`, `[AllowEmptyString()][string]$Valor`.
 - **Variables locales**: `$lineas` (`List[string]`), `$patron`, `$cambiada`, `$i`.
 - **Estructuras de control**:
@@ -502,7 +502,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `for ($i = 0; $i -lt $lineas.Count; $i++)` (línea 636): Busca la línea que define la propiedad `$Nombre`; `if ($lineas[$i] -match $patron)` la reemplaza in-place preservando todos los comentarios y el orden del archivo, marca `$cambiada = $true` y hace `break`.
   - `if (-not $cambiada)` (línea 639): Si la propiedad no existía en el archivo, la agrega al final y guarda todo en UTF-8 sin BOM.
 
-##### 41. [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L645-L670)
+##### 41. [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L648-L673)
 - **Parámetros**: `[Parameter(Mandatory)][string]$Ruta`, `[Parameter(Mandatory)][string]$Raiz`.
 - **Variables locales**: `$adminNueva`, `$carpeta`, `$plantilla`, `$texto`, `$raizBarras`, `$bytes`.
 - **Estructuras de control**:
@@ -511,14 +511,14 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
   - `if (-not (Get-SummitPropiedad -Ruta $Ruta -Nombre 'JWT_SECRET'))` (línea 660): Si `JWT_SECRET` está vacío, genera 64 bytes criptográficamente aleatorios y los guarda codificados en Base64.
   - `if (-not (Get-SummitPropiedad -Ruta $Ruta -Nombre 'ADMIN_PASSWORD'))` (línea 665): Si `ADMIN_PASSWORD` está vacío, genera una contraseña aleatoria de 12 caracteres con `New-SummitClaveInterna`, la guarda en el archivo y la devuelve en `$adminNueva` para que el instalador la muestre una única vez en pantalla.
 
-##### 42. [`Update-SummitEntorno`](../../instalacion/comun.ps1#L677-L684)
+##### 42. [`Update-SummitEntorno`](../../instalacion/comun.ps1#L708-L715)
 - **Parámetros**: Ninguno.
 - **Variables locales**: `$javaHome`.
 - **Estructuras de control**:
   - Actualiza `$env:Path` leyendo las variables de entorno de `Machine` y `User` desde el Registro de Windows (para que una ventana de PowerShell abierta antes de correr `winget install` encuentre los programas recién instalados).
   - `if (-not $env:JAVA_HOME)` (línea 679): Si el proceso actual no tiene `JAVA_HOME`, lo busca primero en el ámbito `Machine` y luego (`if (-not $javaHome)`) en `User`, y si existe (`if ($javaHome)`) lo asigna a `$env:JAVA_HOME`.
 
-##### 43. [`Get-SummitJava`](../../instalacion/comun.ps1#L687-L703)
+##### 43. [`Get-SummitJava`](../../instalacion/comun.ps1#L718-L734)
 - **Parámetros**: `[string]$Ruta` (ruta opcional de `java.exe`).
 - **Variables locales**: `$candidatos`, `$ambito`, `$javaHome`, `$comando`, `$candidato`, `$r`.
 - **Estructuras de control**:
@@ -529,7 +529,7 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `if (-not (Test-Path -LiteralPath $candidato)) { continue }` (línea 698): Descarta rutas inexistentes.
     - `if (($r.Errores + $r.Salida) -match 'version "(\d+)' -and [int]$Matches[1] -ge 21)` (línea 700): Ejecuta `java -version` y verifica que la versión mayor sea 21 o superior; si cumple, devuelve su ruta absoluta resuelta. Si ninguno cumple, lanza excepción indicando instalar Temurin 21 con `winget`.
 
-##### 44. [`Copy-SummitWeb`](../../instalacion/comun.ps1#L707-L724)
+##### 44. [`Copy-SummitWeb`](../../instalacion/comun.ps1#L738-L755)
 - **Parámetros**: `[Parameter(Mandatory)][string]$Origen`, `[Parameter(Mandatory)][string]$Destino`, `[int]$DiasAssetsViejos = 30`.
 - **Variables locales**: `$r`, `$nuevos` (hashtable con rutas relativas del build nuevo), `$limite` (fecha actual menos 30 días), `$archivo`, `$relativo`.
 - **Estructuras de control**:
@@ -541,20 +541,27 @@ Es la librería central de funciones compartidas de SUMMIT para Windows PowerShe
     - `if ($nuevos.ContainsKey($relativo)) { continue }` (línea 720): Si el archivo pertenece a la versión nueva, lo conserva.
     - `if ($relativo.StartsWith('assets\') -and $archivo.LastWriteTime -gt $limite) { continue }` (línea 721): Si es un bundle hasheado dentro de `assets\` y tiene menos de `$DiasAssetsViejos` (30 días), también lo conserva para que cualquier pestaña que haya quedado abierta en un navegador antes de actualizar pueda seguir cargando chunks diferidos sin dar error 404. Todo archivo viejo fuera de esa regla se elimina con `Remove-Item`.
 
-##### 45. [`Get-SummitIps`](../../instalacion/comun.ps1#L728-L730)
+##### 45. [`Get-SummitIps`](../../instalacion/comun.ps1#L759-L761)
 - **Parámetros**: Ninguno.
 - **Propósito**: Devuelve las direcciones IPv4 de la PC en la red (`[Net.Dns]::GetHostAddresses($env:COMPUTERNAME)`), sin la de loopback (`127.*`) ni la que Windows se asigna sola cuando no hay red (`169.254.*`). La usan `preparar-pc.ps1` (para poner en el `Caddyfile` una dirección HTTPS por cada IP) e `instalar-servicios.ps1` (para mostrar cómo entrar desde las otras PC).
 
-##### 46. [`Get-SummitRespuestaHttp`](../../instalacion/comun.ps1#L732-L746)
+##### 46. [`Get-SummitRespuestaHttp`](../../instalacion/comun.ps1#L763-L777)
 - **Parámetros**: `[Parameter(Mandatory)][string]$Url`, `[int]$Segundos = 5`.
 - **Variables locales**: `$r`, `$respuesta`.
 - **Estructuras de control**:
   - Antes de pedir, agrega **TLS 1.2** a `[Net.ServicePointManager]::SecurityProtocol` (línea 735): Caddy exige TLS 1.2 o más nuevo y Windows PowerShell 5.1 puede no tenerlo habilitado por defecto.
   - `try { ... } catch [System.Net.WebException] { ... } catch { ... }` (líneas 736–745): Hace una petición HTTP con `Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0`. En PowerShell 5.1, respuestas como `401 Unauthorized` o `403 Forbidden` lanzan `WebException`; el primer bloque `catch` verifica `if ($respuesta)` para extraer el `StatusCode` HTTP y devolver `Responde = $true` (ya que recibir un 401/403 confirma que el servidor HTTP está vivo y respondiendo). Si no hubo respuesta TCP/HTTP, devuelve `Responde = $false` y el mensaje de error.
 
-##### 47. [`Write-SummitJson`](../../instalacion/comun.ps1#L748-L751) y [`Read-SummitJson`](../../instalacion/comun.ps1#L753-L756)
+##### 47. [`Write-SummitJson`](../../instalacion/comun.ps1#L779-L782) y [`Read-SummitJson`](../../instalacion/comun.ps1#L784-L787)
 - **`Write-SummitJson`**: Recibe `$Ruta` y `$Objeto`, lo serializa con `ConvertTo-Json -Depth 8` y lo guarda en disco usando `$script:SummitUtf8SinBom`.
 - **`Read-SummitJson`**: Recibe `$Ruta`, lee el archivo como UTF-8 y lo deserializa con `ConvertFrom-Json`.
+
+##### 48. [`Get-SummitRutaConfigApp`](../../instalacion/comun.ps1#L680-L683)
+- **Propósito**: Devuelve la ruta de la configuración privada del backend (`app\config\application.properties`), donde están `FACIAL_TOKEN` y `FACIAL_CLAVE`. La usan `instalar-facial.ps1`, `copia-de-seguridad.ps1`, `restaurar-copia.ps1` y `doctor.ps1`.
+
+##### 49. [`Initialize-SummitClavesFaciales`](../../instalacion/comun.ps1#L688-L701)
+- **Propósito**: Genera las claves del ingreso facial si faltan: `FACIAL_TOKEN` y `FACIAL_CLAVE`, 32 bytes al azar (`RandomNumberGenerator`) en base64 cada una. **Nunca cambia una que ya existe** (los vectores guardados quedarían ilegibles).
+- **Retorno**: `@{ Token; Nuevas }` (`Nuevas` = si generó alguna: hay que reiniciar el backend). Falla si todavía no existe `application.properties` (primero `preparar-pc.ps1`).
 
 ---
 
@@ -595,13 +602,13 @@ Es la plantilla del archivo de configuración general de los scripts de SUMMIT. 
 ### 2.3. [`instalacion/plantillas/application.properties`](../../instalacion/plantillas/application.properties)
 
 #### Propósito e Interacciones
-Es la plantilla de configuración privada de producción para Spring Boot. [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L645-L670) (invocada desde [`preparar-pc.ps1`](../../instalacion/preparar-pc.ps1) y [`crear-usuarios-mysql.ps1`](../../instalacion/crear-usuarios-mysql.ps1)) la copia a `C:\SUMMIT\app\config\application.properties` con permisos NTFS exclusivos para `SYSTEM`, `Administradores` y `NT SERVICE\SUMMIT-Backend`. Como el servicio `SUMMIT-Backend` arranca con directorio de trabajo `C:\SUMMIT\app`, Spring Boot carga automáticamente `config/application.properties` con mayor prioridad que el `application.properties` empaquetado dentro del `.jar`.
+Es la plantilla de configuración privada de producción para Spring Boot. [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L648-L673) (invocada desde [`preparar-pc.ps1`](../../instalacion/preparar-pc.ps1) y [`crear-usuarios-mysql.ps1`](../../instalacion/crear-usuarios-mysql.ps1)) la copia a `C:\SUMMIT\app\config\application.properties` con permisos NTFS exclusivos para `SYSTEM`, `Administradores` y `NT SERVICE\SUMMIT-Backend`. Como el servicio `SUMMIT-Backend` arranca con directorio de trabajo `C:\SUMMIT\app`, Spring Boot carga automáticamente `config/application.properties` con mayor prioridad que el `application.properties` empaquetado dentro del `.jar`.
 
 #### Claves y Propiedades
 - `DB_USERNAME=summit_app`: Usuario de MySQL con privilegios mínimos que utiliza el backend para conectarse a `summit_fitness_db`.
 - `DB_PASSWORD=`: Contraseña del usuario `summit_app`, completada automáticamente con una clave aleatoria de 32 caracteres por [`crear-usuarios-mysql.ps1`](../../instalacion/crear-usuarios-mysql.ps1).
-- `JWT_SECRET=`: Clave secreta con la que el backend firma y verifica los tokens JWT de sesión; [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L660-L664) la rellena con 64 bytes aleatorios en Base64.
-- `ADMIN_PASSWORD=`: Contraseña inicial para el usuario `admin@summit.com` cuando la base de datos se inicializa por primera vez (`DataSeeder.crearAdminInicial`); [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L665-L668) la rellena con 12 caracteres aleatorios y el sistema obliga a cambiarla en el primer inicio de sesión.
+- `JWT_SECRET=`: Clave secreta con la que el backend firma y verifica los tokens JWT de sesión; [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L648-L673) la rellena con 64 bytes aleatorios en Base64.
+- `ADMIN_PASSWORD=`: Contraseña inicial para el usuario `admin@summit.com` cuando la base de datos se inicializa por primera vez (`DataSeeder.crearAdminInicial`); [`Initialize-SummitConfigApp`](../../instalacion/comun.ps1#L648-L673) la rellena con 12 caracteres aleatorios y el sistema obliga a cambiarla en el primer inicio de sesión.
 - `server.address=127.0.0.1`: Hace que Tomcat escuche únicamente en la interfaz loopback local, impidiendo que otras PCs de la red se conecten directo al puerto 8080 salteándose a Caddy.
 - `server.port=8080`: Puerto TCP local del backend.
 - `summit.uploads.dir=C:/SUMMIT/datos/uploads`: Ruta donde el backend lee y guarda las fotos de socios y certificados médicos (debe coincidir con `CarpetaUploads` de `summit.psd1`).
@@ -630,10 +637,11 @@ Es la plantilla de configuración del servidor web y proxy inverso **Caddy** (se
    - `servers { trusted_proxies static 127.0.0.1/32 ::1/128 }`: Solo confía en encabezados `X-Forwarded-*` cuando provienen de un proceso local en la misma máquina.
 2. **Snippet reutilizable `(summit)` (líneas 23–62)**:
    - `encode zstd gzip`: Comprime las respuestas HTTP con Zstandard o Gzip.
-   - `header { ... }`: Aplica cabeceras de seguridad HTTP (`X-Content-Type-Options nosniff`, `Referrer-Policy strict-origin-when-cross-origin`, `X-Frame-Options DENY`) y elimina la cabecera identificatoria `Server` (`-Server`).
+   - `header { ... }`: Aplica cabeceras de seguridad HTTP (`X-Content-Type-Options nosniff`, `Referrer-Policy strict-origin-when-cross-origin`, `X-Frame-Options DENY`, **`Strict-Transport-Security "max-age=31536000"`**: el navegador recuerda un año que el panel va siempre por HTTPS) y elimina la cabecera identificatoria `Server` (`-Server`). La **política de seguridad de contenido** va en modo informe (`Content-Security-Policy-Report-Only`: solo el propio sitio y lo necesario de Mercado Pago): el comentario explica cómo pasarla a obligatoria después de revisar que la consola no muestre avisos.
+   - **Matcher `@demostraciones`**: los videos y miniaturas de los ejercicios (`/ejercicios/*`, `/gym-exercises/*`) se guardan **una semana** en el navegador (`Cache-Control "public, max-age=604800"`): no llevan código en el nombre pero casi no cambian.
    - `root * {$SUMMIT_WEB:C:/SUMMIT/web}`: Define la carpeta raíz de los archivos estáticos compilados del frontend.
    - **Matcher `@inmutables` (líneas 35–39)**: Evalúa dos condiciones simultáneas: que la ruta coincida con `path /assets/*` y que el archivo exista físicamente en disco (`file`). Si ambas se cumplen, aplica `header @inmutables Cache-Control "public, max-age=31536000, immutable"` para que el navegador cachee durante 1 año los bundles con hash de Vite.
-   - **Matcher `@revisar` (líneas 42–43)**: Evalúa `not path /assets/* /api/*` (todo lo que sea `index.html`, `sw.js`, `manifest.webmanifest`, íconos, excluyendo assets inmutables y excluyendo `/api/*`). Les aplica `Cache-Control "no-cache"` para que el navegador valide siempre con el servidor si hay una versión nueva desplegada.
+   - **Matcher `@revisar`**: Evalúa `not path /assets/* /api/* /ejercicios/* /gym-exercises/*` (todo lo que sea `index.html`, `sw.js`, `manifest.webmanifest`, íconos, excluyendo assets inmutables y excluyendo `/api/*`). Les aplica `Cache-Control "no-cache"` para que el navegador valide siempre con el servidor si hay una versión nueva desplegada.
    - **Bloque `handle /api/*` (líneas 46–52)**: Redirige todas las llamadas a `/api/*` mediante `reverse_proxy {$SUMMIT_BACKEND:127.0.0.1:8080}`, inyectando `header_up X-Forwarded-Port {http.request.port}` para que el filtro CORS de Spring Boot conozca el puerto real en que escuchó Caddy.
    - **Bloque `handle /assets/*` (líneas 54–56)**: Sirve los archivos de `/assets/*` directamente con `file_server` sin fallback a `index.html` (de modo que si un asset no existe devuelva `404 Not Found` real y no código HTML).
    - **Bloque `handle` por defecto (líneas 58–61)**: Ejecuta `try_files {path} /index.html` seguido de `file_server` para soportar el enrutamiento SPA (React Router) en rutas como `/login`, `/socios`, `/acceso`, etc.
@@ -914,13 +922,13 @@ Permite actualizar SUMMIT en producción reduciendo al mínimo el corte de servi
 
 #### Funciones Internas
 
-##### 1. [`Wait-SummitBackend`](../../instalacion/actualizar.ps1#L34-L43)
+##### 1. [`Wait-SummitBackend`](../../instalacion/actualizar.ps1#L35-L44)
 - **Parámetros**: `[Collections.IDictionary]$Cfg`, `[int]$Segundos = 180`.
 - **Variables locales**: `$limite`, `$r`.
 - **Estructuras de control**:
   - `while ((Get-Date) -lt $limite)` (línea 37): Consulta cada 3 segundos `UrlBackend/api/planes`; `if ($r.Responde -and @(200, 401, 403) -contains $r.Estado)` devuelve `$true` cuando Spring Boot terminó de arrancar y migrar esquemas con Hibernate.
 
-##### 2. [`Switch-SummitVersion`](../../instalacion/actualizar.ps1#L45-L58)
+##### 2. [`Switch-SummitVersion`](../../instalacion/actualizar.ps1#L46-L59)
 - **Parámetros**: `[Collections.IDictionary]$Cfg`, `[string]$Origen` (`C:\SUMMIT\actualizacion` o `C:\SUMMIT\versiones\anterior`), `[string]$Titulo`.
 - **Variables locales**: `$servicio`, `$carpetaApp`.
 - **Estructuras de control**:
@@ -1000,8 +1008,8 @@ Hace la copia de seguridad completa de SUMMIT en **un solo archivo 7z cifrado co
 - `[switch]$Elevar`, `[switch]$Pausa`: Para los accesos directos `.cmd`: pide permiso de administrador (`Start-SummitComoAdministrador`) y espera Enter al terminar.
 
 #### Funciones Internas
-1. **[`Copy-SummitAlDestinoExterno`](../../instalacion/copia-de-seguridad.ps1#L48-L64)**: Verifica que la unidad del destino exista (`throw "la unidad ... no está disponible (¿está conectado el disco?)"`), crea la carpeta, copia a un archivo parcial, compara su **SHA-256** con el del original (`throw 'el archivo copiado quedó distinto del original'`) y recién entonces lo renombra al nombre final.
-2. **[`Remove-SummitCopiasViejas`](../../instalacion/copia-de-seguridad.ps1#L68-L80)**: Borra las copias con más de `$Dias` días, pero **deja siempre las `$Minimas` más nuevas** (protección por si la PC estuvo apagada un mes). Solo toca archivos con el nombre de una copia de SUMMIT y restos de copias que se cortaron.
+1. **[`Copy-SummitAlDestinoExterno`](../../instalacion/copia-de-seguridad.ps1#L50-L66)**: Verifica que la unidad del destino exista (`throw "la unidad ... no está disponible (¿está conectado el disco?)"`), crea la carpeta, copia a un archivo parcial, compara su **SHA-256** con el del original (`throw 'el archivo copiado quedó distinto del original'`) y recién entonces lo renombra al nombre final.
+2. **[`Remove-SummitCopiasViejas`](../../instalacion/copia-de-seguridad.ps1#L70-L86)**: Borra las copias con más de `$Dias` días, pero **deja siempre las `$Minimas` más nuevas** (protección por si la PC estuvo apagada un mes). Solo toca archivos con el nombre de una copia de SUMMIT y restos de copias que se cortaron.
 
 #### Flujo de Ejecución (Líneas 106–322)
 1. **Preparación**: abre el registro, lee el estado anterior, verifica `mysqldump.exe`, que estén el usuario de MySQL para copias (`crear-usuarios-mysql.ps1`) y la clave de cifrado (`guardar-clave-copias.ps1`) y que la clave sea válida (`Test-SummitClaveCifrado`). Arma el nombre (con segundos si ya hubo otra copia en ese minuto) y una **carpeta de trabajo privada** que se borra al terminar, salga bien o mal (el volcado tiene datos personales).
@@ -1096,9 +1104,31 @@ Chequeo rápido que **no cambia nada**: mira el estado de SUMMIT y explica qué 
 | Claves | Que `secretos-copias.dat` tenga el usuario de MySQL y la clave de cifrado. |
 | Tarea | Que la copia automática esté programada, habilitada, su última ejecución y la próxima. |
 | Disco | Espacio libre de los discos usados (error o aviso según `EspacioMinimoGB`). |
+| Cifrado | Si el disco de SUMMIT está cifrado con **BitLocker** (sin cifrado, quien se lleva la PC o el disco lee la base; las copias ya van cifradas aparte); aviso si no se puede saber. |
+| Facial | Ver 2.17: claves, tarea de la cámara, último mensaje del programa y el botón del panel. |
 | IA y memoria | Si Ollama funciona y tiene los modelos `ModeloIa` y `ModeloIaTexto`; aviso si la PC tiene menos de 8 GB de RAM (la IA usa unos 4 GB). La IA es opcional: sin ella, el OCR igual lee los certificados legibles. |
 
 - **Resumen y códigos de salida**: `0` todo bien; `2` hay avisos; `1` hay problemas.
+
+---
+
+### 2.17. [`instalacion/instalar-facial.ps1`](../../instalacion/instalar-facial.ps1) (ingreso por reconocimiento facial, opcional)
+
+#### Propósito e Interacciones
+Instala o actualiza el **programa de la cámara** (`summit-facial`, capítulo [15](15-Ingreso-Facial.md)) en la PC de recepción. Se corre como administrador después de instalar Python 3.12 para todos los usuarios (`winget install --id Python.Python.3.12 -e --scope machine`). Parámetros: `-Usuario` (el usuario de Windows que inicia sesión en recepción, el que tiene la cámara; por defecto, el de la sesión abierta), `-Codigo` (carpeta del código, `C:\SUMMIT\codigo`), `-Actualizar` (solo el programa, sus dependencias y modelos; lo usa `actualizar.ps1`), `-Quitar` (quita la tarea; no borra las claves ni los vectores) y `-Config`.
+
+#### Pasos
+1. **Copia** `summit-facial` a `C:\SUMMIT\facial` (`Copy-SummitFacial`: el programa y las licencias de los modelos, no el entorno ni los datos de la PC de desarrollo), arma su entorno de Python con versiones fijas (`Get-SummitPythonSistema`), instala OpenVINO recortado (`instalar_openvino.py`) y baja los modelos (YuNet, SFace e Intel face-reidentification-retail-0095) verificando su SHA-256. Cada paso corre con un tiempo máximo (`Invoke-SummitPaso`).
+2. **Claves**: si faltan en `app\config\application.properties`, genera `FACIAL_TOKEN` (con el que el programa se identifica ante el backend) y `FACIAL_CLAVE` (AES de 256 bits que cifra los vectores) con `Initialize-SummitClavesFaciales` de `comun.ps1`. Una `FACIAL_CLAVE` que ya existe **nunca se cambia** (los vectores guardados quedarían ilegibles). Si las generó, reinicia el backend.
+3. Escribe `C:\SUMMIT\facial\config.local.json` con el token y la dirección del backend, con permisos solo para los administradores y el usuario de recepción.
+4. Crea la tarea **`\SUMMIT\SUMMIT - Camara`**: al iniciar sesión el usuario de recepción corre el programa sin ventana (`pythonw servicio.py --registro …\logs\camara.log`); si se cierra, Windows lo vuelve a abrir (cada minuto). Es una tarea y no un servicio de Windows porque la cámara web se usa desde la sesión de un usuario: un servicio corre en otra sesión, sin escritorio, y Windows no le asegura la cámara.
+5. **Botón de la cámara del panel** (`Enable-SummitArranqueDesdePanel`, también con `-Actualizar`): anota la tarea en la configuración del backend (`FACIAL_TAREA_SERVICIO`) y le da a la cuenta del servicio del backend permiso para leer y correr esa tarea (y nada más), así el panel puede abrir el programa si está cerrado (el backend le pide a Windows la tarea, que lo abre en la sesión de recepción).
+
+#### Relación con los demás scripts
+- [`copia-de-seguridad.ps1`](../../instalacion/copia-de-seguridad.ps1): con el ingreso facial instalado, la `FACIAL_CLAVE` va **dentro de la copia cifrada** (`claves\facial.txt`, y el manifiesto lo dice con `claveFacial`): sin ella, los vectores de una base restaurada no se pueden leer.
+- [`restaurar-copia.ps1`](../../instalacion/restaurar-copia.ps1): si la copia trae la clave, la repone en `application.properties` (y genera el token si faltaba); avisa si el manifiesto dice que la trae y no está.
+- [`doctor.ps1`](../../instalacion/doctor.ps1): sección *Facial*: que el backend tenga las claves si la tarea existe (y al revés), que la tarea esté habilitada y corriendo, el último mensaje del registro de la cámara, y si el botón del panel puede abrir el programa.
+- [`actualizar.ps1`](../../instalacion/actualizar.ps1): si el ingreso facial está instalado, actualiza también el programa de la cámara (`instalar-facial.ps1 -Actualizar`).
 
 ---
 
@@ -1164,7 +1194,7 @@ Simula que el gimnasio abrió hace 6 meses para ver funcionando con datos creíb
 | Archivo | Contenido |
 | :--- | :--- |
 | [`01-modelo-entidad-relacion.md`](../base-de-datos/01-modelo-entidad-relacion.md) | Diagrama entidad-relación general y por módulo (9 módulos) en Mermaid, con la notación usada y la tabla de cardinalidades. Las imágenes están en [`diagramas/`](../base-de-datos/diagramas) (`.mmd`, `.svg` y `.png`). |
-| [`02-modelo-logico.md`](../base-de-datos/02-modelo-logico.md) | Modelo lógico de las **30 tablas** (28 entidades y 2 colecciones de elementos): esquema compacto, matriz de claves foráneas, diccionario de datos con tipos y restricciones, análisis de la tercera forma normal, desnormalizaciones justificadas y reglas que aplica el motor. |
+| [`02-modelo-logico.md`](../base-de-datos/02-modelo-logico.md) | Modelo lógico de las **34 tablas** (32 entidades y 2 colecciones de elementos), con su evolución por migraciones de Flyway: esquema compacto, matriz de claves foráneas, diccionario de datos con tipos y restricciones, análisis de la tercera forma normal, desnormalizaciones justificadas y reglas que aplica el motor. |
 | [`03-creacion-summit.sql`](../base-de-datos/03-creacion-summit.sql) | Script de creación con restricciones nombradas (`pk_`, `uq_`, `fk_`, `ck_`), comentarios por tabla y columna y **44 claves foráneas y 54 restricciones `CHECK`**, validado contra un MySQL 8.4 y contra el esquema que genera Hibernate. |
 
-- **Relación con la instalación**: en producción el esquema lo crea y lo actualiza Hibernate (`ddl-auto=update`) con el usuario `summit_app`, que no tiene permiso `DROP`. El script `03` sirve para crear la base a mano o para revisar el modelo; como `ddl-auto=update` nunca borra, una base que viene de versiones anteriores puede conservar tablas y columnas de funciones que ya no existen (se detallan en el `02`).
+- **Relación con la instalación**: en producción el esquema lo crean y lo actualizan las **migraciones de Flyway** del backend (`V1__esquema_base.sql` a `V11`; una base que ya existía arranca desde la V1 con `baseline-on-migrate`), con `ddl-auto=update` como red de seguridad, y el usuario `summit_app`, que no tiene permiso `DROP`. El script `03` es el de la versión de 30 tablas, anterior a las migraciones: sirve para revisar el modelo; como `ddl-auto=update` nunca borra, una base que viene de versiones anteriores puede conservar tablas y columnas de funciones que ya no existen (se detallan en el `02`).

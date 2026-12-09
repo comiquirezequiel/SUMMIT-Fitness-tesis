@@ -12,7 +12,7 @@ Este documento detalla las pantallas y componentes del frontend de **SUMMIT** co
    - Propone el plan que ya tiene el socio y su descuento habitual: para renovar alcanza con elegir cómo paga.
    - El total lo calcula el backend con `usePresupuesto` (`POST /api/pagos/presupuesto`) y se muestra en [`DetalleCobro.jsx`](../../summit-frontend/src/components/socios/DetalleCobro.jsx) antes de confirmar.
    - El plan y el medio se eligen con un toque ([`OpcionesCobro.jsx`](../../summit-frontend/src/components/socios/OpcionesCobro.jsx)); una transferencia o un QR puede quedar "a verificar".
-   - Al confirmar, `POST /api/pagos` con el total que vio recepción; si cambió un precio (`409`), recalcula y muestra el total nuevo.
+   - Al confirmar, `POST /api/pagos` con el total que vio recepción y el encabezado `Idempotency-Key` (la **clave del intento**, `claveDeCobro()` de `membresias.js`, la misma mientras la ventana esté abierta: reintentar después de un corte no cobra dos veces); si cambió un precio (`409`), recalcula y muestra el total nuevo. Si al socio se le cobró hace menos de 10 minutos (`409 COBRO_REPETIDO`, por ejemplo desde otro puesto), el botón pasa a "Es otro cobro: cobrar" y recién ese segundo clic cobra.
    - Con **Tarjeta MP**, después de confirmar se carga la tarjeta en [`PagoConTarjeta.jsx`](../../summit-frontend/src/components/socios/PagoConTarjeta.jsx): el formulario de Mercado Pago ([`FormularioMercadoPago.jsx`](../../summit-frontend/src/components/socios/FormularioMercadoPago.jsx), Card Payment Brick) o, en el simulador, uno de prueba.
 
 2. **Comprobante** ([`ComprobantePago.jsx`](../../summit-frontend/src/components/socios/ComprobantePago.jsx)): resumen del cobro, PDF (imprimir, descargar, compartir) y mensaje por WhatsApp. Con la factura electrónica prendida, espera unos segundos a que ARCA la autorice y entonces el PDF es la factura con CAE y QR.
@@ -130,7 +130,7 @@ flowchart TD
 
 - **Ruta**: `summit-frontend/src/components/socios/CobroModal.jsx`
 - **Propósito del archivo**: Cobro presencial en recepción.
-- **Props**: `socio`, `planes`, `onClose`, `onGuardado(pago)` (se llama al cerrar el comprobante) y `metodoInicial` (por ejemplo, la tarjeta elegida en el alta).
+- **Props**: `socio`, `planes`, `onClose`, `onGuardado(pago)` (se llama al cerrar el comprobante), `metodoInicial` y los textos `titulo`, `subtitulo` y `textoCancelar`: el alta de un socio la abre como su último paso ("Cobro de la membresía", "<nombre> ya quedó registrado. Elegí el plan que paga." y "Todavía no paga").
 
 #### Estados y variables
 | Nombre | Propósito |
@@ -139,6 +139,8 @@ flowchart TD
 | `cargandoTarjeta` | El paso de la tarjeta, después de confirmar. |
 | `descuentos` | Catálogo activo. |
 | `registrado` | El cobro ya registrado: se muestra su comprobante. |
+| `clave` | La clave del intento (`useState(claveDeCobro)`), la misma mientras la ventana esté abierta. |
+| `repetido` | El backend avisó un cobro reciente del mismo socio: el próximo clic confirma que es otro (`confirmarRepetido`). |
 | `propuesto` / `idPlan` | Mientras recepción no elija otro: el plan que ya tiene el socio (si sigue activo) o el único plan activo. |
 | `especialCompleto` | El descuento especial entra al cálculo recién cuando tiene monto mayor a 0 y motivo de 3 caracteres o más. |
 | `pedido` | Lo que se manda al presupuesto y al cobro. |
@@ -146,7 +148,7 @@ flowchart TD
 
 #### Funciones y efectos
 1. **`useEffect([socio.idDescuentoHabitual])`**: carga los descuentos activos y, si el socio tiene uno habitual que sigue activo, lo propone.
-2. **`registrar(e)`**: con tarjeta pasa al paso de la tarjeta; si no, `registrarCobro({ ...pedido, metodoPago, comprobante, aVerificar, totalMostrado })`. Si el error es `409` (cambió un precio), `recalcular()` muestra el total nuevo.
+2. **`registrar(e)`**: con tarjeta pasa al paso de la tarjeta; si no, `registrarCobro({ ...pedido, metodoPago, comprobante, aVerificar, totalMostrado, confirmarRepetido }, clave)`. Si el error es `409` (cambió un precio), `recalcular()` muestra el total nuevo; si es `COBRO_REPETIDO`, marca `repetido` y el botón dice "Es otro cobro: cobrar".
 
 #### Pantallas según el estado
 - **`registrado`**: "Cobro registrado" con el `ComprobantePago`. Si quedó en proceso en Mercado Pago (`PENDIENTE` con comprobante `MP ...`), lo aclara: se confirma solo.
@@ -178,6 +180,7 @@ flowchart TD
 - **`FormularioDePrueba({ total, onCobrar })`**: para el simulador. No manda datos de tarjeta: solo arma el token `SIM-<titular>-<clave>` y si es débito (`debvisa`) o crédito (`visa`).
 
 #### Componente `PagoConTarjeta({ pedido, total, onListo, onVolver, onTotalCambiado })`
+- Con `COBRO_REPETIDO` muestra el aviso del cobro reciente y un botón para confirmar que es otro; recién después vuelve a cobrar (`confirmarRepetido`).
 - **Estados**: `config` (`{ modo, publicKey }` de `configTarjeta()`), `error`, `clave`.
 - **`cobrar(tarjeta)`**: `cobrarConTarjeta({ cobro: pedido, tarjeta, idempotencia: clave })` y `onListo(pago)`. Si falla: muestra el error; `409` → `onTotalCambiado()`; `402` (rechazada) → **clave nueva**, porque el próximo intento es otro cobro. Relanza el error para que el formulario vuelva a quedar listo.
 - **JSX**: según `config.modo`, el formulario de prueba o el de Mercado Pago (con `Suspense`); "Preparando el cobro con tarjeta…" mientras carga; y "Elegir otro medio de pago".
@@ -227,6 +230,7 @@ flowchart TD
 1. **`cargar()`** (`useCallback`): en paralelo, `/pagos/resumen`, la página de cobros (filtrada por `PENDIENTE` si corresponde) y el turno.
 2. **`cambiarFiltro(valor)`**: alterna "Todos" / "A verificar" y vuelve a la página 0.
 3. **`verificar(pago, aprobado)`**: rechazar pide confirmación; `POST /pagos/{id}/verificar`; muestra "aprobado: la membresía quedó extendida" o "rechazado".
+3. **`anular(pago)`** (solo ADMIN, cobros aprobados): pide el motivo con la ventana propia (`pedirTexto`: "Anular cobro", 5 caracteres o más) y llama a `POST /pagos/{id}/anular`. El cobro queda tachado con quién lo anuló y por qué, la membresía pierde los días que había sumado, en la caja resta en el turno abierto y, si tenía factura autorizada, se pide su nota de crédito (05A y 13A).
 4. **`facturar(pago)`** (ADMIN, con la facturación prendida): pide la factura de un cobro que no tiene (por ejemplo, de antes de prenderla) y recarga a los 2 s.
 5. **Búsqueda** en la página actual por socio, DNI, plan o comprobante; **`exportar()`**: CSV de la página con todo el detalle (y la factura si corresponde).
 
@@ -266,7 +270,7 @@ flowchart TD
 
 ---
 
-### 2.12. [`TablaGastos.jsx`](../../summit-frontend/src/components/caja/TablaGastos.jsx), [`TablaCierres.jsx`](../../summit-frontend/src/components/caja/TablaCierres.jsx) y [`Paginador.jsx`](../../summit-frontend/src/components/caja/Paginador.jsx)
+### 2.12. [`TablaGastos.jsx`](../../summit-frontend/src/components/caja/TablaGastos.jsx), [`TablaCierres.jsx`](../../summit-frontend/src/components/caja/TablaCierres.jsx) y [`Paginador.jsx`](../../summit-frontend/src/components/Paginador.jsx)
 
 | Componente | Lógica |
 | :--- | :--- |
