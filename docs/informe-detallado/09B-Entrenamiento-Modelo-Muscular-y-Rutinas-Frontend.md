@@ -17,8 +17,10 @@ Este documento detalla el frontend del módulo de **entrenamiento** de **SUMMIT*
 3. **Constructor** (ventana sobre Rutinas): [`ConstructorRutinas.jsx`](../../summit-frontend/src/pages/ConstructorRutinas.jsx) no es una pantalla fija; la dirección dice qué hay abierto (`?nueva=1&socio=&plantilla=` o `?rutina=`), así "Atrás" la cierra y un link la vuelve a abrir. Los links viejos (`/rutinas/constructor`) redirigen ahí (`AlConstructor` en `App.jsx`).
    - **Nueva**: se arma un **borrador** local (días, ejercicios, parámetros) y se crea todo junto con "Crear rutina".
    - **Edición**: cada cambio se guarda al momento con `PUT`, `POST` o `DELETE` puntuales y se relee la rutina (el backend reordena días y posiciones).
-   - **Ficha médica** (compacta): a la vista solo las zonas a cuidar y cuántos ejercicios evitar; el texto del certificado, el resumen de la IA y la lista, en "Ver detalle". Marca con ⚠ los ejercicios contraindicados (`riesgosLocales`, la misma regla del backend) y, al elegir uno, lo confirma el backend (`/rutinas/validar-ejercicio`). Un contraindicado solo se agrega con "Agregar igual" (`?forzar=true`).
-   - **IA**: el panel `SugerenciasEjercicios` (08) marca con ✦ violeta lo que la IA sugiere evitar; no bloquea.
+   - **Ficha médica** (compacta): a la vista solo las zonas a cuidar y cuántos ejercicios evitar; el texto del certificado, el resumen de la IA y la lista, en "Ver detalle". Marca con ⚠ los ejercicios contraindicados según la lista que calcula el backend (`EjerciciosAEvitar`, con el diccionario de sinónimos; mientras carga, `riesgosLocales`) y, al elegir uno, lo confirma el backend (`/rutinas/validar-ejercicio`). Un contraindicado solo se agrega con "Agregar igual" (`?forzar=true`).
+   - **Sin IA en la lista**: el panel [`EjerciciosAEvitar.jsx`](../../summit-frontend/src/components/entrenamiento/EjerciciosAEvitar.jsx) pide `GET /rutinas/socio/{id}/ejercicios-a-evitar` (regla firme, 09A) y le pasa al constructor los contraindicados. El panel de sugerencias de la IA (`SugerenciasEjercicios`, con la marca ✦ violeta) se quitó el 14/11.
+   - **Contraindicados en un borrador** (de una plantilla): cada uno muestra en rojo la patología que lo contraindica, con **«Indicarlo igual»**; confirmado queda en ámbar (riesgo asumido, se agrega con `forzar`). **«Crear rutina» queda bloqueado** mientras quede alguno sin cambiar, quitar o confirmar.
+   - **Rutina de otro profesor**: cualquier profesor puede editarla, pero si la armó otro, arriba aparece «Esta rutina la armó X el ... Podés cambiarla: los cambios se guardan sobre su rutina»; al crear una nueva para un socio con rutina activa, la confirmación dice quién armó la actual.
    - **Rutinas predeterminadas**: 12 plantillas ([`plantillas.js`](../../summit-frontend/src/components/entrenamiento/plantillas.js)) que se cargan como borrador, buscando cada ejercicio por nombre en el catálogo. Al cargarla, un aviso corto que se va solo; el nombre y el objetivo se actualizan al cambiar de plantilla y el objetivo del socio le gana al de la plantilla.
    - **Orden de los ejercicios**: cada ejercicio del día va en un renglón y se reordena **arrastrándolo** por su asa (o con las flechas arriba y abajo del teclado), en lugar de los botones subir y bajar.
 
@@ -46,7 +48,7 @@ flowchart TD
     subgraph Otros ["Compartidos"]
         Modelo["ModeloHumano.jsx\n+ modelo-humano.css"]
         Datos["data/musculos.js\n(28 músculos, 7 vistas)"]
-        Sug["ia/SugerenciasEjercicios.jsx (08)"]
+        Sug["entrenamiento/EjerciciosAEvitar.jsx"]
         Pdf["pdf/rutina + BotonesPdf (06)"]
     end
 
@@ -198,7 +200,7 @@ flowchart TD
 #### [`SelectorEjercicio.jsx`](../../summit-frontend/src/components/entrenamiento/SelectorEjercicio.jsx)
 - **Propósito**: Elegir un ejercicio con el dedo: buscador, filtros por grupo o tocando el cuerpo.
 - **Props**: `catalogo`, `cargando`, `elegido`, `onElegir(id)` (`''` para cambiarlo), `marca(ejercicio)`, `deshabilitado`.
-- **`Marca`**: ⚠ ámbar (contraindicado: regla firme, pide confirmación) o ✦ violeta (la IA sugiere evitarlo: solo informa).
+- **`Marca`**: ⚠ ámbar (contraindicado: regla firme, pide confirmación). El componente conserva la variante ✦ violeta de cuando la IA sugería ejercicios, pero el constructor ya no la usa: `marcaDe` solo devuelve contraindicados.
 - **`Opcion`**: todo el renglón es un botón de 48 px o más, con la miniatura del GIF a la izquierda. Recibe `onHover`, `onMoverHover` y `onSalirHover` (eventos `onMouseEnter`/`onMouseOver`, `onMouseMove` y `onMouseLeave`) para la vista previa.
 - **Exportaciones para la demostración** (conservan "Gif" en el nombre; muestran el video con `MediaEjercicio`; también las usan `DetalleRutina` y el constructor):
   - **`calcularPosicionHover(clientX, clientY)`**: posición de la vista previa (248 × 285 px, margen 14 px) a 20 px a la derecha del puntero; si no entra en la ventana, la pone a la izquierda, y la centra en vertical sin salirse de arriba ni de abajo.
@@ -231,7 +233,7 @@ flowchart TD
 - Estado `hover`: al pasar el puntero por una fila calcula la posición (`calcularPosicionHover`) y muestra `VistaPreviaGif` con el ejercicio (el `nombreEjercicio` de la rutina se pasa como `nombre`); se limpia al salir de la fila o de la lista.
 
 #### [`Estados.jsx`](../../summit-frontend/src/components/entrenamiento/Estados.jsx)
-- **`Cargando`** (con `data-cargando` y `aparece-tarde`: no parpadea en cargas rápidas), **`Vacio`**, **`ErrorCaja`** (con "Reintentar") y **`Aviso`** (`exito`, `error`, `alerta`, `info`, con `role` accesible y botón de cerrar de 44 px en pantallas táctiles).
+- **`Cargando`** (con `data-cargando` y `aparece-tarde`: no parpadea en cargas rápidas), **`Vacio`** (desde el 27/11 acepta `accion: { texto, onClick }`, para que una lista vacía no sea un callejón sin salida: en las rutinas, "Limpiar búsqueda y filtro" o "Nueva rutina"), **`ErrorCaja`** (con "Reintentar") y **`Aviso`** (`exito`, `error`, `alerta`, `info`, con `role` accesible y botón de cerrar de 44 px en pantallas táctiles).
 
 ---
 
@@ -274,7 +276,7 @@ flowchart TD
 | `catalogo`, `rutina` | Catálogo de ejercicios y rutina guardada (en edición). |
 | `borrador`, `nombre`, `objetivo`, `cantidadDias`, `diaActivo` | La rutina en armado. |
 | `ficha` | Patologías y resumen de la IA del certificado actual. |
-| `sugerenciasIa` | `Map` idEjercicio → `{ motivo, origen }` que completa `SugerenciasEjercicios`. No bloquea. |
+| `contraindicados` | `Map` idEjercicio → `{ riesgos, zonas }` que completa el panel `EjerciciosAEvitar` con la lista del backend; `null` mientras carga (entonces se usa `riesgosLocales`). |
 | `rutinaVigente` | Rutina activa que la nueva va a reemplazar (se avisa). |
 | `alta`, `validacion`, `errorAlta`, `ultimoAgregado` | Formulario de "Agregar ejercicio", su validación contra la ficha y la confirmación junto al formulario (en el celular, el aviso de arriba queda fuera de la vista). |
 | `editando`, `ocupado`, `creando`, `aviso` | Ventana de edición de un ejercicio y estados de guardado. |
@@ -292,7 +294,9 @@ flowchart TD
 
 #### Derivados
 - `items` (borrador o ejercicios guardados), `soloLectura` (rutina inactiva), `totalDias` (entre 1 y 7), `delDia`, `diasVacios`.
-- `riesgosDe(id)` con `riesgosLocales` y `marcaDe(e)`: ⚠ manda sobre ✦ si el ejercicio tiene las dos.
+- `riesgosDe(id)`: las patologías en riesgo según `contraindicados` (o `riesgosLocales` mientras carga o para un ejercicio con id negativo); `motivoDe` da la zona que se activó ("Lumbar") y `marcaDe(e)` la marca ⚠ del buscador.
+- `sinConfirmar`: cuántos contraindicados del borrador nadie confirmó; con alguno, «Crear rutina» no se habilita y un aviso dice qué hacer.
+- `deOtroProfesor`: en edición, si la rutina activa la armó otro profesor (muestra el aviso con su nombre y la fecha).
 - `validando`: mientras el backend no confirmó el ejercicio elegido, el botón dice "Revisando ficha médica...".
 - `documentoPdf`: el PDF de la rutina guardada, rearmado en cada cambio.
 
@@ -321,7 +325,7 @@ flowchart TD
 - **Columna lateral** (arriba hasta 1280 px): tarjeta **Socio** (`BuscadorSocio` con "Apto vigente"), tarjeta **Ficha médica** compacta (a la vista, las zonas a cuidar y cuántos ejercicios evitar; en "Ver detalle", las patologías, el resumen de la IA y la lista; "Sin patologías declaradas", aviso si no tiene certificado, aviso "Sin confirmar" con el link a *Aptos a revisar* si el apto está pendiente, y el panel `SugerenciasEjercicios` si hay algo para analizar) y avisos de rutina vigente o rutina inactiva.
 - **Rutina**: selector de plantilla (solo en una nueva), nombre y objetivo, **pestañas de días** con la cantidad de ejercicios y "Agregar día", lista del día con **una fila de un renglón por ejercicio** (asa para arrastrar, número, miniatura, nombre, series y carga, editar y quitar), aviso de días vacíos.
 - **`filaEjercicio(item, indice)`**: cada fila muestra el asa para arrastrar, la miniatura de la demostración (`MiniaturaGif`) junto al número; arma `ejercicioVisual` con el `urlMedia` del ítem o, si no lo tiene (ejercicios ya guardados), el del catálogo (`catalogoPorId`), y al pasar el puntero actualiza `hoverFila`.
-- **Agregar ejercicio**: `SelectorEjercicio` con las marcas, `ParametrosEjercicio`, el **recuadro de riesgo de lesión** con las patologías y "Elegir otro" / "Agregar igual", la nota violeta de la IA y el botón "Agregar al Día N".
+- **Agregar ejercicio**: `SelectorEjercicio` con las marcas, `ParametrosEjercicio`, el **recuadro de riesgo de lesión** con las patologías y "Elegir otro" / "Agregar igual", y el botón "Agregar al Día N".
 - **Pie**: total de días y ejercicios, "Guardando..." y "Crear rutina" o "Listo, cerrar".
 
 ---

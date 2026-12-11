@@ -21,7 +21,7 @@ Este documento detalla el backend del módulo de **entrenamiento** de **SUMMIT**
 3. **Cruce preventivo (RF-09)**:
    - Al agregar un ejercicio, [`RutinaService`](../../summit-backend/src/main/java/com/summit/backend/service/RutinaService.java) compara las patologías del certificado del socio (08) con las contraindicaciones del ejercicio, sin distinguir mayúsculas ni tildes y buscando la contraindicación **dentro** del texto de la patología ("Condromalacia rotuliana en rodilla izquierda" contiene "RODILLA").
    - Si hay riesgo, responde `400` con la lista de `riesgos` (`RiesgoLesionException`): el frontend muestra la advertencia y el profesor puede **forzarlo** asumiendo el riesgo (`?forzar=true`). Queda constancia en el ejercicio de la rutina: quién lo indicó así, cuándo y qué riesgos se le mostraron (`forzadoPor`, `fechaForzado`, `riesgosAlForzar`); la rutina y el PDF lo muestran como "Indicado con precaución".
-   - `contraindicadosPorRegla` aplica la misma regla a todo el catálogo de una vez: es la "regla firme" que el asistente de IA (08) combina con su propia opinión.
+   - `ejerciciosAEvitar` aplica la misma regla a todo el catálogo de una vez y arma la lista de **ejercicios a evitar** que el constructor muestra apenas se elige al socio (`GET /api/rutinas/socio/{idSocio}/ejercicios-a-evitar`). Es la regla firme sola, **sin IA**: la versión anterior, que la combinaba con la opinión de un modelo, se quitó el 14/11 (commit `da78f1c`).
 
 4. **Salida**: el detalle de la rutina alimenta el constructor y el PDF de la rutina (06), que el profesor imprime o descarga para el socio.
 
@@ -69,7 +69,7 @@ flowchart TD
     RuS --> UsuR
     RuS -->|patologías del socio| CertR
     RuS -.lanza.-> GEH
-    IaC --> IaS -->|contraindicadosPorRegla| RuS
+    RuC -->|ejercicios-a-evitar| RuS
     Seed --> EjR
 ```
 
@@ -165,7 +165,7 @@ flowchart TD
 5. **`actualizar(Long, EjercicioDTO)`**: actualiza **solo los campos que vienen**; un texto vacío borra ese dato. Controla el nombre único excluyendo al propio ejercicio. Si cambió la demostración y la anterior era un archivo subido al gimnasio, lo borra.
 6. **`eliminar(Long)`** (`@Transactional`): saca el ejercicio de las rutinas que lo usan (`deleteByEjercicio`), lo borra y borra su archivo subido, si tenía.
 7. **`guardarMedia(MultipartFile)`** / **`cargarMedia(nombre)`**: guarda una demostración subida (imagen, GIF o video, validada por `ArchivoService.guardarImagenOGif`) en `uploads/ejercicios` y devuelve `/api/ejercicios/media/<archivo>`; la sirve con una semana de caché, rechazando nombres con `/`, `\` o `..`.
-8. **`toDTO(Ejercicio)`** (`public static`): también lo usa el asistente de IA.
+8. **`toDTO(Ejercicio)`** (`public static`): lo usan `listar`, `buscarPorGrupoMuscular` y `buscarPorId`.
 
 #### Métodos privados
 - **`validarNombre`**, **`grupoMuscular`** (`valueOf` en mayúsculas dentro de `try/catch`).
@@ -220,7 +220,7 @@ flowchart TD
 8. **`actualizarEjercicio(idRutina, idRutinaEjercicio, datos)`**: aplica solo lo que vino. Si cambia de día, lo ubica en el nuevo día y **renumera el día anterior**; si solo cambia la posición, lo reubica en el mismo día.
 9. **`quitarEjercicio(idRutina, idRutinaEjercicio)`**: lo saca de la lista (`orphanRemoval` lo borra) y renumera el día.
 10. **`validarEjercicioContraindicado(idSocio, idEjercicio)`** (`readOnly`): las patologías en riesgo (lista vacía si es seguro).
-11. **`contraindicadosPorRegla(idSocio)`** (`readOnly`): lee las patologías **una sola vez** y recorre todo el catálogo: `Map` idEjercicio → patologías en riesgo, en orden de inserción (`LinkedHashMap`). Lo usa `AsistenteIaService.ejerciciosAEvitar` (08).
+11. **`ejerciciosAEvitar(idSocio)`** (`readOnly`): el socio tiene que existir y ser socio (404). Lee las patologías **una sola vez** (`patologiasDelSocio`), saca sus zonas con `ZonasDelCuerpo.de` y recorre todo el catálogo ordenado por nombre. Para cada ejercicio prueba primero sus contraindicaciones firmes y, si no choca con ninguna, las de precaución (`etiquetasDePrecaucion`: las etiquetas con `~`); si choca con las dos, manda "evitar". Devuelve un [`EjerciciosAEvitarDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/EjerciciosAEvitarDTO.java): `patologias`, `zonas` del socio, `ejercicios` (cada uno con `riesgos`, las `zonas` que se activaron, `visible` y `precaucion`; incluye los ocultos porque una rutina vieja puede tenerlos), un `mensaje` corto para el profesor ("3 ejercicios del catálogo chocan con sus patologías: evitalos o adaptalos; 1 se puede hacer con precaución.") y los `avisos` generales de esas condiciones (`ZonasDelCuerpo.aviso`: el asma no tiene ejercicios para evitar, pero sí cuidados).
 
 #### Mapeo a DTO
 - **`toDTO(Rutina)`**: con `ejerciciosOrdenados` y `totalDias` (el último día con ejercicios; 0 si está vacía).
@@ -263,6 +263,7 @@ Extiende `IllegalArgumentException` y guarda la lista de `riesgos`. `GlobalExcep
 | `GET /` | Rutinas activas de todos los socios (`RutinaResumenDTO`). |
 | `GET /socio/{idSocio}` | Rutinas activas del socio. |
 | `GET /validar-ejercicio?idSocio&idEjercicio` | `{ contraindicado, riesgos }`; sin alguno de los dos → 400. |
+| `GET /socio/{idSocio}/ejercicios-a-evitar` | `EjerciciosAEvitarDTO` (regla firme, sin IA). Es dato de salud: solo ADMIN y PROFESOR. |
 | `GET /{id}` | Detalle (`RutinaDTO`). |
 | `POST /` | Alta (`201`). Acepta `{ idSocio, nombre, objetivo }` o el formato anterior `{ socio: { idUsuario } }`. |
 | `PUT /{id}` | Nombre u objetivo. |

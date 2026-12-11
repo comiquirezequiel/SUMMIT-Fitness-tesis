@@ -162,6 +162,9 @@ flowchart TD
 | Perfil | `fechaNacimiento`, `genero`, `domicilio`, `ciudad`, `objetivo`, `observaciones` | Ficha personal. |
 | Foto | `fotoVersion` | Versión de la foto (`null` si no tiene): la imagen se pide a `/api/socios/{id}/foto?v=<fotoVersion>`. |
 
+#### `paraEntrenamiento()` (desde el 27/11)
+La misma ficha **sin** `email`, `telefono`, `domicilio`, `ciudad`, `idPlanActual`, `idDescuentoHabitual` ni `descuentoHabitual`, y con `cobroAVerificar = false` (`toBuilder()`). Es la que recibe el PROFESOR: lo necesario para entrenar al socio, nada de contacto ni de cobros (Ley 25.326, art. 4, que pide tratar solo los datos adecuados a la finalidad). Conserva el DNI, que el profesor necesita para distinguir a dos socios con el mismo nombre. Lo prueba `PermisosTest`.
+
 ---
 
 ### 2.5. [`ImportacionSociosDTO.java`](../../summit-backend/src/main/java/com/summit/backend/dto/ImportacionSociosDTO.java)
@@ -183,8 +186,8 @@ flowchart TD
 #### Endpoints
 | Método y ruta | Cuerpo | Respuesta | Lógica |
 | :--- | :--- | :--- | :--- |
-| `GET /` | — | `List<SocioResponseDTO>` | `socioService.listarTodos()`. |
-| `GET /{id}` | — | `SocioResponseDTO` | Un socio; 404 si no existe o no es socio. |
+| `GET /` | — | `List<SocioResponseDTO>` | `socioService.listarTodos()`; a un PROFESOR, cada ficha con `paraEntrenamiento()` (`esProfesor(auth)`). |
+| `GET /{id}` | — | `SocioResponseDTO` | Un socio (reducido con `paraEntrenamiento()` si consulta un PROFESOR); 404 si no existe o no es socio. |
 | `POST /` | `@Valid SocioRequestDTO` | `201` + `SocioResponseDTO` | Alta. |
 | `POST /importar` | `ImportacionSociosDTO.Pedido` | `List<Resultado>` | Importación desde planilla. |
 | `PUT /{id}` | `@Valid SocioUpdateRequestDTO` | `SocioResponseDTO` | Edición. |
@@ -304,7 +307,7 @@ flowchart TD
    - Sin filas → "La planilla no tiene filas para importar"; más de 2000 → "dividí la planilla".
    - `planes`: mapa de los planes por su `clave` (nombre sin mayúsculas, acentos ni espacios de más).
    - `dnisVistos`, `emailsVistos`: para detectar repetidos **dentro de la planilla**.
-   - `for` sobre las filas: `numero` = el de la fila o la posición + 1. Cada fila va en un `try/catch`: si algo falla, esa fila queda como `ERROR` con el mensaje y se sigue con la próxima.
+   - `for` sobre las filas: `numero` = el de la fila o la posición + 1. Cada fila va en un `try/catch`: si algo falla, esa fila queda como `ERROR` y se sigue con la próxima. Si el error es un choque con la base (`DataIntegrityViolationException`: otra persona registró ese DNI o email mientras se importaba), el mensaje es "Ese DNI o email lo acaba de registrar otra persona: revisá esta fila"; en los demás casos, el mensaje de SUMMIT o, si vino de una librería, "No se pudo importar esta fila: revisá sus datos" (`GlobalExceptionHandler.mensajeParaElUsuario`, 01A). El texto técnico de la base nunca llega al admin.
 2. **`importarFila(...)`** (`private`):
    - Limpia el DNI (`replaceAll("[\\s.\\-]", "")`, saca espacios, puntos y guiones) y pasa el email a minúsculas.
    - DNI repetido en la planilla → `ERROR` con la fila donde apareció antes.

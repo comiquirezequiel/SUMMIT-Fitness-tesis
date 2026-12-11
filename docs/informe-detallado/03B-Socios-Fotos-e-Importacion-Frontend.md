@@ -90,7 +90,8 @@ flowchart TD
 #### Constantes y funciones del módulo
 | Nombre | Propósito |
 | :--- | :--- |
-| `FILTROS_ESTADO` | "Todos los estados" más cada estado de `ESTADOS_USUARIO`. |
+| `FILTROS_ESTADO` | "Todos los estados", cada estado de `ESTADOS_USUARIO` y, desde el 27/11, **"Sin plan (nunca pagó)"** (`SIN_PLAN`): socios dados de alta que nunca tuvieron una membresía (por ejemplo, se cerró el cobro del alta) y por eso no pueden entrar hasta que se les cobre. |
+| `cumpleFiltro(s, filtro)` | `TODOS`; `SIN_PLAN` = cuenta `ACTIVO` sin `vencimientoMembresia`; si no, compara con `estadoVisible`. Lo usan el filtro y el contador de cada opción del menú. |
 | `estadoVisible(s)` | Con la cuenta `ACTIVO` pero la membresía vencida (pasados los días de gracia) se lo muestra `INACTIVO`; la cuenta no cambia y vuelve a figurar activo en cuanto paga. |
 | `POR_PAGINA` | 15. |
 
@@ -108,13 +109,14 @@ flowchart TD
 2. **`fetchDebitos()`**: si el rol puede editar, arma el conjunto de socios con débito; si falla, la tabla funciona igual sin la marca.
 3. **`fetchPlanes()`**: `GET /planes` (para el cobro).
 4. **`useEffect([])`**: carga todo una sola vez al entrar; un segundo efecto cierra el menú de estados al hacer clic afuera.
-5. **Filtro** (`sociosFiltrados`): coincide el estado visible (o "Todos") y el texto buscado en nombre, DNI, email o teléfono.
+5. **Filtro** (`sociosFiltrados`): `cumpleFiltro` con el estado elegido y el texto buscado en nombre, DNI, email o teléfono.
 6. **`exportar()`**: CSV `socios-AAAA-MM-DD.csv` con DNI, nombre, email, teléfono, estado, plan, vencimiento, si está al día, apto vigente y vencimiento del apto.
 7. **Paginación**: `paginas = max(1, ceil(n / 15))` y `paginaActual = min(pagina, paginas - 1)`: si un filtro deja menos páginas, se queda en la última que existe.
 
 #### Estructuras de control en el JSX
 - Botones **Importar** (solo ADMIN) y **Nuevo Socio** (ADMIN y RECEPCION).
 - Cuatro `StatCard`: Total, Activos, Al Día y Sin apto vigente.
+- La columna **Contacto** (email y teléfono) se muestra solo si el rol puede editar: el profesor recibe la ficha sin esos datos (`SocioResponseDTO.paraEntrenamiento()`, 03A) y no los necesita para entrenar.
 - Por socio, la etiqueta de la membresía sale de una cadena de ternarios:
   - Al día pero la cuenta no está activa → "No puede ingresar".
   - Al día y ya vencida (`dias < 0`) → "EN GRACIA" (todavía entra por los días de gracia).
@@ -146,7 +148,7 @@ flowchart TD
 2. **`leerCertificadoConIa()`**: manda el archivo y el DNI cargado (para detectar un certificado de otra persona). Con la lectura parcial ya muestra los datos críticos; el resto llega solo. No guarda nada.
 3. **`usarAnalisisIa()`**: copia la fecha, las patologías y el resumen al formulario. Si la lectura recomienda revisarlo o dice **NO APTO**, tilda "pendiente de revisión" para que lo vea un profesor (el alta no tiene la opción NO APTO).
 4. **`registrar()`** (`async`):
-   - Valida; **1.** `POST /socios` con DNI, nombre (espacios compactados), teléfono, género y observaciones. Si el servidor tarda demasiado, avisa que hay que **buscar el DNI** en la lista antes de reintentar (el socio pudo haber quedado creado). Si falla, muestra los `detalles` de validación.
+   - Valida; si hay errores, lleva el foco al primer campo con `aria-invalid` y lo centra en la pantalla (`scrollIntoView`), para que "Registrar" no parezca no hacer nada en un formulario largo (desde el 27/11). **1.** `POST /socios` con DNI, nombre (espacios compactados), teléfono, género y observaciones. Si el servidor tarda demasiado, avisa que hay que **buscar el DNI** en la lista antes de reintentar (el socio pudo haber quedado creado). Si falla, muestra los `detalles` de validación.
    - **2.** Si hay certificado, `subirCertificado(...)` (con `aptoPendiente`, queda pendiente de revisión). **3.** Si hay foto, `subirFotoSocio(...)`. Las dos con `subirOpcional`.
    - **4.** Guarda `resultado` y abre la ventana de cobro.
 5. **`terminarCobro(pago)`**: cierra la ventana y pasa a la pantalla final (con el cobro, si se hizo).
@@ -170,7 +172,7 @@ flowchart TD
 
 - **Ruta**: `summit-frontend/src/components/socios/FichaSocioModal.jsx`
 - **Propósito del archivo**: Ficha completa del socio.
-- **Props**: `socio`, `onClose`, `onActualizado` (para que la lista recargue), `puedeEditar` (ADMIN y RECEPCION; el profesor solo mira) y `onEditar`.
+- **Props**: `socio`, `onClose`, `onActualizado` (para que la lista recargue), `puedeEditar` (ADMIN y RECEPCION; el profesor solo mira, y sin los datos de contacto: email, teléfono y domicilio se muestran solo con `puedeEditar`) y `onEditar`.
 
 #### Componentes internos
 - **`Dato({ label, valor })`**: etiqueta y valor (`'—'` si está vacío).

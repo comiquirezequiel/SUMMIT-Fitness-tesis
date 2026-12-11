@@ -105,6 +105,8 @@ Las `fijas` (2) primeras capturas originales no se reemplazan nunca; se va la m�
 
 Identifica al programa de la cámara en `/api/facial/dispositivo/**` por el encabezado `X-Summit-Dispositivo` (el `FACIAL_TOKEN`) y le da el rol `DISPOSITIVO_FACIAL`, que solo sirve para esas rutas. En las respuestas agrega `X-Summit-Camara` (si la quieren prendida, apagada o prestada) y `X-Summit-Olvidar`. `RateLimitingFilter` le da su propia categoría (`dispositivo`, 600 pedidos por minuto), separada de la del panel.
 
+**Solo desde esta PC** (desde el 27/11): además del token, `desdeEstaPc(request)` exige que el pedido venga de la misma máquina (`InetAddress.getByName(ip).isLoopbackAddress()`: 127.0.0.1 o ::1; sin IP, no). Si no, responde `403` "El servicio de la cámara solo se puede conectar desde la PC del backend", aunque traiga el token. El programa de la cámara corre al lado del backend y le habla por 127.0.0.1, así que no le afecta; detrás de Caddy la IP es la del cliente real, y además Caddy responde `404` a `/api/facial/dispositivo/*` (14B). Lo encontró la auditoría complementaria: `config.local.json`, que tiene el token, lo puede leer el usuario de Windows de recepción, y con él, desde otra PC de la red, se podían bajar los vectores de todos y registrar ingresos. Lo prueba `DispositivoDesdeEstaPcTest`.
+
 ### 2.12. Controladores
 
 #### [`FacialDispositivoController.java`](../../summit-backend/src/main/java/com/summit/backend/controller/FacialDispositivoController.java) (`/api/facial/dispositivo`, solo la cámara)
@@ -149,7 +151,7 @@ Llamadas a `/api/facial`: `estadoFacialSocio`, `pedirAltaFacial`, `borrarDatosFa
 
 ### 3.2. [`ControlAcceso.jsx`](../../summit-frontend/src/components/ControlAcceso.jsx)
 
-Cuando llega un evento de la cámara muestra la misma ficha que con el DNI, con "Reconocimiento facial", el cartel "compará la foto con la persona" y **"No es esta persona: anular"**. El **botón de la cámara** muestra el estado (verde prendida, rojo apagada, titila mientras cambia; "El reconocimiento falla" si el programa da error) y la prende o apaga. Con un profesor muestra su entrada o salida ([`FichaPersonal.jsx`](../../summit-frontend/src/components/asistencia/FichaPersonal.jsx), con su botón para anular).
+Cuando llega un evento de la cámara muestra la misma ficha que con el DNI (con el cartel grande "Puede pasar" / "No puede pasar" y el pitido, que suena aunque la ficha no se muestre: ver 07B), con "Reconocimiento facial", el cartel "compará la foto con la persona" y **"No es esta persona: anular"**. El **botón de la cámara** muestra el estado (verde prendida, rojo apagada, titila mientras cambia; "El reconocimiento falla" si el programa da error) y la prende o apaga. Con un profesor muestra su entrada o salida ([`FichaPersonal.jsx`](../../summit-frontend/src/components/asistencia/FichaPersonal.jsx), con su botón para anular).
 
 ### 3.3. [`IngresoFacialSocio.jsx`](../../summit-frontend/src/components/socios/IngresoFacialSocio.jsx)
 
@@ -182,6 +184,7 @@ Python 3.12, OpenCV 5.1, NumPy y un OpenVINO recortado (69 MB) para el modelo de
 | `facial/summit.py` | Cliente del backend (`ClienteSummit`), galería en memoria (`GaleriaSummit`) y `PuenteSummit`: avisa los ingresos (y los reintenta 15 s si el backend no responde), el estado (como mucho cada 0,5 s) y recarga la galería cuando cambia la versión. |
 | `facial/alta.py` y `facial/pedidos.py` | Alta de 5 capturas de frente, cada una parecida a las anteriores (0,60 o más); busca personas parecidas ya enroladas; atiende el pedido del panel. |
 | `facial/config.py` | Todos los umbrales y tiempos; `config.local.json` reemplaza los que se quieran cambiar. |
+| `facial/registro.py` | `RegistroDiario`: como el programa corre sin consola, lo que imprime va a `logs\camara.log`, **un archivo por día** (al cambiar el día se guarda como `camara.log.AAAA-MM-DD`) que se conserva **30 días**. Anota el **número de socio, no el nombre** (el registro es texto plano en la PC). Hasta el 27/11 se cortaba por tamaño (5 MB) y llegaba a guardar meses con nombres; `actualizar.ps1` borra el `camara.log.1` viejo. |
 | `enrolar.py`, `prototipo.py`, `benchmark.py`, `calibracion.py` | Alta desde la PC de la cámara, prueba con ventana, medición de velocidad e informe de calibración de los umbrales con el registro de puntajes. |
 | `instalar_openvino.py` | Instala OpenVINO sin dependencias y lo recorta a lo necesario. |
 
@@ -193,7 +196,7 @@ Python 3.12, OpenCV 5.1, NumPy y un OpenVINO recortado (69 MB) para el modelo de
 
 - [`instalacion/instalar-facial.ps1`](../../instalacion/instalar-facial.ps1): copia `summit-facial` a `C:\SUMMIT\facial`, arma su entorno de Python con versiones fijas, baja y verifica los modelos, genera `FACIAL_TOKEN` y `FACIAL_CLAVE`, escribe `config.local.json` con permisos solo para administradores y recepción, y registra la tarea **"SUMMIT - Camara"** que abre el programa al iniciar sesión en recepción (y lo reabre si se cierra). Le da al servicio del backend permiso para correr esa tarea.
 - La `FACIAL_CLAVE` va dentro de la copia de seguridad cifrada (sin ella los vectores no se pueden leer) y `restaurar-copia.ps1` la repone. `doctor.ps1` y `actualizar.ps1` revisan y actualizan el ingreso facial.
-- Pruebas: 96 del programa de la cámara (`summit-facial/tests`) y, en el backend, `IngresoFacialTest`, `IngresoFacialProfesoresTest`, `RenovacionAltaTest`, `AnularIngresoTest`, `PedidosCamaraTest`, `AvisosYBotonCamaraTest`, `ConsultaAbiertaTest`, `ArranqueCamaraTest` y `LimiteDePedidosFacialTest`.
+- Pruebas: 99 del programa de la cámara (`summit-facial/tests`, incluido `test_registro.py`) y, en el backend, `IngresoFacialTest`, `IngresoFacialProfesoresTest`, `RenovacionAltaTest`, `AnularIngresoTest`, `PedidosCamaraTest`, `AvisosYBotonCamaraTest`, `ConsultaAbiertaTest`, `ArranqueCamaraTest`, `LimiteDePedidosFacialTest` y `DispositivoDesdeEstaPcTest`.
 
 ### Marco legal (Ley 25.326)
 

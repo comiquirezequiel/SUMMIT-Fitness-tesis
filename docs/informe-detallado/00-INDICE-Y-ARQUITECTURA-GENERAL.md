@@ -77,7 +77,7 @@ flowchart TB
    - El tablero reúne el control de acceso, la actividad del día y las **métricas** comparadas con el período anterior, considerando el horario del gimnasio.
    - La **factura electrónica** emite Factura B o C con un solo hilo, reintentos espaciados y conciliación ante cortes, sin duplicar ni saltear números; se anula con notas de crédito.
 
-6. **Calidad y operación (14)**: 255 tests automáticos del backend contra MySQL real con simuladores de Mercado Pago y ARCA, 16 del panel y 96 del programa de la cámara; esquema con migraciones de Flyway; scripts de instalación con HTTPS (también del ingreso facial), copias de seguridad cifradas y verificadas, restauración con simulacro, diagnóstico y datos de demostración.
+6. **Calidad y operación (14)**: 263 tests automáticos del backend contra MySQL real con simuladores de Mercado Pago y ARCA, 19 del panel y 99 del programa de la cámara (todos en verde el 11/12/2026); esquema con migraciones de Flyway (en producción Hibernate solo lo valida); scripts de instalación con HTTPS (también del ingreso facial), copias de seguridad cifradas y verificadas, restauración con simulacro, diagnóstico y datos de demostración.
 
 ---
 
@@ -105,7 +105,7 @@ flowchart TB
 | **12** | [12-Dashboard-Metricas-y-Datos-del-Gimnasio.md](12-Dashboard-Metricas-y-Datos-del-Gimnasio.md) | Tablero, métricas (socios, membresías y ganancias), gráficos en SVG propio y datos del gimnasio | 21 |
 | **13A** | [13A-Facturacion-Electronica-ARCA-Backend.md](13A-Facturacion-Electronica-ARCA-Backend.md) | Factura electrónica: WSAA, WSFEv1, cola de emisión, conciliación, notas de crédito, simulador de ARCA y datos fiscales | 28 |
 | **13B** | [13B-Facturacion-Electronica-ARCA-Frontend.md](13B-Facturacion-Electronica-ARCA-Frontend.md) | Datos fiscales, prueba de conexión, pestaña Facturas, detalle del comprobante y avisos | 11 |
-| **14A** | [14A-Suite-Tests-Automaticos-Backend.md](14A-Suite-Tests-Automaticos-Backend.md) | Tests automáticos del backend (integración contra MySQL y unitarios): 255 en 35 clases al 26/11/2026; más 96 del programa de la cámara y 16 del panel | 13 |
+| **14A** | [14A-Suite-Tests-Automaticos-Backend.md](14A-Suite-Tests-Automaticos-Backend.md) | Tests automáticos del backend (integración contra MySQL y unitarios): 263 en 37 clases al 27/11/2026; más 99 del programa de la cámara y 19 del panel | 13 |
 | **14B** | [14B-Scripts-Instalacion-Backups-y-Base-de-Datos.md](14B-Scripts-Instalacion-Backups-y-Base-de-Datos.md) | Instalación con HTTPS, servicios de Windows, copias cifradas, restauración, diagnóstico, datos de demostración y documentación de la base | 24 |
 | **15** | [15-Ingreso-Facial.md](15-Ingreso-Facial.md) | Ingreso por reconocimiento facial: programa de la cámara (`summit-facial`), vectores cifrados, consentimiento, reglas de ingreso, profesores por la cara, renovación lenta del alta, panel e instalación | 30 |
 

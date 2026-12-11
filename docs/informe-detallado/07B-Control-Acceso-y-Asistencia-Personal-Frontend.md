@@ -9,7 +9,7 @@ Este documento detalla los componentes y pantallas del frontend de **SUMMIT** de
 ### Flujo Integral Backend + Frontend
 
 1. **Control de acceso** ([`ControlAcceso.jsx`](../../summit-frontend/src/components/ControlAcceso.jsx), dentro del tablero): recepción escanea o escribe el DNI y se llama a `POST /api/asistencia/molinete/verificar`. Si la **cámara** reconoce a alguien, la ficha aparece sola (llega por `useEventosFaciales`, con una consulta abierta a `/api/facial/eventos`), con "Reconocimiento facial" y el botón **"No es esta persona: anular"**.
-   - Si es un **socio**, muestra la ficha: foto (o el botón para sacarla ahí mismo), "Acceso permitido/denegado", lo que le falta ([`FichaIngreso.jsx`](../../summit-frontend/src/components/FichaIngreso.jsx): `FaltasIngreso`), los avisos (`AvisosIngreso`) y los datos de la semana, la cuota y el apto (`DatosFicha`).
+   - Si es un **socio**, muestra la ficha: arriba de todo, un **cartel grande** con color de fondo, "Puede pasar" (verde), "Puede pasar · en gracia" (ámbar) o "No puede pasar" (rojo), acompañado de un **pitido** distinto para cada caso (desde el 27/11); después la foto (o el botón para sacarla ahí mismo), lo que le falta ([`FichaIngreso.jsx`](../../summit-frontend/src/components/FichaIngreso.jsx): `FaltasIngreso`), los avisos (`AvisosIngreso`) y los datos de la semana, la cuota y el apto (`DatosFicha`).
    - Desde la misma ficha se puede **cobrar la cuota** (si está vencida o por vencer), **terminar un congelamiento** (si volvió antes) o **dejarlo pasar por excepción** escribiendo el motivo.
    - Esas tres acciones resuelven el intento que está en pantalla: el frontend manda el `idLog` de la ficha y el backend actualiza ese registro. En la actividad en vivo la fila del socio cambia de "Cuota vencida" a "Permitido"; no aparece una segunda fila.
    - Si el apto médico del socio está pendiente de revisión, la ficha lo dice en un aviso y el ingreso se permite igual.
@@ -77,10 +77,11 @@ flowchart TD
 - **Props**: `onIngreso` (para que el tablero recargue la actividad en vivo) y `acciones` (botones al lado del DNI; en el tablero, "Nuevo socio" y "Cobrar cuota").
 
 #### Funciones del módulo
+- **`estadoIngreso(r)`** (desde el 27/11): lo primero que se ve de la ficha, para leerlo de reojo con gente en la fila. Devuelve `{ titulo, detalle, fondo, Icono }`: si no puede pasar, "No puede pasar" con la primera falta (`bg-peligro`); si pasa pero la cuota o el apto ya vencieron (`diasParaVencerCuota` o `diasParaVencerApto` negativos: está en los días de gracia), "Puede pasar · en gracia" con qué hay que pedirle (`bg-alerta`); si no, "Puede pasar" (`bg-exito`). Reemplaza el texto chico "Acceso permitido/denegado".
 - **`cuotaParaCobrar(r)`**: un socio no congelado sin membresía, con la cuota vencida (aunque esté en los días de gracia) o que vence dentro de `DIAS_PARA_OFRECER_COBRO` (7) días.
 
 #### Estados
-`dni`, `loading`, `resultado` (la ficha del backend), `error`, `excepcion` (`{ motivo, enviando, error }`), `terminando`, `cobrando`, `cobrado`, `sacandoFoto`, `invirtiendo`, `avisoFacial` (un aviso corto de la cámara que no tapa la ficha) y `anulando`; `inputRef` mantiene el foco en el campo del DNI. `camara` es el estado que devuelve `useEventosFaciales`.
+`dni`, `loading`, `resultado` (la ficha del backend), `error`, `excepcion` (`{ motivo, enviando, error }`), `terminando`, `cobrando`, `cobrado`, `sacandoFoto`, `invirtiendo`, `avisoFacial` (un aviso corto de la cámara que no tapa la ficha), `anulando` y `sonido` (si suena el resultado: cada puesto lo puede apagar); `inputRef` mantiene el foco en el campo del DNI y `enEspera` (`useRef([])`, desde el 27/11) guarda los DNI escaneados mientras se verificaba el anterior. `camara` es el estado que devuelve `useEventosFaciales`.
 
 #### Funciones
 1. **`verificar(dniLimpio, idLog = null)`**: limpia el estado anterior, `POST /asistencia/molinete/verificar` con `{ dni, idLog }`. `idLog` solo va cuando se vuelve a verificar el intento denegado de la ficha (después de cobrar o de terminar el congelamiento), para que se actualice ese registro; al escanear un DNI va en `null` (intento nuevo). Un `200` (permitido) o `403` con ficha (denegado) se muestran como ficha; cualquier otra cosa es un error ("Tu usuario no tiene permiso para registrar ingresos" o "No se pudo verificar el ingreso"). Siempre vacía el campo y le devuelve el foco, para el siguiente.
@@ -90,14 +91,24 @@ flowchart TD
 5. **`terminarYVerificar()`**: con confirmación, termina el congelamiento (`terminarCongelamiento`) y vuelve a verificar el ingreso con el `idLog` de la ficha.
 6. **`alCobrar(pago)`**: si no lo dejaba pasar, vuelve a verificar con el `idLog` de la ficha (con la cuota al día, ahora puede entrar) y muestra el cobro.
 7. **`limpiar()`**: vuelve a "esperando" para que la ficha del anterior no quede a la vista del que sigue.
-8. **`useEventosFaciales((evento) => …)`**: cuando la cámara registra un ingreso, muestra esa ficha (la misma que con el DNI) y avisa al tablero para recargar la actividad.
+8. **`useEventosFaciales((evento) => …)`**: cuando la cámara registra un ingreso, muestra esa ficha (la misma que con el DNI), suena el pitido (aunque recepción esté ocupada y la ficha no se muestre: un denegado por la cámara no pasa desapercibido) y avisa al tablero para recargar la actividad.
 9. **`anular()`**: `anularIngreso({ idLog })` de la ficha en pantalla; la ficha queda como anulada y el tablero saca la fila.
 10. **`BotonCamara`** (componente del mismo archivo): textos y colores de `BOTONES_CAMARA` según `camara.boton`; `alternar()` llama a `encenderCamara`.
 
 #### JSX
 - Es un `@container`: con lugar a lo ancho, la ficha pone al lado de la foto lo que le falta y los botones.
-- Campo del DNI con `inputMode="numeric"`, "Verificar" y, al lado, las `acciones`.
+- Campo del DNI con `inputMode="numeric"`, "Verificar" y, al lado, las `acciones`. Desde el 27/11 el campo **nunca se deshabilita** (solo `aria-busy` mientras verifica): al enviar se vacía enseguida, porque el lector de código de barras puede estar escribiendo el próximo DNI, y si llega uno mientras se verifica el anterior va a `enEspera` y se procesa en orden al terminar (`finally`): ningún escaneo se pierde. Antes, con el campo deshabilitado, el segundo DNI de una fila se perdía.
+- Botón del sonido (parlante prendido o tachado, con `aria-pressed`): prende o apaga el pitido en este navegador (`cambiarSonido`).
+- El cartel de `estadoIngreso` encabeza la ficha, a todo el ancho.
 - `resultado.fichada` → `FichaPersonal`; si no, la ficha del socio: la foto (para comparar la cara con quien tiene adelante) o un ícono, el estado, DNI, plan y hora, el botón "Sacar foto" si no tiene, las faltas, el cobro recién hecho, los botones (cobrar, terminar congelamiento, dejar pasar) en una fila, el formulario del motivo de la excepción (5 caracteres o más), los avisos y `DatosFicha`. Con `metodo === 'FACIAL'` la ficha dice "Reconocimiento facial" y el botón para anular dice "No es esta persona: anular" (con DNI, "Anular ingreso").
+
+---
+
+### 2.1 bis. [`utils/sonido.js`](../../summit-frontend/src/utils/sonido.js) (desde el 27/11)
+
+- **Propósito**: el pitido del resultado del control de acceso, para que recepción sepa si pasa o no sin mirar la pantalla.
+- **Cómo suena**: se genera con Web Audio (`AudioContext` y un oscilador; no hay archivos de sonido). "Puede pasar" es **un tono agudo corto**; "No puede pasar", **dos tonos graves más largos**: distintos en altura y en cantidad, para distinguirlos también con ruido.
+- **Funciones**: `sonarIngreso(permitido)` (no hace nada si está apagado o si el navegador no tiene Web Audio), `sonidoActivo()` y `cambiarSonido(valor)`. La preferencia se guarda en cada navegador (`localStorage` `summit.sonidoIngreso`, prendido salvo que diga `no`): cada puesto de recepción lo puede silenciar por su cuenta.
 
 ---
 

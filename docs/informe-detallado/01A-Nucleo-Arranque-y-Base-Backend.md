@@ -17,7 +17,7 @@ El backend es una aplicación **Spring Boot 4.1** (Spring Framework 7, Spring Se
 
 2. **Errores en un solo lugar**:
    - Los servicios no devuelven códigos HTTP: avisan con el **tipo de excepción** (`IllegalArgumentException` = datos inválidos, `NoSuchElementException` = no existe, `IllegalStateException` = choca con el estado actual) y un mensaje escrito para el usuario.
-   - [`GlobalExceptionHandler`](../../summit-backend/src/main/java/com/summit/backend/config/GlobalExceptionHandler.java) traduce cada tipo a su código HTTP y arma siempre el mismo cuerpo JSON (`timestamp`, `status`, `error` y datos extra). Los controllers no tienen `try/catch`.
+   - [`GlobalExceptionHandler`](../../summit-backend/src/main/java/com/summit/backend/config/GlobalExceptionHandler.java) traduce cada tipo a su código HTTP y arma siempre el mismo cuerpo JSON (`timestamp`, `status`, `error` y datos extra). Los controllers no tienen `try/catch`. Solo muestra el mensaje si lo escribió el código de SUMMIT: los textos internos de las librerías van al registro y el usuario ve un mensaje genérico que dice qué hacer.
    - [`ConflictosExceptionHandler`](../../summit-backend/src/main/java/com/summit/backend/config/ConflictosExceptionHandler.java) tiene más prioridad y, solo para 9 controllers, convierte `IllegalStateException` en `409 Conflict` (una caja que otra persona acaba de cerrar, un congelamiento superpuesto).
    - En el frontend, `services/api.js` lee el campo `error` de ese JSON y lo muestra tal cual.
 
@@ -96,7 +96,7 @@ flowchart TD
 | `mysql-connector-j` | (parent), `runtime` | Driver JDBC de MySQL 8. |
 | `lombok` | (parent), `optional` | `@Getter`, `@Setter`, `@Builder`, `@RequiredArgsConstructor`, `@Slf4j` en entidades y servicios. Se excluye del `.jar` final. |
 | `jjwt-api` / `jjwt-impl` / `jjwt-jackson` | `0.13.0` | Firma y verificación de los tokens JWT de sesión. |
-| `com.mercadopago:sdk-java` | `3.7.0` | SDK oficial de Mercado Pago para el cobro con tarjeta en recepción (Checkout API). |
+| `com.mercadopago:sdk-java` | `3.7.0` | SDK oficial de Mercado Pago para el cobro con tarjeta en recepción (Checkout API). Trae `commons-beanutils` 1.9.4, que tiene la falla CVE-2025-48734: un bloque `<dependencyManagement>` la fuerza a la **1.11.0**, que la corrige con la misma API (auditoría complementaria, 27/11). |
 | `org.apache.pdfbox:pdfbox` | `3.0.8` | Lee certificados en PDF para la IA: extrae el texto y dibuja las páginas escaneadas como imagen. |
 | `org.bouncycastle:bcpkix-jdk18on` | `1.86` | Firma CMS del pedido de acceso a ARCA (WSAA), que Java no trae. |
 | `spring-boot-starter-webmvc-test` | (parent), `test` | JUnit 5, MockMvc y AssertJ para los tests de integración. |
@@ -119,7 +119,7 @@ flowchart TD
 1. **`main(String[] args)`**:
    - **Parámetros**: `args` (`String[]`), argumentos de la línea de comandos (por ejemplo `--spring.profiles.active=...`).
    - **Retorno**: `void`.
-   - **Lógica**: `SpringApplication.run(SummitBackendApplication.class, args)` crea el contexto, conecta a MySQL, aplica las migraciones de **Flyway** pendientes (y después `ddl-auto=update` como red de seguridad), ejecuta los `@PostConstruct` (registros únicos de configuración) y los `ApplicationRunner` (`DataSeeder`, `DatosDemo`) y deja escuchando Tomcat en el puerto 8080.
+   - **Lógica**: `SpringApplication.run(SummitBackendApplication.class, args)` crea el contexto, conecta a MySQL, aplica las migraciones de **Flyway** pendientes (y después Hibernate: `update` en desarrollo, como red de seguridad; `validate` en producción, que solo controla que las tablas coincidan), ejecuta los `@PostConstruct` (registros únicos de configuración) y los `ApplicationRunner` (`DataSeeder`, `DatosDemo`) y deja escuchando Tomcat en el puerto 8080.
 
 ---
 
@@ -135,7 +135,7 @@ flowchart TD
 | Configuración privada | `spring.config.import` | `optional:classpath:application-local.properties`: si el archivo no está, el backend arranca igual y falla recién al resolver `${DB_USERNAME}`, con un mensaje claro. |
 | Base de datos | `spring.datasource.url`, `username`, `password`, `driver-class-name` | `jdbc:mysql://localhost:3306/summit_fitness_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true`: crea la base sola la primera vez. Usuario y clave de `${DB_USERNAME}` y `${DB_PASSWORD}`. |
 | Esquema | `spring.flyway.baseline-on-migrate=true`, `baseline-version=1` | Las migraciones de Flyway (`db/migration`: `V1__esquema_base.sql` a `V11`, algunas en Java) crean y cambian la base; una base que ya existía arranca desde la V1. |
-| JPA | `spring.jpa.hibernate.ddl-auto=update` | Red de seguridad: Hibernate agrega lo que falte a partir de las entidades (nunca borra columnas). En los tests es `validate`. |
+| JPA | `spring.jpa.hibernate.ddl-auto=update` | Red de seguridad para las bases armadas con versiones viejas, antes de Flyway: Hibernate agrega lo que falte a partir de las entidades (nunca borra columnas). En los tests es `validate`, y también en las instalaciones nuevas: la plantilla de producción (`instalacion/plantillas/application.properties`) pone `validate` desde el 27/11, y `actualizar.ps1` lo aplica en las PC ya instaladas después del primer arranque (14B). Con `validate`, si falta una migración el backend no arranca y el registro dice qué columna falta, en lugar de modificar la base por su cuenta. |
 | JPA | `spring.jpa.show-sql=false`, `hibernate.format_sql=true` | SQL apagado; si se prende, sale formateado. |
 | JPA | `spring.jpa.open-in-view=true` | Explícito para que no avise al arrancar: algunas respuestas leen datos LAZY (el plan de una membresía) mientras se arman. |
 | JSON | `spring.jackson.use-jackson2-defaults=true` | Jackson 3 con los valores por defecto de Jackson 2, que es como lee y arma el JSON el panel (un dato que falta queda en `false` o `null` en vez de rechazar el pedido). |
@@ -151,7 +151,7 @@ flowchart TD
 | Demo | `summit.demo.habilitada/password/semilla` | `${DEMO:false}`, `${DEMO_PASSWORD:}`, `${DEMO_SEMILLA:2026}` (ver 14B). |
 | Ingreso facial | `summit.facial.token/clave`, `recientes-max`, `tarea-servicio`, `carpeta-servicio`, `summit.facial.renovacion.*` | `${FACIAL_TOKEN:}` y `${FACIAL_CLAVE:}` (sin alguna, el ingreso facial queda apagado), 5 lecturas por persona, cómo abrir el programa de la cámara y las reglas de la renovación lenta del alta (capítulo 15). |
 | Pool de conexiones | `spring.datasource.hikari.*` | Máximo 15 conexiones, mínimo 5 ociosas, 20 s de espera y 30 min de vida. |
-| Tamaño de pedidos | `spring.servlet.multipart.max-file-size/max-request-size=5MB`, `server.tomcat.max-swallow-size=2MB` | Evita subidas enormes ("payload bombing"). |
+| Tamaño de pedidos | `spring.servlet.multipart.max-file-size/max-request-size=10MB`, `server.tomcat.max-swallow-size=2MB` | Evita subidas enormes ("payload bombing"). |
 | Paginación | `spring.data.web.pageable.default-page-size=20`, `max-page-size=50` | Tamaño de página por defecto y máximo. |
 | Beans | `spring.main.allow-bean-definition-overriding=true` | Permite que los tests reemplacen beans (simuladores). |
 | Mercado Pago | `summit.pagos.mp.access-token`, `url`, `back-url`, `sincronizar-ms`, `public-key` | Débito automático y cobro con tarjeta; sincronización cada 3.600.000 ms (1 h). |
@@ -195,25 +195,25 @@ flowchart TD
 #### Manejadores (`@ExceptionHandler`)
 | Excepción | Código HTTP | Mensaje / cuerpo |
 | :--- | :--- | :--- |
-| `IllegalArgumentException` | 400 | El mensaje del servicio. Dos casos se reescriben porque hablan de clases de Java: `NumberFormatException` → "Algún número tiene un formato inválido"; un mensaje que empieza con `No enum constant` → "El valor X no es válido" (toma lo que sigue al último punto). |
+| `IllegalArgumentException` | 400 | El mensaje del servicio, **solo si lo lanzó el código de SUMMIT** (`mensajeParaElUsuario`). Dos casos se reescriben porque hablan de clases de Java: `NumberFormatException` → "Algún número tiene un formato inválido"; un mensaje que empieza con `No enum constant` → "El valor X no es válido". Si la lanzó una librería: "Algún dato no es válido: revisalo y volvé a intentar". |
 | `NoSuchElementException` | 404 | El mensaje del servicio. |
-| `IllegalStateException` | 400 | El mensaje (409 en los controllers de `ConflictosExceptionHandler`). |
+| `IllegalStateException` | 400 | El mensaje si es de SUMMIT; si es de una librería, "No se pudo completar: puede que otra persona lo haya cambiado recién. Actualizá la pantalla y volvé a intentar" (`CAMBIO_A_LA_VEZ`). 409 en los controllers de `ConflictosExceptionHandler`. |
 | `DateTimeException` | 400 | "Alguna fecha tiene un formato inválido". |
 | `BadCredentialsException` | 401 | El mensaje que arma `AuthService` (credenciales inválidas o cuenta inactiva). |
-| `AccessDeniedException` | 403 | "No tienes permisos para acceder a este recurso". |
+| `AccessDeniedException` | 403 | "Tu usuario no tiene permiso para esto. Si lo necesitás, pedíselo al administrador". |
 | `PagoService.TotalCambiadoException` | 409 | Cambió un precio mientras recepción cobraba: el panel recalcula y muestra el total nuevo. |
 | `CobroConTarjetaService.TarjetaRechazadaException` | 402 | Mensaje + `codigo: "TARJETA_RECHAZADA"`: el panel pide otra clave de idempotencia para reintentar con otra tarjeta. |
 | `RutinaService.RiesgoLesionException` | 400 | Mensaje + `riesgos` (lista): el constructor de rutinas ofrece forzar el ejercicio contraindicado. |
 | `PasswordService.LinkInvalidoException` | 400 | Mensaje + `codigo: "LINK_INVALIDO"`. |
 | `MercadoPagoNoDisponibleException`, `IaNoDisponibleException`, `RecuperacionNoDisponibleException` | 503 | Servicio externo u opcional que no está: el resto del sistema sigue funcionando. |
-| `MaxUploadSizeExceededException` | 400 | "El archivo supera el tamaño máximo de 5 MB". |
+| `MaxUploadSizeExceededException` | 400 | "El archivo supera el tamaño máximo de 10 MB" (el límite general de Spring, pensado para los videos de los ejercicios; los certificados, fotos y el logo tienen su propio máximo de 5 MB en `ArchivoService.controlarTamano`). |
 | `MethodArgumentTypeMismatchException` | 400 | "El parámetro X tiene un formato inválido" (ej. `?fecha=hola`). |
 | `MissingServletRequestParameterException` | 400 | "Falta el parámetro 'X'". |
 | `HttpMessageNotReadableException` | 400 | Si la causa es un `DatabindException` con ruta, nombra el campo ("El campo monto tiene un formato inválido"); si no, "Faltan los datos o no tienen formato JSON". |
-| `NoResourceFoundException` | 404 | "No existe el recurso pedido". |
-| `HttpRequestMethodNotSupportedException` | 405 | "La operación X no está permitida en esta ruta". |
+| `NoResourceFoundException` | 404 | "Esta acción no existe en esta versión del sistema: recargá la página (Ctrl+F5) y volvé a intentar" (`ACCION_INEXISTENTE`: casi siempre es una pestaña abierta con una versión vieja del panel). |
+| `HttpRequestMethodNotSupportedException` | 405 | El mismo texto (`ACCION_INEXISTENTE`). |
 | `MethodArgumentNotValidException` | 400 | "Error de validación de datos" + `detalles` (mapa campo → mensaje de la anotación de validación). |
-| `Exception` (cualquier otra) | 500 | "Ocurrió un error interno en el servidor". El detalle va solo al registro (`log.error`), para no exponer SQL, clases o rutas. |
+| `Exception` (cualquier otra) | 500 | "Algo falló en el servidor y la operación no se completó. Volvé a intentar; si se repite, avisale al administrador (queda anotado en el registro)". El detalle va solo al registro (`log.error`), para no exponer SQL, clases o rutas. |
 
 #### Métodos auxiliares
 1. **`error(HttpStatus status, String mensaje, Object... extra)`** (`private static`):
@@ -221,6 +221,7 @@ flowchart TD
    - **Variables locales**: `body` (`HashMap`), con `timestamp` (`LocalDateTime.now()`), `status` (número) y `error` (`String.valueOf(mensaje)`, así un mensaje `null` no rompe).
    - **Estructuras de control**: `for (int i = 0; i < extra.length; i += 2)` recorre los datos extra de a pares clave/valor y los agrega al cuerpo (`codigo`, `riesgos`, `detalles`).
 2. **`validacion(...)`**: recorre con `forEach` los errores del `BindingResult`, castea cada uno a `FieldError` y arma el mapa `campo → mensaje`.
+3. **`mensajeParaElUsuario(RuntimeException ex, String generico)`** (`public static`, desde el 27/11): mira la primera línea de la pila de la excepción; si la lanzó una clase de `com.summit.` y tiene mensaje, lo devuelve tal cual (esos textos están escritos para recepción). Si la lanzó Java, Spring, Hibernate o Jackson ("Session is closed", nombres de clases), anota el detalle en el registro (`log.warn`) y devuelve el texto genérico. Lo usan también `ConflictosExceptionHandler` y `ImportacionSociosService` (03A). Lo prueba `MensajesDeErrorTest`.
 
 ---
 
@@ -233,7 +234,7 @@ flowchart TD
   - `@Order(Ordered.HIGHEST_PRECEDENCE)`: se evalúa antes que `GlobalExceptionHandler`, que atiende el resto.
 
 #### Métodos
-1. **`conflicto(IllegalStateException e)`**: devuelve `ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())))`.
+1. **`conflicto(IllegalStateException e)`**: devuelve `409` con `mensajeParaElUsuario(e, CAMBIO_A_LA_VEZ)`: el mensaje si es de SUMMIT o el texto genérico si vino de una librería.
 
 ---
 
@@ -264,7 +265,7 @@ flowchart TD
      - Cadena `if / else if / else` sobre la URI para elegir `maxRequests` y `categoria`: `/api/auth/login` → `login`; `/api/auth/password`, `/api/auth/olvide-password` o `/api/auth/restablecer-password` → `password`; un `GET` que termina en `/foto` → `fotos`; un `GET` de `/api/ia/lecturas/` → `lecturas`; un `GET` de `/api/asistencia/avisos` → `avisos`; `/api/facial/dispositivo/` → `dispositivo`; el resto de `/api/facial/` → `facial`; el resto → `general`. Cada categoría cuenta por separado: navegar el panel no bloquea el login.
      - `computeIfAbsent(clientIp + "|" + categoria, k -> new ArrayDeque<>())` obtiene o crea la cola.
      - Bloque `synchronized (timestamps)`: limpia los vencidos, compara `timestamps.size() >= maxRequests` y, si no se excede, agrega `now`, **todo en un solo paso**. El panel manda varios pedidos a la vez y, hecho por separado, dos hilos podían duplicar la lista y bloquear antes del límite (la carrera que producía errores 429 al abrir el panel).
-     - `if (excedido)`: responde `429` con `{"error": "Demasiadas solicitudes. Intente de nuevo en un momento.", "codigo": 429}` y corta la cadena.
+     - `if (excedido)`: responde `429` con `{"error": "Hiciste muchos pedidos seguidos. Esperá un minuto y volvé a intentar.", "codigo": 429}` y corta la cadena.
 2. **`descartarVencidos(Deque<Long> timestamps, long now)`** (`private static`): `while` que saca del frente los instantes con `now - peekFirst() >= WINDOW_MS`. Se llama con la cola sincronizada.
 3. **`getClientIp(HttpServletRequest)`**: devuelve `request.getRemoteAddr()`. No lee `X-Forwarded-For` a mano porque cualquiera podría mandar una IP distinta en cada pedido y esquivar el límite; detrás de un proxy interno, Tomcat ya reemplaza la IP (`server.forward-headers-strategy=native`).
 4. **`cleanupStaleEntries()`**: `@Scheduled(fixedRate = 300_000)`. Cada 5 minutos recorre el mapa con `removeIf` y borra las claves cuya cola quedó vacía, para que el mapa no crezca sin límite.
@@ -316,9 +317,11 @@ flowchart TD
 | `EXTENSIONES` | `Map<String, String>` | Tipos permitidos y su extensión: `application/pdf` → `.pdf`, `image/jpeg` → `.jpg`, `image/png` → `.png`, `image/webp` → `.webp`. |
 | `directorioBase` | `Path` | Carpeta base absoluta y normalizada. El constructor la crea si no existe (`Files.createDirectories`). |
 | `Archivo` | `record (Resource recurso, String tipo, String nombre)` | Lo que devuelve `cargar`: el recurso para la respuesta HTTP, su tipo MIME y el nombre. |
+| `MAX_MB_DOCUMENTO` | `int` (`public static final`) | 5: máximo de un certificado, una foto o el logo, el mismo que controla el panel. El límite general de Spring (10 MB) queda para los videos de los ejercicios. |
 
 #### Métodos
-1. **`guardar(MultipartFile archivo, String carpeta, String prefijo)`**:
+0. **`controlarTamano(MultipartFile archivo)`** (`public static`, desde el 27/11): si el archivo pasa los 5 MB, `IllegalArgumentException("El archivo supera el máximo de 5 MB: probá con una foto más liviana o un PDF")`. Lo llaman `guardar`, las dos entradas de `Fotos` y `AsistenteIaService.analizarArchivo`: antes ese máximo lo controlaba solo el panel.
+1. **`guardar(MultipartFile archivo, String carpeta, String prefijo)`** (primero `controlarTamano`):
    - **Retorno**: `String`, la ruta relativa (ej. `certificados/socio-4-<uuid>.pdf`).
    - **Estructuras de control**: `if (archivo == null || archivo.isEmpty())` → `IllegalArgumentException("Adjuntá el archivo (PDF o imagen)")`. `try-with-resources` sobre el `InputStream`; un `IOException` se convierte en `RuntimeException` (error del sistema → 500).
    - **Lógica**: detecta el tipo real con `detectarTipo`, arma el nombre con un `UUID` aleatorio (nadie puede adivinar la ruta de otro archivo) y copia el contenido.

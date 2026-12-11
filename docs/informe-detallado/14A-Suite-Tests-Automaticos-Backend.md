@@ -1,6 +1,6 @@
 # 14A - Suite de Tests Automáticos (Backend)
 
-Este documento detalla la **suite de tests automáticos** del backend de **SUMMIT**: 255 pruebas en 35 clases (al 26/11/2026; la sección 2.4 lista las que se agregaron después de la primera versión) que verifican de punta a punta las reglas críticas del gimnasio (permisos, control de acceso, cobros (también por la API y con pedidos simultáneos), cobro con tarjeta, caja, congelamientos, certificados, seguimiento, importación, factura electrónica y las reglas del asistente de IA) contra un **MySQL real**, sin tocar la base de desarrollo ni llamar a servicios externos.
+Este documento detalla la **suite de tests automáticos** del backend de **SUMMIT**: 263 pruebas en 37 clases (al 27/11/2026, todas en verde en la corrida del 11/12/2026; la sección 2.4 lista las que se agregaron después de la primera versión) que verifican de punta a punta las reglas críticas del gimnasio (permisos, control de acceso, cobros (también por la API y con pedidos simultáneos), cobro con tarjeta, caja, congelamientos, certificados, seguimiento, importación, factura electrónica y las reglas del asistente de IA) contra un **MySQL real**, sin tocar la base de desarrollo ni llamar a servicios externos.
 
 ---
 
@@ -28,7 +28,7 @@ flowchart TD
     Props --> Base
 
     subgraph Integracion ["Integración (extienden PruebaIntegracion)"]
-        Perm["PermisosTest (7)\nMockMvc + JWT"]
+        Perm["PermisosTest (8)\nMockMvc + JWT"]
         Acc["ControlAccesoTest (15)"]
         Cob["CobrosTest (16)"]
         CobH["CobrosHttpTest (3)\nMockMvc + Idempotency-Key"]
@@ -116,11 +116,12 @@ flowchart TD
 
 ### 2.3. Clases de test
 
-#### [`PermisosTest`](../../summit-backend/src/test/java/com/summit/backend/PermisosTest.java) (7) — permisos por rol y por estado de la cuenta, llamando a la API con `MockMvc`
+#### [`PermisosTest`](../../summit-backend/src/test/java/com/summit/backend/PermisosTest.java) (8) — permisos por rol y por estado de la cuenta, llamando a la API con `MockMvc`
 | Test | Verifica |
 | :--- | :--- |
 | `sinSesionLaApiResponde401` | Sin token, `401`. |
 | `elProfesorVeLosSociosPeroNoCobraNiVeLaCaja` | Ve socios; no cobra, ni ve la caja ni el seguimiento (`403`). |
+| `elProfesorRecibeLaFichaDelSocioSinContactoNiCobros` | En la ficha y en la lista, el profesor recibe el socio con nombre y DNI pero sin email ni teléfono (`SocioResponseDTO.paraEntrenamiento()`); recepción sí ve el teléfono. |
 | `recepcionCobraYVeLaCajaPeroNoCambiaReglasNiImporta` | Ve la caja y las reglas; no las cambia, no borra descuentos, no importa socios ni verifica pagos. |
 | `elAdminCambiaLasReglasDeMembresia` | `PUT /api/configuracion/membresias` responde `200`. |
 | `unSocioNoEntraAlSistema` | El login de un `SOCIO` responde "Credenciales inválidas": el sistema es solo para el personal. |
@@ -169,9 +170,9 @@ Un certificado en regla no tiene advertencias; el DNI se compara solo por los n�
 
 ---
 
-### 2.4. Clases agregadas después (al 26/11/2026)
+### 2.4. Clases agregadas después (al 27/11/2026)
 
-A las 13 clases de arriba (con más casos: `AsistenteIaReglasTest` tiene hoy 17) se sumaron 22. **Total: 255 tests en 35 clases** (1 salteado, `OcrParidadManualTest`). Además, el panel tiene 16 tests (`npm test`) y el programa de la cámara 96 (`summit-facial/tests`).
+A las 13 clases de arriba (con más casos: `AsistenteIaReglasTest` tiene hoy 17) se sumaron 24. **Total: 263 tests en 37 clases**. `OcrParidadManualTest` se saltea siempre (es manual) y tres tests dependen de la fecha y se saltean solos algunos días (`assumeTrue`): uno de `CongelamientoTest` cerca de fin de año, uno de `ControlAccesoTest` los lunes y uno de `AnularIngresoTest` antes del jueves. En la corrida del 11/12/2026 (viernes): 263 corridos, 0 fallas, 2 salteados. Además, el panel tiene 19 tests (`npm test`, entre ellos `modo-oscuro.test.js`, que falla si algún texto blanco queda sobre un fondo que el modo oscuro invierte, y el de `celdaCsv`, que no deja pasar fórmulas de Excel al CSV) y el programa de la cámara 99 (`summit-facial/tests`, entre ellos `test_registro.py`: el registro de un día por archivo que dura 30 días).
 
 #### [`CatalogoContraindicacionesTest`](../../summit-backend/src/test/java/com/summit/backend/config/CatalogoContraindicacionesTest.java) (3)
 Contraindicaciones del catálogo base que no se pueden perder (LUMBAR, HERNIA, CERVICAL, HOMBRO): son las que hacen que el constructor avise antes de indicar un ejercicio que carga una zona lesionada.
@@ -197,8 +198,14 @@ La demostración de un ejercicio puede ser GIF, imagen o video (WebM o MP4): se 
 #### [`AuditoriaFase1Test`](../../summit-backend/src/test/java/com/summit/backend/service/AuditoriaFase1Test.java) (10)
 Lo que corrigió la fase 1 de la auditoría: la membresía solo se extiende con un cobro, la baja de un socio corta su débito automático (sin la credencial de Mercado Pago se da de baja solo en el sistema y avisa), el cruce de patologías, entre otros. En una PC con la credencial real de Mercado Pago en `application-local.properties`, el test de la baja sin credencial falla: hay que vaciarla para correrlo.
 
-#### [`AuditoriaFase2Test`](../../summit-backend/src/test/java/com/summit/backend/service/AuditoriaFase2Test.java) (12)
-Lo que corrigió la fase 2: la caja mira cuándo se acreditó cada cobro, un cobro aprobado se puede anular (con su factura), el tope de descuento de recepción, el seguimiento de los débitos dados de baja y las alertas por reembolsos y contracargos.
+#### [`AuditoriaFase2Test`](../../summit-backend/src/test/java/com/summit/backend/service/AuditoriaFase2Test.java) (13)
+Lo que corrigió la fase 2: la caja mira cuándo se acreditó cada cobro, un cobro aprobado se puede anular (con su factura), el tope de descuento de recepción, el seguimiento de los débitos dados de baja y las alertas por reembolsos y contracargos. Desde el 27/11 también el bloqueo del login en dos niveles (`elBloqueoEsPorLugarSalvoQueLosFallosVenganDeMuchosLados`): 5 fallos desde una PC la bloquean solo a ella, y 20 desde distintos lugares bloquean la cuenta en todos lados.
+
+#### [`MensajesDeErrorTest`](../../summit-backend/src/test/java/com/summit/backend/config/MensajesDeErrorTest.java) (3)
+`GlobalExceptionHandler.mensajeParaElUsuario` (27/11): el mensaje que escribió SUMMIT llega tal cual; el de una librería (Java, Spring, Hibernate) se cambia por el genérico; sin mensaje, también va el genérico.
+
+#### [`DispositivoDesdeEstaPcTest`](../../summit-backend/src/test/java/com/summit/backend/security/DispositivoDesdeEstaPcTest.java) (3)
+`DispositivoFacialFilter.desdeEstaPc` (27/11): un pedido de la misma PC (127.0.0.1, ::1) pasa; uno de otra PC de la red (192.168.1.77, 10.0.0.5, fe80::1), no; sin IP, tampoco.
 
 #### [`AuditoriaPendientesTest`](../../summit-backend/src/test/java/com/summit/backend/service/AuditoriaPendientesTest.java) (8)
 Lo que había quedado sin test en las fases 2 y 3: reglas de las reservas, el rastro de un ejercicio contraindicado que se agrega igual, y otros.

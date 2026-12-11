@@ -137,6 +137,8 @@ flowchart TD
 | :--- | :--- |
 | `datos` | `idPlan`, `descuento` (id, `''` o `'ESPECIAL'`), `especialMonto`, `especialMotivo`, `bonificarMatricula`, `metodoPago`, `comprobante`, `aVerificar`. |
 | `cargandoTarjeta` | El paso de la tarjeta, después de confirmar. |
+| `procesando` | Se está registrando el cobro: la ventana va con `bloqueada` y "Cancelar" queda deshabilitado. |
+| `cobrandoTarjeta` | Mercado Pago está cobrando la tarjeta (lo avisa `PagoConTarjeta` con `onCobrando`): la ventana va con `bloqueada` hasta saber cómo terminó. |
 | `descuentos` | Catálogo activo. |
 | `registrado` | El cobro ya registrado: se muestra su comprobante. |
 | `clave` | La clave del intento (`useState(claveDeCobro)`), la misma mientras la ventana esté abierta. |
@@ -149,6 +151,9 @@ flowchart TD
 #### Funciones y efectos
 1. **`useEffect([socio.idDescuentoHabitual])`**: carga los descuentos activos y, si el socio tiene uno habitual que sigue activo, lo propone.
 2. **`registrar(e)`**: con tarjeta pasa al paso de la tarjeta; si no, `registrarCobro({ ...pedido, metodoPago, comprobante, aVerificar, totalMostrado, confirmarRepetido }, clave)`. Si el error es `409` (cambió un precio), `recalcular()` muestra el total nuevo; si es `COBRO_REPETIDO`, marca `repetido` y el botón dice "Es otro cobro: cobrar".
+
+#### Ventana bloqueada mientras cobra (desde el 27/11)
+Mientras se registra un cobro (`procesando`) o Mercado Pago está cobrando la tarjeta (`cobrandoTarjeta`), `Modal` va con `bloqueada`: ni Escape, ni el clic afuera, ni la X la cierran, y "Cancelar" y "Elegir otro medio de pago" quedan deshabilitados. Antes se podía cerrar en medio del cobro y recepción no veía si había salido, con el riesgo de cobrar dos veces: fue uno de los dos hallazgos altos de la auditoría integral del 26/11.
 
 #### Pantallas según el estado
 - **`registrado`**: "Cobro registrado" con el `ComprobantePago`. Si quedó en proceso en Mercado Pago (`PENDIENTE` con comprobante `MP ...`), lo aclara: se confirma solo.
@@ -179,9 +184,10 @@ flowchart TD
 - `TITULARES_DE_PRUEBA`: `APRO` (aprobado), `CONT` (en proceso), `FUND` (sin fondos), `SECU` (código incorrecto), `OTHE` (rechazado).
 - **`FormularioDePrueba({ total, onCobrar })`**: para el simulador. No manda datos de tarjeta: solo arma el token `SIM-<titular>-<clave>` y si es débito (`debvisa`) o crédito (`visa`).
 
-#### Componente `PagoConTarjeta({ pedido, total, onListo, onVolver, onTotalCambiado })`
+#### Componente `PagoConTarjeta({ pedido, total, onListo, onVolver, onTotalCambiado, onCobrando })`
+- **`onCobrando(bool)`** (desde el 27/11): avisa a `CobroModal` cuándo empieza y cuándo termina el cobro (en el `finally`, salga bien o mal), para bloquear la ventana; mientras tanto "Elegir otro medio de pago" está deshabilitado (estado `cobrando`).
 - Con `COBRO_REPETIDO` muestra el aviso del cobro reciente y un botón para confirmar que es otro; recién después vuelve a cobrar (`confirmarRepetido`).
-- **Estados**: `config` (`{ modo, publicKey }` de `configTarjeta()`), `error`, `clave`.
+- **Estados**: `config` (`{ modo, publicKey }` de `configTarjeta()`), `error`, `clave` y `cobrando`.
 - **`cobrar(tarjeta)`**: `cobrarConTarjeta({ cobro: pedido, tarjeta, idempotencia: clave })` y `onListo(pago)`. Si falla: muestra el error; `409` → `onTotalCambiado()`; `402` (rechazada) → **clave nueva**, porque el próximo intento es otro cobro. Relanza el error para que el formulario vuelva a quedar listo.
 - **JSX**: según `config.modo`, el formulario de prueba o el de Mercado Pago (con `Suspense`); "Preparando el cobro con tarjeta…" mientras carga; y "Elegir otro medio de pago".
 
@@ -276,7 +282,7 @@ flowchart TD
 | :--- | :--- |
 | `TablaGastos({ version, onCambio })` | Página de gastos (del más nuevo al más viejo) que se recarga con `version`. Los anulados van tachados con quién y por qué. Los `anulable` (del turno abierto) muestran "Anular", que despliega una fila para escribir el motivo (5 caracteres o más) y confirmar; al anular avisa al padre (`onCambio`) para que recalcule el turno. |
 | `TablaCierres({ version })` | Página de cierres con desde, hasta, esperado, contado y la diferencia en color. Cada fila se despliega para ver la cantidad de cobros y gastos, la `TablaMetodos`, el retiro, el fondo siguiente, la observación y quién cerró. |
-| `Paginador({ pagina, nombre, onCambiar })` | Pie de una tabla con la respuesta `Page` de Spring: "Página 1 de 3 · 40 cobros" y Anterior/Siguiente (deshabilitados con `first` y `last`). No se muestra si no hay elementos. |
+| `Paginador({ pagina, nombre, onCambiar })` (en `components/`, desde el 27/11; antes en `components/caja/`) | Pie de una tabla con la respuesta `Page` de Spring: "Página 1 de 3 · 40 cobros" y Anterior/Siguiente (deshabilitados con `first` y `last`). No se muestra si no hay elementos. |
 
 ---
 

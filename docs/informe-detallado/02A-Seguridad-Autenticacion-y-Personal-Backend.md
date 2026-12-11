@@ -12,7 +12,7 @@ SUMMIT es un sistema **de uso exclusivo del personal**: solo los roles `ADMIN`, 
 
 1. **Login**:
    - El frontend (`Login.jsx`) envía email y contraseña a `POST /api/auth/login` ([`AuthController`](../../summit-backend/src/main/java/com/summit/backend/controller/AuthController.java)).
-   - [`AuthService.login`](../../summit-backend/src/main/java/com/summit/backend/service/AuthService.java) primero mira si la cuenta está bloqueada ([`IntentosDeLogin`](../../summit-backend/src/main/java/com/summit/backend/security/IntentosDeLogin.java): 5 contraseñas equivocadas seguidas la bloquean 15 minutos, desde cualquier IP), busca el usuario por email descartando a los socios, compara la contraseña con **BCrypt** (también si el email no existe, contra un hash de relleno, para que el tiempo de respuesta no revele qué emails están registrados), exige estado `ACTIVO` y genera un **JWT HS512** con [`JwtTokenProvider`](../../summit-backend/src/main/java/com/summit/backend/security/JwtTokenProvider.java) (email en el *subject*, rol en un *claim*, 24 h de validez).
+   - [`AuthService.login`](../../summit-backend/src/main/java/com/summit/backend/service/AuthService.java) primero mira si la cuenta está bloqueada ([`IntentosDeLogin`](../../summit-backend/src/main/java/com/summit/backend/security/IntentosDeLogin.java), en dos niveles: 5 contraseñas equivocadas seguidas desde una misma PC bloquean esa cuenta 15 minutos en esa PC, y 20 desde distintos lugares la bloquean 15 minutos en todas; cada bloqueo queda en el registro con el email enmascarado), busca el usuario por email descartando a los socios, compara la contraseña con **BCrypt** (también si el email no existe, contra un hash de relleno, para que el tiempo de respuesta no revele qué emails están registrados), exige estado `ACTIVO` y genera un **JWT HS512** con [`JwtTokenProvider`](../../summit-backend/src/main/java/com/summit/backend/security/JwtTokenProvider.java) (email en el *subject*, rol en un *claim*, 24 h de validez).
    - La respuesta [`AuthResponse`](../../summit-backend/src/main/java/com/summit/backend/dto/AuthResponse.java) incluye `debeCambiarPassword`: si la contraseña es temporal, el frontend lleva a la pantalla para cambiarla.
 
 2. **Cada pedido autenticado**:
@@ -46,7 +46,7 @@ flowchart TD
     subgraph Filtros ["Cadena de filtros"]
         Rate["RateLimitingFilter\n(login y contraseñas: 5/min)"]
         Disp["DispositivoFacialFilter\n(X-Summit-Dispositivo)"]
-        Intentos["IntentosDeLogin\n(5 fallos: 15 min)"]
+        Intentos["IntentosDeLogin\n(5 por PC o 20 en total: 15 min)"]
         JwtF["JwtAuthenticationFilter"]
         Sec["SecurityConfig\n(permisos por ruta y rol)"]
     end
@@ -352,7 +352,7 @@ flowchart TD
 #### Endpoints
 | Método y ruta | Cuerpo | Respuesta | Lógica |
 | :--- | :--- | :--- | :--- |
-| `POST /login` | `@Valid LoginRequest` | `AuthResponse` | `authService.login(request)`. |
+| `POST /login` | `@Valid LoginRequest` | `AuthResponse` | `authService.login(request, ip)` con la IP real (`getRemoteAddr`: detrás de Caddy, Tomcat la toma del encabezado solo si viene del proxy local). |
 | `PUT /password` | `{ actual, nueva }` | `AuthResponse` (token nuevo) | `authService.cambiarPassword(auth.getName(), actual, nueva)`. Requiere token. |
 | `POST /logout` | — | `{ mensaje }` | `authService.cerrarSesion(email)`: el token con que se llamó y los anteriores dejan de servir. |
 | `GET /funciones` | — | `{ recuperacionPorEmail, facturacion, cobroConTarjeta }` | Lo consulta `funciones.js` del frontend. |
@@ -366,10 +366,10 @@ flowchart TD
 - **Propósito del archivo**: Login del personal y armado de la respuesta con el token.
 
 #### Métodos
-1. **`login(LoginRequest request)`**:
-   - Si la cuenta está bloqueada por intentos fallidos (`intentosDeLogin.minutosDeEspera`), "Demasiados intentos fallidos con esta cuenta: probá de nuevo en N minutos".
+1. **`login(LoginRequest request, String ip)`** (la versión sin IP, que usan los tests, pasa `""`):
+   - Si la cuenta está bloqueada por intentos fallidos desde esa PC o desde cualquier lugar (`intentosDeLogin.minutosDeEspera(email, ip)`), "Demasiados intentos fallidos con esta cuenta: probá de nuevo en N minutos".
    - `findByEmail(...).filter(u -> u.getRol() != Rol.SOCIO && u.getPassword() != null)`: los socios no entran al sistema.
-   - Compara con BCrypt aunque la cuenta no exista (contra `hashDeRelleno()`), así el tiempo de respuesta no revela qué emails existen. Si no coincide: `anotarFallo` y `BadCredentialsException("Credenciales inválidas")` (mismo mensaje que un email inexistente); si coincide, `anotarExito`.
+   - Compara con BCrypt aunque la cuenta no exista (contra `hashDeRelleno()`), así el tiempo de respuesta no revela qué emails existen. Si no coincide: `anotarFallo(email, ip)` y `BadCredentialsException("Credenciales inválidas")` (mismo mensaje que un email inexistente); si coincide, `anotarExito(email, ip)` (pone en cero los dos contadores).
    - `if (usuario.getEstado() != ACTIVO)` → `BadCredentialsException("La cuenta está <estado>: comunicate con el administrador")`. Se verifica después de la contraseña, para no revelar el estado de una cuenta a quien no sabe la clave.
    - Devuelve `respuesta(usuario)`.
 2. **`cambiarPassword(email, actual, nueva)`**: delega en `passwordService.cambiar` y devuelve una respuesta con token nuevo (los anteriores dejaron de servir).

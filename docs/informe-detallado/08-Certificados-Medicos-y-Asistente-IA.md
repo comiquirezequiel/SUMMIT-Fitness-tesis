@@ -1,6 +1,6 @@
 # 08 - Certificados Médicos y Asistente de IA
 
-Este documento detalla el módulo de **certificados médicos** (apto físico, Ley 5397) de **SUMMIT** y el **asistente de IA local** que lee los certificados y sugiere ejercicios a evitar: el modelo de datos, la validación de vigencia, la revisión manual (rechazar o volver a aprobar), la comunicación con Ollama y las pantallas que lo usan.
+Este documento detalla el módulo de **certificados médicos** (apto físico, Ley 5397) de **SUMMIT** y el **asistente de IA local** que lee los certificados (la lista de ejercicios a evitar no usa IA: es una regla del módulo de rutinas, 09A): el modelo de datos, la validación de vigencia, la revisión manual (rechazar o volver a aprobar), la comunicación con Ollama y las pantallas que lo usan.
 
 ---
 
@@ -34,7 +34,7 @@ Este documento detalla el módulo de **certificados médicos** (apto físico, Le
    - El modelo con visión responde un JSON que cumple un esquema (paciente, médico, matrícula, apto, fecha, patologías, zonas afectadas, restricciones, resumen y señales de un certificado falso), con `maxItems` en las listas y una penalización por repetir texto (`summit.ia.penalizacion-repeticion`) para que un modelo chico no entre en bucle.
    - El servicio **no confía ciegamente** en la IA: recorta y valida todo, y los controles críticos (DNI de otra persona, no apto, vencido, fecha ilegible, imposible o futura, matrícula ausente) los calcula el propio código como **advertencias**. Las señales de un certificado falso son opinión del modelo y viajan aparte.
    - **Nada se guarda sin una persona**: la lectura se muestra en [`AsistenteIa.jsx`](../../summit-frontend/src/components/ia/AsistenteIa.jsx) (`ResultadoAnalisis`) y recién al tocar "Usar estos datos" o "Guardar en la ficha" se guarda (`PATCH /api/socios/{id}/certificados/{id}`).
-   - **Sugiere ejercicios a evitar** (`ejerciciosAEvitar`): combina la regla firme del catálogo (contraindicaciones contra las patologías del socio) con la opinión de la IA, marcando el origen de cada sugerencia. Lo muestra [`SugerenciasEjercicios.jsx`](../../summit-frontend/src/components/ia/SugerenciasEjercicios.jsx) en el constructor de rutinas.
+   - **La IA no elige ejercicios.** Hasta el 14/11 el asistente también sugería ejercicios a evitar, combinando la regla del catálogo con la opinión del modelo. Se quitó (commit `da78f1c`) para que la lista sea determinista y explicable: hoy la arma solo la regla firme, con el diccionario `ZonasDelCuerpo` ([`RutinaService.ejerciciosAEvitar`](../../summit-backend/src/main/java/com/summit/backend/service/RutinaService.java), 09A), y la muestra [`EjerciciosAEvitar.jsx`](../../summit-frontend/src/components/entrenamiento/EjerciciosAEvitar.jsx) en el constructor (09B). La IA participa antes: lee del certificado las patologías y las indicaciones del médico que esa regla usa.
    - [`OllamaClient`](../../summit-backend/src/main/java/com/summit/backend/service/OllamaClient.java) es la única clase que habla con Ollama. Por ser local, los datos de salud (Ley 25.326) nunca salen del gimnasio. Si Ollama no está, responde `503` y el resto del sistema sigue funcionando.
 
 ### Diagrama de Arquitectura y Relaciones del Módulo
@@ -44,9 +44,9 @@ flowchart TD
     subgraph Front ["Frontend"]
         Alta["NuevoSocio.jsx (03B)"]
         Ficha["FichaSocioModal.jsx (03B)"]
-        Constructor["ConstructorRutinas.jsx (09B)"]
+        Aptos["AptosPendientes.jsx"]
         IAComp["ia/AsistenteIa.jsx\n(useEstadoIa, BotonIa, ResultadoAnalisis)"]
-        Sug["ia/SugerenciasEjercicios.jsx"]
+        Vista["ia/VistaCertificado.jsx"]
         IAJs["services/ia.js"]
         CertJs["services/certificados.js"]
     end
@@ -60,7 +60,6 @@ flowchart TD
         CertS["CertificadoMedicoService\n(365 días, rechazo, @Scheduled 00:00)"]
         IaS["AsistenteIaService\n(PDFBox, prompts, esquemas, advertencias)"]
         Ollama["OllamaClient\n(salida estructurada, un pedido a la vez)"]
-        Rut["RutinaService.contraindicadosPorRegla (09A)"]
         Arch["ArchivoService (01A)"]
     end
 
@@ -73,9 +72,9 @@ flowchart TD
 
     Alta --> IAComp
     Ficha --> IAComp
-    Constructor --> Sug --> IAComp
+    Alta --> Vista
+    Aptos --> IAComp
     IAComp --> IAJs
-    Sug --> IAJs
     Alta --> CertJs
     Ficha --> CertJs
     CertJs --> CertC --> CertS
@@ -86,8 +85,7 @@ flowchart TD
     IaS --> Ollama --> LLM
     IaS --> Arch
     IaS --> CertR
-    IaS --> EjR
-    IaS --> Rut
+    IaS -->|etiquetas del catálogo| EjR
 ```
 
 ---
@@ -219,19 +217,12 @@ Está en `ConflictosExceptionHandler`: rechazar uno ya rechazado responde `409`.
 | `MIN_TEXTO_PDF` | 40 | Con menos caracteres (sin espacios) el PDF está escaneado: se manda como imagen. |
 | `MAX_LADO_IMAGEN` | 1600 px | Una foto de celular mide ~4000 px: achicarla reduce el envío y el tiempo sin perder legibilidad. |
 | `MAX_PAGINAS_ESCANEADAS` | 2 | Un certificado rara vez tiene más. |
-| `MAX_EJERCICIOS_EN_PROMPT` | 150 | Para no superar la ventana de contexto del modelo. |
 
 #### Métodos públicos
 1. **`estado()`**: delega en `OllamaClient`.
-2. **`analizarArchivo(MultipartFile archivo, String dniEsperado)`**: lee un certificado **antes** de subirlo (alta o carga nueva).
+2. **`analizarArchivo(MultipartFile archivo, String dniEsperado)`**: lee un certificado **antes** de subirlo (alta o carga nueva). Primero controla el tamaño (`ArchivoService.controlarTamano`, 5 MB), el mismo límite que muestra el panel.
 3. **`analizarGuardado(idSocio, idCertificado)`** (`readOnly`): lee uno ya guardado (valida que sea del socio con `buscarDelSocio`) y compara con el DNI real del socio.
-4. **`ejerciciosAEvitar(Long idSocio)`** (`readOnly`):
-   - El socio existe y es socio (404).
-   - Toma el certificado de vencimiento más lejano (`findFirstByUsuarioIdUsuarioOrderByFechaVencimientoDesc`) y sus patologías y resumen. Sin ninguno de los dos → 400 (no gasta 30 s de GPU en una consulta vacía).
-   - Catálogo ordenado por nombre; hasta 150 en el prompt.
-   - `rutinaService.contraindicadosPorRegla(idSocio)`: la regla firme (idEjercicio → patologías que chocan).
-   - Consulta a la IA con un esquema cuyo `idEjercicio` es un `enum` con los ids reales: **no puede inventar ejercicios**. Igual filtra los ids contra el catálogo y se queda con el primer motivo de cada uno (`putIfAbsent`).
-   - Combina las dos fuentes recorriendo el catálogo: `origen` = `AMBOS`, `REGLA` o `IA`; si la IA no explicó el motivo, arma "Contraindicado por: ...". Ordena primero lo de la regla.
+4. **`lectura(String idLectura)`**: devuelve cómo va una lectura en segundo plano (`PARCIAL`, `LEYENDO`, `COMPLETA` o `ERROR`); 404 si ya venció (las lecturas viven 30 minutos en memoria).
 
 #### Método privado `analizar(byte[] contenido, String dniEsperado)`
 1. Tipo real por la firma de bytes (`ArchivoService.tipoDe`).
@@ -246,8 +237,6 @@ Está en `ConflictosExceptionHandler`: rechazar uno ya rechazado responde `409`.
 #### Prompts y esquemas
 - **`promptCertificado(texto, etiquetas)`**: define cada campo con su significado exacto. Decisiones tomadas a partir de pruebas: un **ejemplo real** de fecha (`2026-03-21`) en vez de un patrón (un modelo copiaba el patrón); "No inventes nada"; pedir la fecha **tal como figura aunque parezca imposible** (si el modelo corrigiera un 31 de febrero, no se podría avisar); las señales de alerta con ejemplos y aclarando que un certificado normal no tiene ninguna; y **no** pedirle que evalúe la fecha ni la matrícula (no sabe qué día es hoy). Después de medirlo con 50 certificados de prueba de distinta calidad, también: aclarar que en Argentina la fecha es día/mes/año (los errores en certificados legibles eran día y mes invertidos); qué **no** es una patología (signos vitales, "sin alteraciones", los rótulos de un formulario); fijarse qué casilla está marcada en un formulario APTO / NO APTO; devolver `null` si un dato no se lee con seguridad; y **no** dar una patología de ejemplo (un modelo chico copiaba "Hernia de disco L4-L5" en certificados sin patologías). Con `qwen3-vl:2b-instruct` la precisión subió de 70 % a 74 %; con `gemma4:12b` quedó igual (76 % → 75 %).
 - **`esquemaCertificado(etiquetas)`**: campos que admiten `null`, `etiquetas` con `enum`, todos obligatorios y `senalesDeAlerta` al final (el modelo juzga después de leer todo).
-- **`promptEjercicios(patologias, resumen, catalogo)`**: rol de profesor que cuida la prevención de lesiones y el catálogo como tabla `id | nombre | grupo | descripción | contraindicado para`.
-- **`esquemaEjercicios(ids)`**: `ejercicios` con `idEjercicio` (`enum` de ids) y `motivo`, y una `recomendacion`.
 
 #### Utilidades
 1. **`advertencias(...)`** (`static`, lógica pura que se prueba aislada en `AsistenteIaReglasTest`):
@@ -275,16 +264,15 @@ Está en `ConflictosExceptionHandler`: rechazar uno ya rechazado responde `409`.
 | `GET /estado` | `{ disponible, modelo, motivo }`: la página habilita o deshabilita los botones y explica por qué. |
 | `POST /certificados/analizar` (`multipart`) | `archivo` y `dni` opcional; parámetros `required = false` para responder un mensaje en español desde el servicio. |
 | `POST /socios/{idSocio}/certificados/{idCertificado}/analizar` | Lee uno guardado. POST y no GET porque es una operación costosa que no debe dispararse sola (por ejemplo, por un precargado del navegador). |
-| `POST /socios/{idSocio}/ejercicios-a-evitar` | Sugerencias para el constructor. |
+| `GET /lecturas/{idLectura}` | Cómo va una lectura en segundo plano; la página la consulta hasta que está `COMPLETA` o `ERROR`. 404 si venció. |
 
 ---
 
-### 2.8. DTOs: [`AnalisisCertificadoDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/AnalisisCertificadoDTO.java) y [`SugerenciaEjerciciosDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/SugerenciaEjerciciosDTO.java)
+### 2.8. DTO: [`AnalisisCertificadoDTO`](../../summit-backend/src/main/java/com/summit/backend/dto/AnalisisCertificadoDTO.java)
 
 | DTO | Campos |
 | :--- | :--- |
 | `AnalisisCertificadoDTO` (`record`) | `pacienteNombre`, `pacienteDni`, `medicoNombre`, `medicoMatricula`, `advertencias` (reglas exactas del backend), `senalesDeAlerta` (opinión de la IA), `apto` (`Boolean`, admite `null`), `fechaEmision`, `patologias`, `etiquetas`, `restricciones`, `resumen`, `observacionesSugeridas`, `fuente` (`TEXTO_PDF`, `PDF_ESCANEADO`, `IMAGEN`), `modelo`, `segundos`. |
-| `SugerenciaEjerciciosDTO` (`record`) | `patologias`, `ejercicios` (`EjercicioAEvitar`: `idEjercicio`, `nombre`, `grupoMuscular`, `motivo`, `origen` — `REGLA` bloquea en el constructor y pide confirmación; `IA` es solo una sugerencia —, `riesgosRegla`), `recomendacion`, `modelo`, `segundos`. |
 
 ---
 
@@ -328,31 +316,32 @@ Está en `ConflictosExceptionHandler`: rechazar uno ya rechazado responde `409`.
 | `estadoIa()` | Se consulta **una vez por sesión**: guarda la **promesa** (si varios componentes preguntan a la vez, esperan la misma consulta). Si falla, devuelve "no disponible" con el motivo. |
 | `analizarArchivo(archivo, dni)` | `FormData` a `/ia/certificados/analizar`. |
 | `analizarCertificado(idSocio, idCertificado)` | Lee uno guardado. |
-| `ejerciciosAEvitar(idSocio)` | Sugerencias. |
 | `guardarObservaciones(idSocio, idCertificado, observaciones, resumen)` | `PATCH` del certificado: el paso de **supervisión humana**. |
 
 ---
 
 ### 2.11. [`AsistenteIa.jsx`](../../summit-frontend/src/components/ia/AsistenteIa.jsx)
 
-- **Propósito del archivo**: Piezas del asistente que comparten el alta de socio, la ficha y el constructor, para que las tres pantallas muestren la IA igual. El **violeta** identifica en toda la app lo que hace la IA.
+- **Propósito del archivo**: Piezas del asistente que comparten el alta de socio, la ficha del socio (y su `CertificadoItem`) y Aptos a revisar, para que todas las pantallas muestren la IA igual. El **violeta** identifica en toda la app lo que hace la IA.
 
 #### Exportaciones
 1. **`useEstadoIa()`**: hook con el estado (`null` mientras consulta); la bandera `vigente` evita actualizar si se salió de la pantalla.
 2. **`useCronometro(activo)`** (interno): suma un segundo con `setInterval` mientras analiza (el modelo tarda de 20 s a 1 min; mostrar los segundos evita que parezca colgado).
 3. **`BotonIa({ onClick, cargando, estado, children })`**: deshabilitado si analiza o la IA no está; el `title` explica por qué; mientras analiza, "Analizando… N s".
 4. **`AvisoIaNoDisponible({ estado })`**: "Asistente de IA no disponible: <motivo>" solo cuando ya se sabe que no está.
-5. **`ResultadoAnalisis({ analisis, acciones })`**: la tarjeta de la lectura, en este orden intencional: cómo se leyó, el modelo y los segundos; las **advertencias** en rojo; las **señales de un posible certificado falso** en naranja (aclarando que las juzga la IA); a quién pertenece y quién firma; apto (`Apto`: sí, no o "no lo indica") y fecha; patologías; indicaciones; resumen; el aviso permanente "Lo propone la IA y puede equivocarse: comparalo con el certificado antes de guardarlo"; y los botones de la pantalla que la usa.
+5. **`ResultadoAnalisis({ analisis, acciones })`**: la tarjeta de la lectura, en este orden intencional: arriba de todo, el aviso permanente "Lo propone la IA y puede equivocarse: comparalo con el certificado antes de guardarlo" (se lee antes que los datos, cuando todavía no se decidió guardarlos; hasta el 27/11 iba al final); cómo se leyó, el modelo y los segundos; las **advertencias** en rojo; las **señales de un posible certificado falso** en naranja (aclarando que las juzga la IA); a quién pertenece y quién firma; apto (`Apto`: sí, no o "no lo indica") y fecha; patologías; indicaciones; resumen; y los botones de la pantalla que la usa.
 
 ---
 
-### 2.12. [`SugerenciasEjercicios.jsx`](../../summit-frontend/src/components/ia/SugerenciasEjercicios.jsx)
+### 2.12. [`VistaCertificado.jsx`](../../summit-frontend/src/components/ia/VistaCertificado.jsx)
 
-- **Propósito del archivo**: Dentro de la tarjeta "Ficha médica" del constructor de rutinas, pide y muestra los ejercicios a evitar.
-- **Props**: `idSocio`, `onSugerencias(Map)` (el constructor marca los ejercicios en el selector).
+- **Propósito del archivo**: En el alta del socio (`NuevoSocio.jsx`), muestra el certificado elegido en grande, al lado de `ResultadoAnalisis`, para comparar lo que leyó la IA con el original.
+- **Props**: `archivo` (el `File` tal como lo eligió el usuario: todavía no se subió).
 
 #### Lógica
-- `ORIGEN`: `REGLA` en ámbar, `IA` en violeta y `AMBOS` ("Regla + IA") en rojo (el caso de mayor certeza).
-- **`useEffect([idSocio])`**: con otro socio, las sugerencias anteriores ya no valen: limpia y le pasa al constructor un `Map` vacío.
-- **`pedir()`**: no es automático (tarda unos 30 s y ocupa la placa de video): se dispara con el botón. Si sale bien, le pasa al constructor un `Map` idEjercicio → `{ motivo, origen }`.
-- **JSX**: el botón ("Ejercicios a evitar según la IA" o "Volver a consultar"), el aviso si no está disponible, el error, la lista con nombre, origen y motivo, la recomendación y "Son sugerencias: el criterio final es del profesor".
+- Lo muestra desde la memoria del navegador con una dirección `blob:` (`URL.createObjectURL`), que se libera al cambiar de archivo o al salir de la pantalla.
+- **Imagen**: entera, sin recortar, hasta el 70 % del alto de la pantalla (se lee bien sin tapar el resto).
+- **PDF**: con el visor del navegador, del mismo alto (permite zoom y pasar de página).
+- El link "Abrir en otra pestaña" lo muestra a pantalla completa si hace falta ver un detalle.
+
+La lista de ejercicios a evitar que antes estaba en esta carpeta (`SugerenciasEjercicios.jsx`) se quitó el 14/11: ahora es [`EjerciciosAEvitar.jsx`](../../summit-frontend/src/components/entrenamiento/EjerciciosAEvitar.jsx), sin IA (09B).

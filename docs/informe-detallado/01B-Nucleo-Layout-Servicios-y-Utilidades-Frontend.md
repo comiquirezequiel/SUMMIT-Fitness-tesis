@@ -20,7 +20,7 @@ El frontend es una aplicación de página única (SPA) en **React 19** construid
 
 5. **Estado compartido liviano**: no hay una librería de estado global. [`funciones.js`](../../summit-frontend/src/services/funciones.js) pide una vez qué funciones opcionales están activas (recuperación por email, factura electrónica, cobro con tarjeta) y las comparte con `useSyncExternalStore`; [`tema.js`](../../summit-frontend/src/services/tema.js) maneja el modo oscuro y [`useCarga.js`](../../summit-frontend/src/hooks/useCarga.js) unifica la carga de datos de las pantallas (datos, cargando, error).
 
-6. **Identidad visual**: `index.css` redefine la paleta de Tailwind con los colores del logo (bordó y bronce): el acento se escribe `blue-*` en todas las pantallas pero vale bordó, así se cambia en un solo lugar. En modo oscuro se reemplazan las variables de color sin tocar las pantallas.
+6. **Identidad visual**: `index.css` redefine la paleta de Tailwind con los colores del logo (bordó y bronce): el acento se escribe `acento-*` en todas las pantallas y hoy vale el bordó del logo, así se cambia en un solo lugar (hasta el 27/11 se llamaba `blue-*` redefinido como bordó: el nombre no decía el color y confundía). En modo oscuro se reemplazan las variables de color sin tocar las pantallas.
 
 ### Diagrama de Arquitectura y Relaciones del Módulo
 
@@ -211,16 +211,16 @@ flowchart TD
 #### Bloques
 | Bloque | Contenido |
 | :--- | :--- |
-| `@custom-variant tactil` | `@media (pointer: coarse)`: celulares y tablets. Las clases `tactil:` agrandan botones a 44 px y campos a letra de 16 px (con menos, el iPhone agranda la pantalla al escribir). |
-| `@theme` | Colores `bordo-50` a `bordo-950` y `bronce-50` a `bronce-950` (con su contraste documentado), `exito`, `alerta` e `info` (botones con texto blanco que cumplen el contraste mínimo en los dos modos). Redefine `blue-*` como el bordó del logo (el acento del panel) y `slate-*`/`gray-*` como grises cálidos. |
+| `@custom-variant tactil` | `@media (pointer: coarse), (any-pointer: coarse)`: celulares, tablets y también las PC con pantalla táctil aunque tengan mouse (como algunas de recepción). Las clases `tactil:` agrandan botones a 44 px y campos a letra de 16 px (con menos, el iPhone agranda la pantalla al escribir). |
+| `@theme` | Colores `bordo-50` a `bordo-950` y `bronce-50` a `bronce-950` (con su contraste documentado), `exito`, `alerta` e `info` (botones con texto blanco que cumplen el contraste mínimo en los dos modos). `acento-50` a `acento-950`: el acento del panel (botones, links, pestañas, el menú), hoy el bordó del logo; `bordo-*` queda para las superficies de la marca que no cambian (barra, login). `marca-crema`, `marca-arena` y `marca-cobre`: textos sobre la barra bordó, que no cambian en modo oscuro (los `bronce-*` equivalentes sí). `shadow-tarjeta`: la sombra suave de las tarjetas. `peligro` y `peligro-oscuro`: el rojo de las acciones que no se deshacen. Redefine `slate-*`/`gray-*` como grises cálidos. |
 | `:root` | Variables de los gráficos (`--grafico-tinta`, `--grafico-grilla`, etc.). |
-| `.barra-marca`, `.fondo-marca` | Degradé bordó con filete de cobre de la barra superior y fondo del login. |
+| `.barra-marca`, `.fondo-marca` | Degradé bordó con filete de cobre de la barra superior y fondo del login, escritos con las variables `bordo-*` y `bronce-500` (no con colores sueltos). |
 | `@layer base` | Mantiene el aspecto de Tailwind 3 (color de bordes y de placeholders, cursor de mano en botones) y el cuerpo con `antialiased text-slate-800 bg-slate-50`. |
 | `.aparece-tarde` | Los avisos "Cargando…" aparecen recién a los 300 ms: una carga rápida no parpadea. |
 | Animaciones de gráficos | `.entra-suave`, `.grafico-crece-y`, `.grafico-crece-x`, `.grafico-traza`, `.grafico-funde`, `.grafico-tramo` dentro de `@media (prefers-reduced-motion: no-preference)`: quien pidió menos movimiento los ve quietos. |
 | `.hide-scrollbar` | Oculta la barra de desplazamiento de las pestañas. |
 | `.dark` | Modo oscuro: invierte los grises, pasa los tonos claros de cada color a tintes oscuros y los oscuros a claros, y deja iguales los medios. El bordó del login no cambia. |
-| `@layer utilities` (`.dark ...`) | Excepciones que deben quedar iguales en modo oscuro: texto blanco sobre color, botones al pasar el mouse, fondos oscuros y el velo de las ventanas. `text-blue-600` pasa a `blue-700` porque sobre el carbón no se leía. |
+| `@layer utilities` (`.dark ...`) | Excepciones que deben quedar iguales en modo oscuro: texto blanco sobre color, botones al pasar el mouse, fondos oscuros y el velo de las ventanas. `text-acento-600` pasa a `acento-700` porque sobre el carbón no se leía. Lo vigila `tests/modo-oscuro.test.js`: falla si algún texto blanco queda sobre un fondo que el modo oscuro invierte (pasó con el botón rojo de las confirmaciones). |
 
 ---
 
@@ -295,8 +295,11 @@ flowchart TD
 
 - **Propósito**: Pestañas reutilizables (el estilo de Caja y Pagos) y dos hooks para manejarlas.
 
-#### Componente `Pestanas({ pestanas, activa, onCambiar, children, className })`
-- `pestanas`: `[{ id, texto, icon?, contador?, alerta? }]`. Cada pestaña es un `button role="tab"` con `aria-selected`; la elegida lleva borde inferior bronce. El contador va en un globito (rojo si `alerta`). `children` se muestra a la derecha en la misma fila (un filtro o un botón) y baja a otra fila si no entra.
+#### Componente `Pestanas({ pestanas, activa, onCambiar, children, className, etiqueta })`
+- `pestanas`: `[{ id, texto, icon?, contador?, alerta? }]`. Cada pestaña es un `button role="tab"` con `aria-selected` y `data-pestana`; la elegida lleva borde inferior bronce y es la única con `tabIndex` 0. `etiqueta` va como `aria-label` de la fila (`role="tablist"`). El contador va en un globito (rojo si `alerta`). `children` se muestra a la derecha en la misma fila (un filtro o un botón) y baja a otra fila si no entra.
+
+#### Función `teclasDePestanas(ids, activa, onCambiar)` (desde el 27/11)
+- El teclado de una fila de pestañas según el patrón de WAI-ARIA: flecha derecha e izquierda pasan a la de al lado (al llegar al final vuelven al principio), Inicio y Fin van a la primera y a la última, y el foco las acompaña (con `requestAnimationFrame`, cuando la elegida ya tiene `tabIndex` 0). Con Tab se entra a la fila por la pestaña elegida y se sale al contenido. La usan `Pestanas` y la fila de pestañas propia de `ConstructorRutinas`.
 
 #### Hook `usePestana(ids, parametro = 'vista')`
 - Lee la pestaña pedida de la dirección (`?vista=...`). `activa` es la pedida si existe en `ids` (las que el rol ve) o la primera.
@@ -318,7 +321,9 @@ flowchart TD
 ### 2.14. [`Modal.jsx`](../../summit-frontend/src/components/Modal.jsx)
 
 - **Propósito**: Ventana modal reutilizable.
-- **Props**: `titulo`, `subtitulo`, `onClose`, `children`, `pie` (botones de acción), `extra` (algo a la derecha del título, como los botones del PDF), `ancho` (por defecto `max-w-lg`) y `alto` (clase de alto fijo para ventanas grandes que no deben cambiar de tamaño mientras cargan).
+- **Props**: `titulo`, `subtitulo`, `onClose`, `children`, `pie` (botones de acción), `extra` (algo a la derecha del título, como los botones del PDF), `ancho` (por defecto `max-w-lg`), `alto` (clase de alto fijo para ventanas grandes que no deben cambiar de tamaño mientras cargan), `encima` (sobre otra ventana), `bloqueada` y `descripcionId` (las dos desde el 27/11).
+- **`bloqueada`**: mientras hay algo en curso que no se puede cortar (un cobro), ni Escape, ni el clic afuera, ni la X (deshabilitada) cierran la ventana: así nadie pierde de vista si el cobro salió. Era el hallazgo alto de la auditoría del 26/11; lo usa `CobroModal` (05B).
+- **`descripcionId`**: el id del texto que explica la ventana; va como `aria-describedby`, así el lector de pantalla lee la pregunta junto con el título (antes anunciaba "Confirmar, diálogo" sin decir qué se confirmaba).
 - **Lógica**: el velo cierra la ventana solo si el `mousedown` ocurre sobre el velo mismo (`e.target === e.currentTarget`), no al soltar un arrastre que empezó adentro. El alto máximo usa `92dvh` donde se soporta (en el celular, `vh` incluye lo que tapan las barras del navegador). `role="dialog"` y `aria-modal="true"`. El botón de cerrar crece a 44 px en pantallas táctiles.
 
 ---
@@ -334,7 +339,7 @@ flowchart TD
 | `botonPrimario`, `botonSecundario` | `string` | Botón principal bordó y botón con borde. |
 | `botonHerramienta`, `selectorHerramienta` | `string` | Botones y desplegables más chicos de las barras de herramientas de tablas y pestañas. |
 | `Buscador` | componente | Campo de búsqueda con la lupa adentro; `aria-label` toma `etiqueta` o el `placeholder`. |
-| `Campo` (por defecto) | componente | Etiqueta en mayúsculas (con `*` si es obligatorio), el control y, debajo, el error en rojo o la ayuda. |
+| `Campo` (por defecto) | componente | Etiqueta en mayúsculas (con `*` si es obligatorio), el control y, debajo, el error en rojo o la ayuda. Al control le agrega `id`, `aria-describedby`, `aria-invalid` y, desde el 27/11, `aria-required`: el asterisco es solo visual (`aria-hidden`), así el lector anuncia "obligatorio". |
 
 ---
 
@@ -451,7 +456,8 @@ flowchart TD
 5. **`textoVencimiento(dias)`**: `'vence hoy'`, `'vence en N días'` o `'vencida hace N días'`, con singular para 1.
 6. **`diasHasta(fechaIso)`**: días entre el comienzo de hoy (hora local) y la fecha; negativo si ya pasó.
 7. **`edad(fechaNacimientoIso)`**: años cumplidos; resta uno si todavía no pasó el cumpleaños este año.
-8. **`descargarCsv(nombreArchivo, columnas, filas)`**: CSV con `;` como separador y BOM UTF-8 (`'﻿'`), así Excel en español lo abre bien. Escapa las comillas duplicándolas y descarga con un `Blob` y un link temporal.
+8. **`descargarCsv(nombreArchivo, columnas, filas)`**: CSV con `;` como separador y BOM UTF-8 (`'﻿'`), así Excel en español lo abre bien. Cada celda pasa por `celdaCsv` y se descarga con un `Blob` y un link temporal.
+8 bis. **`celdaCsv(valor)`** (desde el 27/11): pone la celda entre comillas y duplica las comillas internas. Si es un **texto** que empieza con `=`, `+`, `-`, `@`, tabulación o retorno, le agrega un apóstrofo adelante: Excel lo tomaría como fórmula, y un nombre u observación cargado así (a mano o desde una planilla importada) se ejecutaría al abrir el CSV. Los números, como un monto negativo, no se tocan. Lo prueba `tests/utilidades.test.js`.
 9. **`hoyIso()`**: fecha local de hoy como `'YYYY-MM-DD'` (para los `input type="date"` y la API).
 10. **`usuarioActual()`**: el usuario guardado al iniciar sesión (`localStorage.user`), o `null` si no hay o no se puede leer.
 
@@ -466,10 +472,10 @@ Reemplaza a la campanita de la barra superior (solo ADMIN y RECEPCION): un aviso
 La sesión dura un día y, cuando vence, el primer pedido manda al login (lo que se estaba cargando se pierde). Este aviso aparece 15 minutos antes (`AVISAR_DESDE`) para terminar y guardar a tiempo. Lo monta `Layout`.
 
 #### [`Confirmar.jsx`](../../summit-frontend/src/components/Confirmar.jsx) y [`utils/confirmar.js`](../../summit-frontend/src/utils/confirmar.js)
-Confirmaciones, pedidos de texto y avisos con una ventana propia en lugar de `window.confirm`, `window.prompt` y `window.alert`: con el estilo del panel, modo oscuro, foco inicial en "Cancelar" y el botón en rojo cuando la acción no se deshace (la expresión `DESTRUCTIVA`: baja, borrar, anular, rechazar…). Se usan sin hooks: `await confirmar('¿Dar de baja a Juan?')`, `await pedirTexto(...)`, `await avisar(...)`. `Confirmaciones` va una sola vez en `App` y muestra los pedidos de a uno.
+Confirmaciones, pedidos de texto y avisos con una ventana propia en lugar de `window.confirm`, `window.prompt` y `window.alert`: con el estilo del panel, modo oscuro, foco inicial en "Cancelar" (o en el campo de texto) y el botón en rojo (`bg-peligro`) cuando la acción no se deshace (la expresión `DESTRUCTIVA`: baja, borrar, anular, rechazar…). Se usan sin hooks: `await confirmar('¿Dar de baja a Juan?', { confirmar: 'Dar de baja' })`, `await pedirTexto(...)`, `await avisar(...)`. Desde el 27/11 (`conVerbo`): el botón dice lo que hace ("Dar de baja", "Quitar foto"), no "Confirmar", porque con apuro un "Confirmar" o un "Cancelar" a secas se leen al revés; en desarrollo avisa en la consola si una confirmación viene sin el verbo, y si la pregunta habla de cancelar algo, el botón que cierra dice "Volver". El foco inicial se pone en el cuadro siguiente (`requestAnimationFrame`), así gana siempre al de `Modal`, y la pregunta va como `descripcionId`. `Confirmaciones` va una sola vez en `App` y muestra los pedidos de a uno.
 
 #### [`Notificaciones.jsx`](../../summit-frontend/src/components/Notificaciones.jsx) y [`utils/notificar.js`](../../summit-frontend/src/utils/notificar.js)
-Avisos de toda la app en un solo lugar, abajo a la derecha (a lo ancho en el celular) y por encima de las ventanas: `notificar.exito(...)`, `notificar.error(...)`. Los éxitos y la información se van solos a los 4 segundos (`DURACION_MS`, algo más si el texto es largo; se frenan con el mouse encima); los errores y alertas quedan hasta cerrarlos. Como mucho 4 a la vez. Para los lectores de pantalla hay dos regiones fijas, `status` y `alert`. Los errores de un campo siguen al lado del campo.
+Avisos de toda la app en un solo lugar, abajo a la derecha (a lo ancho en el celular) y por encima de las ventanas: `notificar.exito(...)`, `notificar.error(...)`. Los éxitos y la información se van solos a los 4 segundos (`DURACION_MS`, algo más si el texto es largo; se frenan con el mouse encima o con el foco del teclado en su botón); los errores y alertas quedan hasta cerrarlos. Como mucho 4 a la vez. Para los lectores de pantalla hay dos regiones fijas, `status` y `alert`. Los errores de un campo siguen al lado del campo.
 
 #### [`LimiteDeErrores.jsx`](../../summit-frontend/src/components/LimiteDeErrores.jsx)
 Límite de errores de React alrededor de cada pantalla (en `App`, con `key={pathname}`): si una pantalla falla al dibujarse, el menú sigue andando y se muestra qué pasó con un botón para volver a cargar, en lugar de la página en blanco. El detalle va a la consola.
@@ -479,3 +485,9 @@ Filas grises que laten mientras llega una lista, con el alto de una fila real (e
 
 #### [`utils/media.js`](../../summit-frontend/src/utils/media.js)
 `esVideo(url)` (la demostración de un ejercicio es un video WebM o MP4) y `miniaturaDe(url)` (los videos del catálogo tienen al lado una miniatura `.jpg` de 160 px: las listas muestran esa en lugar de reproducir un video por fila).
+
+#### [`Paginador.jsx`](../../summit-frontend/src/components/Paginador.jsx)
+Pie de las tablas paginadas con la respuesta `Page` de Spring ("Página 2 de 5", anterior y siguiente). Hasta el 27/11 estaba en `components/caja/`; se movió a `components/` porque también lo usa la lista de Socios (además de las tablas de Caja). Detalle en 05B.
+
+#### [`utils/sonido.js`](../../summit-frontend/src/utils/sonido.js)
+El pitido del control de acceso (27/11), hecho con Web Audio (sin archivos de sonido): "puede pasar" es un tono agudo corto y "no puede pasar", dos tonos graves más largos, distintos para que recepción sepa el resultado sin mirar. Se puede silenciar en cada navegador (`localStorage` `summit.sonidoIngreso`). Detalle en 07B.
