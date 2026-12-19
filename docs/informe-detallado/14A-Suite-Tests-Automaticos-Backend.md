@@ -88,6 +88,7 @@ flowchart TD
 | `summit.uploads.dir` | `target/uploads-test` | Archivos (certificados, fotos, logo) fuera del proyecto real. |
 | `summit.ia.habilitada` | `false` | Sin Ollama. |
 | `summit.pagos.mp.sincronizar-ms` | 86400000 | Sin sincronizar débitos con Mercado Pago. |
+| `summit.pagos.mp.access-token`, `summit.pagos.mp.public-key`, `spring.mail.host` | vacías | Nada sale de la PC aunque `application-local.properties` tenga las credenciales reales: con la de Mercado Pago, la baja de un socio con débito llamaría a la API de verdad. |
 | `summit.pagos.tarjeta.modo`, `summit.pagos.tarjeta.revisar-ms` | `SIMULADOR`, 86400000 | Tarjeta contra el simulador; la revisión de los pagos en proceso la llama cada test. |
 | `summit.arca.habilitada`, `summit.arca.ambiente`, `summit.arca.reintentos-ms` | `true`, `SIMULADOR`, 86400000 | Factura contra el simulador de ARCA; cada test procesa la cola cuando quiere. |
 | `summit.facial.token`, `summit.facial.clave` | claves fijas de prueba | El ingreso facial prendido en los tests. |
