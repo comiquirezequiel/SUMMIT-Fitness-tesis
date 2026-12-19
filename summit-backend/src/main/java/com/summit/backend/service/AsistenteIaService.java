@@ -39,6 +39,7 @@ import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -203,11 +204,13 @@ public class AsistenteIaService {
      * <ol>
      *   <li><b>Camino rápido (sin IA, 1 a 2 s):</b> el OCR lee el texto y ParserCertificado busca los datos
      *       críticos (paciente, DNI, matrícula, fecha y apto). Si están todos, se responden enseguida (PARCIAL) y,
-     *       en segundo plano, el modelo de texto completa el médico, las patologías y las indicaciones.</li>
+     *       en segundo plano, el modelo de texto completa las patologías y las indicaciones.</li>
      *   <li><b>Camino lento:</b> si falta un dato crítico (letra a mano, foto mala), se responde LEYENDO y el
      *       modelo con visión lee todo el certificado desde la imagen, en segundo plano.</li>
      * </ol>
      * Sin IA (summit.ia.habilitada=false o sin Ollama) igual se devuelve lo que leyó el OCR.
+     * Con el set sintético de 50 certificados del 16/12/2026: 40 por el camino rápido (antes 10), datos críticos
+     * en 1,7 s de mediana (antes 44 s) y 94 % de precisión (antes 91 %), con el apto y la patología al 100 %.
      * Es privado: lo usan los dos métodos públicos de arriba (archivo nuevo o archivo ya guardado).
      */
     private AnalisisCertificadoDTO analizar(byte[] contenido, String dniEsperado) {
@@ -275,25 +278,42 @@ public class AsistenteIaService {
 
         // PASO 4. Camino rápido: OCR + parser.
         List<LineaOcr> lineas = leerConOcr(texto, paginas);
-        ParserCertificado.DatosLeidos datos = lineas == null ? null : ParserCertificado.leer(lineas);
+        ParserCertificado.DatosLeidos lecturaTexto = lineas == null ? null : ParserCertificado.leer(lineas);
         boolean seLeeMal = texto == null && seLeeMal(lineas);
-        String avisoCapa = diferenciaConLoQueSeVe(datos, loQueSeVe(primeraHoja));
-        if (datos != null && tieneDatosCriticos(datos)) {
-            AnalisisCertificadoDTO parcial = conCalidad(desdeOcr(datos, dniEsperado, fuente, inicio), seLeeMal, avisoCapa);
+        List<LineaOcr> renglonesDeLaHoja = leerHoja(primeraHoja);
+        ParserCertificado.DatosLeidos hoja = renglonesDeLaHoja == null ? null : ParserCertificado.leer(renglonesDeLaHoja);
+        String avisoCapa = diferenciaConLoQueSeVe(lecturaTexto, hoja);
+        // En un PDF digital el sello suele ser una imagen: la matrícula que no está en la capa de texto se toma de lo
+        // que se ve en la hoja
+        ParserCertificado.DatosLeidos datos = completarConLaHoja(lecturaTexto, hoja);
+        // Una constancia de tratamiento no dice si puede hacer actividad física: "apto" queda vacío porque el
+        // certificado no lo dice, y el modelo con visión no lo leería mejor (en las pruebas lo inventaba)
+        boolean sinAptitud = datos != null && datos.apto() == null && !seLeeMal && ParserCertificado.noHablaDeAptitud(lineas);
+        // Un reposo cuenta como apto (es por unos días): se avisa hasta cuándo
+        ParserCertificado.Reposo reposo = ParserCertificado.reposo(lineas, datos == null ? null : datos.fechaIso());
+        if (datos != null && (tieneDatosCriticos(datos) || (sinAptitud && tieneDatosCriticosSalvoApto(datos)))) {
+            boolean noAptoEscrito = Boolean.FALSE.equals(datos.apto());   // el parser solo da false con un NO APTO escrito
+            AnalisisCertificadoDTO parcial = conReposo(conCalidad(desdeOcr(datos, dniEsperado, fuente, inicio), seLeeMal, avisoCapa),
+                    reposo, noAptoEscrito);
+            if (sinAptitud) {
+                parcial = conAdvertencia(parcial, AVISO_SIN_APTITUD);
+            }
             if (!ollama.isHabilitada()) {
-                // Sin IA: queda lo que leyó el OCR (el médico y las patologías del parser, que conviene revisar)
-                return completarSinIa(parcial, datos, "La IA está deshabilitada: revisá el médico y las patologías en el certificado");
+                // Sin IA: queda lo que leyó el OCR (las patologías del parser, que conviene revisar)
+                return conReposo(completarSinIa(parcial, datos, "La IA está deshabilitada: revisá las patologías en el certificado"),
+                        reposo, noAptoEscrito);
             }
             String id = registrar(parcial.toBuilder().estado(PARCIAL).build());
-            segundoPlano.submit(() -> completarConTexto(id, lineas, datos, etiquetas, inicio));
+            segundoPlano.submit(() -> completarConTexto(id, lineas, datos, etiquetas, inicio, reposo));
             return lectura(id);
         }
 
         // PASO 5. Camino lento: el modelo con visión lee todo el certificado, en segundo plano.
         if (!ollama.isHabilitada()) {
             if (datos != null) {
-                return completarSinIa(conCalidad(desdeOcr(datos, dniEsperado, fuente, inicio), seLeeMal, avisoCapa), datos,
-                        "La IA está deshabilitada y el OCR no pudo leer todos los datos: completalos a mano");
+                return conReposo(completarSinIa(conCalidad(desdeOcr(datos, dniEsperado, fuente, inicio), seLeeMal, avisoCapa), datos,
+                        "La IA está deshabilitada y el OCR no pudo leer todos los datos: completalos a mano"), reposo,
+                        Boolean.FALSE.equals(datos.apto()));
             }
             throw new OllamaClient.IaNoDisponibleException("El asistente de IA está deshabilitado en la configuración");
         }
@@ -302,18 +322,18 @@ public class AsistenteIaService {
                 .advertencias(List.of()).senalesDeAlerta(List.of()).patologias(List.of()).etiquetas(List.of())
                 .restricciones(List.of()).resumen("").observacionesSugeridas("").build());
         String textoPdf = texto;
-        segundoPlano.submit(() -> leerConVision(id, textoPdf, imagenes, etiquetas, dniEsperado, fuente, inicio, datos, seLeeMal,
-                avisoCapa));
+        segundoPlano.submit(() -> leerConVision(id, textoPdf, imagenes, etiquetas, dniEsperado, fuente, inicio, datos, lineas,
+                seLeeMal, avisoCapa, reposo));
         return lectura(id);
     }
 
-    // Los datos críticos que el OCR lee en la hoja dibujada; null si no hay hoja o no se pudo leer
-    private ParserCertificado.DatosLeidos loQueSeVe(BufferedImage hoja) {
+    // Los renglones que el OCR lee en la hoja dibujada de un PDF con texto; null si no hay hoja o no se pudo leer
+    private List<LineaOcr> leerHoja(BufferedImage hoja) {
         if (hoja == null) {
             return null;
         }
         try {
-            return ParserCertificado.leer(Casillas.marcar(hoja, motorOcr.leer(hoja)));
+            return Casillas.marcar(hoja, motorOcr.leer(hoja));
         } catch (RuntimeException e) {
             log.warn("No se pudo comparar la hoja del PDF con su texto", e);
             return null;
@@ -349,8 +369,165 @@ public class AsistenteIaService {
     // Los cinco datos sin los que no se puede guardar el apto. La fecha alcanza con que tenga forma de fecha:
     // si es imposible (31 de febrero) o futura, la advertencia lo dice enseguida.
     static boolean tieneDatosCriticos(ParserCertificado.DatosLeidos d) {
-        return d.pacienteNombre() != null && d.pacienteDni() != null && d.medicoMatricula() != null
-                && d.apto() != null && d.fechaIso() != null;
+        return tieneDatosCriticosSalvoApto(d) && d.apto() != null;
+    }
+
+    static boolean tieneDatosCriticosSalvoApto(ParserCertificado.DatosLeidos d) {
+        return d.pacienteNombre() != null && d.pacienteDni() != null && d.medicoMatricula() != null && d.fechaIso() != null;
+    }
+
+    static final String AVISO_SIN_APTITUD = "El certificado no dice si puede hacer actividad física (parece una constancia "
+            + "de tratamiento): pedí un apto físico o marcá la aptitud a mano";
+    static final String AVISO_NO_APTO_ESCRITO = "El certificado dice NO APTO, aunque la IA lo leyó como apto: se tomó como "
+            + "NO apto. Revisá el certificado original";
+    static final String NO_APTO = "El certificado indica que NO está apto para la actividad física";
+    private static final DateTimeFormatter DIA_MES_ANIO = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    /**
+     * Un reposo cuenta como apto: es por unos días y después la persona puede entrenar (criterio del gimnasio, 17/12/2026;
+     * antes se tomaba como NO apto). Se avisa en rojo hasta cuándo es, para que recepción lo tenga en cuenta, y queda
+     * primero en las indicaciones. Si la lectura decía NO apto solo por el reposo, pasa a apto; un "NO APTO" escrito
+     * (noAptoEscrito) no se toca.
+     */
+    static AnalisisCertificadoDTO conReposo(AnalisisCertificadoDTO lectura, ParserCertificado.Reposo reposo, boolean noAptoEscrito) {
+        if (reposo == null || lectura == null) {
+            return lectura;
+        }
+        String aviso = avisoDeReposo(reposo);
+        List<String> advertencias = new ArrayList<>(lectura.advertencias() == null ? List.of() : lectura.advertencias());
+        advertencias.removeIf(a -> a.startsWith("Reposo") || a.startsWith("El certificado indica reposo"));
+        advertencias.add(0, aviso);
+        Boolean apto = lectura.apto();
+        if (!noAptoEscrito && !Boolean.TRUE.equals(apto)) {
+            apto = true;
+            advertencias.remove(NO_APTO);
+        }
+        List<String> restricciones = new ArrayList<>(lectura.restricciones() == null ? List.of() : lectura.restricciones());
+        restricciones.removeIf(r -> normalizar(r).startsWith("REPOSO"));
+        restricciones.add(0, indicacionDeReposo(reposo));
+        List<String> patologias = lectura.patologias() == null ? List.of() : lectura.patologias();
+        return lectura.toBuilder().apto(apto).advertencias(advertencias).restricciones(restricciones)
+                .resumen(resumen(apto, patologias, restricciones)).build();
+    }
+
+    // "Reposo de 5 días a partir del 05/03/2026: puede volver a entrenar desde el 10/03/2026"
+    static String avisoDeReposo(ParserCertificado.Reposo reposo) {
+        if (reposo.vuelve() == null) {
+            return "El certificado indica reposo" + (reposo.dias() == null ? "" : " de " + dias(reposo.dias()))
+                    + ": se toma como apto, pero no se pudo leer desde cuándo. Fijate en el original cuándo puede volver a entrenar";
+        }
+        return "Reposo" + (reposo.dias() == null ? "" : " de " + dias(reposo.dias()))
+                + (reposo.desde() == null ? "" : " a partir del " + reposo.desde().format(DIA_MES_ANIO))
+                + ": puede volver a entrenar desde el " + reposo.vuelve().format(DIA_MES_ANIO)
+                + (reposo.vuelve().isAfter(LocalDate.now()) ? "" : " (esa fecha ya pasó)");
+    }
+
+    private static String indicacionDeReposo(ParserCertificado.Reposo reposo) {
+        return "Reposo" + (reposo.dias() == null ? "" : " de " + dias(reposo.dias()))
+                + (reposo.vuelve() == null ? "" : ": puede entrenar desde el " + reposo.vuelve().format(DIA_MES_ANIO));
+    }
+
+    private static String dias(int n) {
+        return n + (n == 1 ? " día" : " días");
+    }
+
+    /**
+     * Lo que falta en la capa de texto de un PDF (por ejemplo la matrícula del sello, que es una imagen), tomado de
+     * lo que el OCR lee en la hoja dibujada. Lo que la capa de texto sí tiene no se toca: si no coincide con la hoja,
+     * lo avisa diferenciaConLoQueSeVe.
+     */
+    static ParserCertificado.DatosLeidos completarConLaHoja(ParserCertificado.DatosLeidos texto, ParserCertificado.DatosLeidos hoja) {
+        if (texto == null || hoja == null) {
+            return texto;
+        }
+        return new ParserCertificado.DatosLeidos(
+                texto.pacienteNombre() != null ? texto.pacienteNombre() : hoja.pacienteNombre(),
+                texto.pacienteDni() != null ? texto.pacienteDni() : hoja.pacienteDni(),
+                texto.medicoMatricula() != null ? texto.medicoMatricula() : hoja.medicoMatricula(),
+                texto.apto() != null ? texto.apto() : hoja.apto(),
+                texto.fechaIso() != null ? texto.fechaIso() : hoja.fechaIso(),
+                texto.patologias());
+    }
+
+    // Lo de las reglas en el formato de las listas de la IA: sin comas internas (el campo se separa por comas) y recortado
+    private static List<String> limpias(List<String> valores, int largoMaximo) {
+        return valores.stream().map(v -> recortar(v.replace(",", " -"), largoMaximo)).filter(v -> !v.isEmpty()).toList();
+    }
+
+    /**
+     * Las dos listas juntas, sin repetir: un elemento de las reglas entra si ninguno del modelo dice lo mismo
+     * (comparten al menos la mitad de las palabras de la más corta). Lo del modelo va primero. Si la regla dice lo
+     * mismo que el modelo pero más completo (todas las palabras del modelo y alguna más), queda la de la regla:
+     * "dengue sin signos de alarma" en lugar de "dengue".
+     */
+    static List<String> juntar(List<String> delModelo, List<String> deLasReglas, int maximo) {
+        List<String> todas = new ArrayList<>(delModelo.size() > maximo ? delModelo.subList(0, maximo) : delModelo);
+        for (String regla : deLasReglas) {
+            int igual = -1;
+            for (int i = 0; i < todas.size() && igual < 0; i++) {
+                if (parecidas(todas.get(i), regla)) {
+                    igual = i;
+                }
+            }
+            if (igual < 0) {
+                if (todas.size() < maximo) {
+                    todas.add(regla);
+                }
+            } else if (masCompleta(regla, todas.get(igual)) && !todas.contains(regla)) {
+                todas.set(igual, regla);
+            }
+        }
+        return todas;
+    }
+
+    // a tiene todas las palabras de b y alguna más ("dengue sin signos de alarma" y "dengue")
+    private static boolean masCompleta(String a, String b) {
+        List<String> pa = Arrays.asList(normalizar(a).split("[^A-Z0-9]+")), pb = Arrays.asList(normalizar(b).split("[^A-Z0-9]+"));
+        return pa.size() > pb.size() && pa.containsAll(pb.stream().filter(w -> !w.isEmpty()).toList());
+    }
+
+    private static boolean parecidas(String a, String b) {
+        List<String> pa = palabrasDe(a), pb = palabrasDe(b);
+        if (pa.isEmpty() || pb.isEmpty()) {
+            return normalizar(a).equals(normalizar(b));
+        }
+        List<String> corta = pa.size() <= pb.size() ? pa : pb, larga = corta == pa ? pb : pa;
+        long comunes = corta.stream().filter(w -> larga.stream().anyMatch(x -> x.startsWith(w.substring(0, Math.min(5, w.length())))
+                || w.startsWith(x.substring(0, Math.min(5, x.length()))))).count();
+        return comunes * 2 >= corta.size();
+    }
+
+    // Las palabras de más de 3 letras, sin tildes y en mayúsculas
+    private static List<String> palabrasDe(String texto) {
+        return Arrays.stream(normalizar(texto).split("[^A-Z0-9]+")).filter(w -> w.length() > 3).toList();
+    }
+
+    private static AnalisisCertificadoDTO conAdvertencia(AnalisisCertificadoDTO lectura, String aviso) {
+        List<String> advertencias = new ArrayList<>(lectura.advertencias() == null ? List.of() : lectura.advertencias());
+        if (!advertencias.contains(aviso)) {
+            advertencias.add(aviso);
+        }
+        return lectura.toBuilder().advertencias(advertencias).build();
+    }
+
+    /**
+     * El apto que leyó el modelo con visión contra el del texto (OCR + reglas). Si el texto dice NO APTO y el modelo
+     * dijo apto, gana el texto: dejar entrenar a alguien que no puede es el peor error. Se avisa para que recepción
+     * lo confirme. (El reposo ya no cuenta: es apto, ver conReposo.)
+     */
+    static AnalisisCertificadoDTO conAptoDelTexto(AnalisisCertificadoDTO lectura, Boolean aptoDelTexto) {
+        if (!Boolean.FALSE.equals(aptoDelTexto) || Boolean.FALSE.equals(lectura.apto())) {
+            return lectura;
+        }
+        List<String> advertencias = new ArrayList<>(lectura.advertencias() == null ? List.of() : lectura.advertencias());
+        advertencias.add(0, AVISO_NO_APTO_ESCRITO);
+        if (!advertencias.contains(NO_APTO)) {
+            advertencias.add(1, NO_APTO);
+        }
+        List<String> patologias = lectura.patologias() == null ? List.of() : lectura.patologias();
+        List<String> restricciones = lectura.restricciones() == null ? List.of() : lectura.restricciones();
+        return lectura.toBuilder().apto(false).advertencias(advertencias).revisionRecomendada(true)
+                .resumen(resumen(false, patologias, restricciones)).build();
     }
 
     // La lectura del camino rápido: los datos críticos y sus advertencias; el resto lo completa otro paso.
@@ -359,7 +536,6 @@ public class AsistenteIaService {
         return AnalisisCertificadoDTO.builder()
                 .pacienteNombre(d.pacienteNombre())
                 .pacienteDni(d.pacienteDni())
-                .medicoNombre(d.medicoNombre())
                 .medicoMatricula(d.medicoMatricula())
                 .advertencias(advertencias(dniEsperado, vacioSiNulo(d.pacienteNombre()), vacioSiNulo(d.pacienteDni()),
                         d.apto(), fechaEmision, d.fechaIso(), vacioSiNulo(d.medicoMatricula())))
@@ -377,14 +553,13 @@ public class AsistenteIaService {
                 .build();
     }
 
-    // Sin el modelo de texto: el médico y las patologías que encontró el parser, con un aviso para revisarlos.
+    // Sin el modelo de texto: las patologías que encontró el parser, con un aviso para revisarlas.
     private AnalisisCertificadoDTO completarSinIa(AnalisisCertificadoDTO lectura, ParserCertificado.DatosLeidos d, String aviso) {
-        List<String> patologias = d.patologias().stream().map(p -> recortar(p.replace(",", " -"), 80))
+        List<String> patologias = d.patologias().stream().map(p -> codigoCieLimpio(recortar(p.replace(",", " -"), 80)))
                 .filter(p -> !noEsPatologia(p)).toList();
         List<String> advertencias = new ArrayList<>(lectura.advertencias());
         advertencias.add(aviso);
         return lectura.toBuilder()
-                .medicoNombre(d.medicoNombre())
                 .patologias(patologias)
                 .advertencias(advertencias)
                 .resumen(resumen(lectura.apto(), patologias, List.of()))
@@ -393,10 +568,10 @@ public class AsistenteIaService {
                 .build();
     }
 
-    // Segundo plano, camino rápido: el modelo de texto lee el texto del OCR y completa médico, patologías,
-    // indicaciones y zonas del catálogo. Los datos críticos quedan los del OCR (fueron los más exactos).
+    // Segundo plano, camino rápido: el modelo de texto lee el texto del OCR y completa patologías, indicaciones y
+    // zonas del catálogo. Los datos críticos quedan los del OCR (fueron los más exactos).
     private void completarConTexto(String id, List<LineaOcr> lineas, ParserCertificado.DatosLeidos datos,
-                                   List<String> etiquetas, long inicio) {
+                                   List<String> etiquetas, long inicio, ParserCertificado.Reposo reposo) {
         AnalisisCertificadoDTO parcial = lectura(id);
         try {
             String texto = lineas.stream().filter(l -> l.confianza() >= 0.5)
@@ -406,12 +581,16 @@ public class AsistenteIaService {
             JsonNode r = conModeloTexto
                     ? ollama.generarJsonTexto(promptTexto(texto), esquemaTexto())
                     : ollama.generarJson(promptTexto(texto), List.of(), esquemaTexto());
-            List<String> patologias = lista(r.path("patologias"), 10, 80).stream().filter(p -> !noEsPatologia(p)).toList();
-            List<String> restricciones = lista(r.path("restricciones"), 10, 150).stream().filter(p -> !noEsIndicacion(p)).toList(); // sin "no se menciona"
+            // A lo del modelo se suma lo que encuentran las reglas: el modelo chico no ve la patología ni las
+            // indicaciones cuando están en medio de una oración ("presenta un cuadro compatible con...", "debiendo
+            // evitar..."); en el set de 50 del 16/12 devolvió la lista vacía en 9 de 25 certificados con patología
+            List<String> patologias = juntar(lista(r.path("patologias"), 10, 80), limpias(datos.patologias(), 80), 10).stream()
+                    .filter(p -> !noEsPatologia(p)).map(AsistenteIaService::codigoCieLimpio).toList();
+            List<String> restricciones = juntar(lista(r.path("restricciones"), 10, 150),
+                    limpias(ParserCertificado.indicaciones(lineas), 150), 10).stream()
+                    .filter(p -> !noEsIndicacion(p)).toList(); // sin "no se menciona"
             List<String> etiquetasDetectadas = zonasDe(conIndicaciones(patologias, restricciones), etiquetas);
-            String medico = recortar(r.path("medicoNombre").asText(""), 100);
-            actualizar(id, parcial.toBuilder()
-                    .medicoNombre(medico.isEmpty() ? parcial.medicoNombre() : medico)
+            actualizar(id, conReposo(parcial.toBuilder()
                     .patologias(patologias)
                     .restricciones(restricciones)
                     .etiquetas(etiquetasDetectadas)
@@ -420,28 +599,42 @@ public class AsistenteIaService {
                     .modelo("OCR + " + (conModeloTexto ? ollama.getModeloTexto() : ollama.getModelo()))
                     .segundos(segundosDesde(inicio))
                     .estado(COMPLETA)
-                    .build());
+                    .build(), reposo, Boolean.FALSE.equals(datos.apto())));
         } catch (RuntimeException e) {
             log.warn("No se pudo completar la lectura con el modelo de texto", e);
-            actualizar(id, completarSinIa(parcial, datos,
-                    "No se pudieron leer el médico y las patologías con la IA (" + e.getMessage() + "): revisalos en el certificado")
-                    .toBuilder().segundos(segundosDesde(inicio)).build());
+            actualizar(id, conReposo(completarSinIa(parcial, datos,
+                    "No se pudieron leer las patologías con la IA (" + e.getMessage() + "): revisalas en el certificado")
+                    .toBuilder().segundos(segundosDesde(inicio)).build(), reposo, Boolean.FALSE.equals(datos.apto())));
         }
     }
 
     // Segundo plano, camino lento: el modelo con visión lee todo el certificado. Si falla y el OCR había leído
     // algo, se muestra eso (mejor que nada); si no, la lectura termina con ERROR.
     private void leerConVision(String id, String texto, List<String> imagenes, List<String> etiquetas, String dniEsperado,
-                               String fuente, long inicio, ParserCertificado.DatosLeidos datos, boolean seLeeMal,
-                               String avisoCapa) {
+                               String fuente, long inicio, ParserCertificado.DatosLeidos datos, List<LineaOcr> lineas,
+                               boolean seLeeMal, String avisoCapa, ParserCertificado.Reposo reposo) {
         try {
-            actualizar(id, conCalidad(conVision(texto, imagenes, etiquetas, dniEsperado, fuente, inicio), seLeeMal, avisoCapa)
-                    .toBuilder().estado(COMPLETA).build());
+            AnalisisCertificadoDTO leida = conVision(texto, imagenes, etiquetas, dniEsperado, fuente, inicio);
+            // El apto se controla contra el texto: un NO APTO escrito gana
+            boolean noAptoEscrito = datos != null && Boolean.FALSE.equals(datos.apto());
+            leida = conAptoDelTexto(leida, datos == null ? null : datos.apto());
+            // El reposo del texto del OCR o, si el OCR no lo leyó, el que el modelo puso en las indicaciones o el resumen.
+            // Si el OCR no leyó la fecha de emisión ("a partir de la fecha"), se cuenta desde la que leyó el modelo.
+            String fechaDelModelo = leida.fechaEmision() == null ? null : leida.fechaEmision().toString();
+            ParserCertificado.Reposo delReposo = reposo != null && reposo.desde() == null && fechaDelModelo != null
+                    ? ParserCertificado.reposo(lineas, fechaDelModelo) : reposo;
+            if (delReposo == null) {
+                delReposo = ParserCertificado.reposo(String.join(". ", leida.restricciones()) + ". " + vacioSiNulo(leida.resumen()),
+                        fechaDelModelo);
+            }
+            leida = conReposo(leida, delReposo, noAptoEscrito);
+            actualizar(id, conCalidad(leida, seLeeMal, avisoCapa).toBuilder().estado(COMPLETA).build());
         } catch (RuntimeException e) {
             log.warn("El modelo con visión no pudo leer el certificado", e);
             if (datos != null) {
-                actualizar(id, completarSinIa(conCalidad(desdeOcr(datos, dniEsperado, fuente, inicio), seLeeMal, avisoCapa), datos,
-                        "La IA no pudo leer el certificado (" + e.getMessage() + "): se muestran solo los datos que leyó el OCR"));
+                actualizar(id, conReposo(completarSinIa(conCalidad(desdeOcr(datos, dniEsperado, fuente, inicio), seLeeMal, avisoCapa), datos,
+                        "La IA no pudo leer el certificado (" + e.getMessage() + "): se muestran solo los datos que leyó el OCR"),
+                        reposo, Boolean.FALSE.equals(datos.apto())));
             } else {
                 actualizar(id, lectura(id).toBuilder().estado(ERROR).error(e.getMessage()).segundos(segundosDesde(inicio)).build());
             }
@@ -496,7 +689,11 @@ public class AsistenteIaService {
         lecturas.computeIfPresent(id, (clave, anterior) -> new Lectura(dto.toBuilder().idLectura(id).build(), anterior.creada()));
     }
 
-    // Un resumen para el profesor armado con los datos leídos (no lo escribe la IA: no puede inventar nada).
+    /**
+     * Un resumen para el profesor armado con los datos leídos (no lo escribe la IA: no puede inventar nada). Al final,
+     * lo que conviene tener en cuenta en el gimnasio por cada condición que se reconoce en las patologías (dengue,
+     * gripe, varicela, asma...; ver ZonasDelCuerpo), mientras entre en los 1000 caracteres de la columna.
+     */
     static String resumen(Boolean apto, List<String> patologias, List<String> restricciones) {
         StringBuilder r = new StringBuilder();
         if (apto != null) {
@@ -506,7 +703,26 @@ public class AsistenteIaService {
         if (!restricciones.isEmpty()) {
             r.append(" Indicaciones: ").append(String.join("; ", restricciones)).append(".");
         }
-        return recortar(r.toString(), 1000);
+        return conRecomendaciones(recortar(r.toString(), 1000), patologias);
+    }
+
+    /** El resumen con "En el gimnasio: ..." (las recomendaciones de ZonasDelCuerpo) agregadas enteras mientras entren. */
+    static String conRecomendaciones(String resumen, List<String> patologias) {
+        StringBuilder r = new StringBuilder(resumen == null ? "" : resumen.strip());
+        if (r.indexOf("En el gimnasio:") >= 0) {
+            return r.toString();
+        }
+        List<String> avisos = patologias.stream().flatMap(p -> ZonasDelCuerpo.avisosDe(p).stream()).distinct().toList();
+        boolean primero = true;
+        for (String aviso : avisos) {
+            String parte = (primero ? " En el gimnasio: " : " ") + aviso;
+            if (r.length() + parte.length() > 1000) {
+                break;
+            }
+            r.append(parte);
+            primero = false;
+        }
+        return r.toString().strip();
     }
 
     private static String vacioSiNulo(String texto) {
@@ -524,14 +740,13 @@ public class AsistenteIaService {
         // r.path("campo") devuelve un nodo vacío (y no null) si el campo faltara: evita NullPointerException.
         // máx. 10 patologías de 80 caracteres, sin lo que no es una patología (signos vitales, "sin alteraciones")
         List<String> patologias = lista(r.path("patologias"), 10, 80).stream()
-                .filter(p -> !noEsPatologia(p)).toList();
+                .filter(p -> !noEsPatologia(p)).map(AsistenteIaService::codigoCieLimpio).toList();
         Boolean apto = r.path("apto").isBoolean() ? r.path("apto").asBoolean() : null; // solo true/false reales; si no, "no lo indica"
         // La fecha tal como la devolvió el modelo: permite distinguir una ilegible (null) de una imposible
         // ("2027-02-31") o futura, que son señales de un certificado adulterado.
         String fechaLeida = fechaEnIso(r.path("fechaEmision").asText(null));
         LocalDate fechaEmision = fecha(fechaLeida);                                  // descarta fechas ilegibles, imposibles o futuras
         String pacienteNombre = recortar(r.path("pacienteNombre").asText(""), 100);
-        String medicoNombre = recortar(r.path("medicoNombre").asText(""), 100);
         String medicoMatricula = recortar(r.path("medicoMatricula").asText(""), 60);
         // "\\D" = cualquier caracter que NO sea dígito: "28.456.789" queda "28456789" para comparar con el DNI del socio.
         String pacienteDni = dniValido(r.path("pacienteDni").asText("").replaceAll("\\D", ""));
@@ -543,7 +758,6 @@ public class AsistenteIaService {
         return AnalisisCertificadoDTO.builder()
                 .pacienteNombre(pacienteNombre.isEmpty() ? null : pacienteNombre)
                 .pacienteDni(pacienteDni.isEmpty() ? null : pacienteDni)
-                .medicoNombre(medicoNombre.isEmpty() ? null : medicoNombre)
                 .medicoMatricula(medicoMatricula.isEmpty() ? null : medicoMatricula)
                 // Advertencias calculadas por ESTE código (no por la IA): DNI distinto, no apto, vencido,
                 // fecha ilegible, imposible o futura, matrícula ausente o sin número.
@@ -556,7 +770,8 @@ public class AsistenteIaService {
                 .patologias(patologias)
                 .etiquetas(etiquetasDetectadas)
                 .restricciones(restricciones)
-                .resumen(recortar(r.path("resumen").asText(""), 1000))      // 1000 = largo de la columna resumen_ia
+                // 1000 = largo de la columna resumen_ia; al final, las recomendaciones del gimnasio por condición
+                .resumen(conRecomendaciones(recortar(r.path("resumen").asText(""), 1000), patologias))
                 // Texto listo para el campo "patologías" del certificado: las patologías y las indicaciones que la
                 // regla del constructor puede aplicar ("Evitar cargas axiales"). Las zonas no se agregan: la regla
                 // entiende los sinónimos ("rotuliana" ya es RODILLA).
@@ -595,8 +810,7 @@ public class AsistenteIaService {
                 Extraé los datos en JSON, en español:
                 - pacienteNombre: nombre de la persona a la que se le hizo el certificado, o null si no figura.
                 - pacienteDni: su DNI (solo los números), o null si no figura.
-                - medicoNombre: nombre del médico que firma, o null si no figura.
-                - medicoMatricula: su matrícula tal como figura (por ejemplo "M.N. 12.345"), o null si no figura.
+                - medicoMatricula: la matrícula del médico que firma tal como figura (las letras M.N. o M.P. y el número que se lee en el certificado), o null si no figura.
                 - apto: true si el médico autoriza la actividad física, false si no la autoriza, null si no lo dice. Si es un formulario con casillas APTO / NO APTO, fijate cuál está marcada; si no se distingue, null.
                 - fechaEmision: la fecha del certificado con formato año-mes-día (por ejemplo 2026-03-21), tal como figura aunque parezca imposible, o null si no figura. En Argentina las fechas se escriben día/mes/año: 05/10/2026 es el 5 de octubre de 2026.
                 - patologias: cada enfermedad o lesión que el médico diagnostica, en pocas palabras y con las palabras del certificado. No son patologías: la presión, el pulso, el peso o la talla; frases como "sin alteraciones" o "no se constatan"; ni los títulos o rótulos de un formulario.
@@ -661,7 +875,6 @@ public class AsistenteIaService {
         Map<String, Object> props = new LinkedHashMap<>();   // LinkedHashMap: conserva el orden de los campos
         props.put("pacienteNombre", Map.of("type", List.of("string", "null")));
         props.put("pacienteDni", Map.of("type", List.of("string", "null")));
-        props.put("medicoNombre", Map.of("type", List.of("string", "null")));
         props.put("medicoMatricula", Map.of("type", List.of("string", "null")));
         props.put("apto", Map.of("type", List.of("boolean", "null")));
         props.put("fechaEmision", Map.of("type", List.of("string", "null")));
@@ -688,8 +901,7 @@ public class AsistenteIaService {
                 Extraé los datos en JSON:
                 - pacienteNombre: nombre y apellido de la persona certificada, o null.
                 - pacienteDni: su DNI (solo números), o null.
-                - medicoNombre: nombre del médico que firma, o null.
-                - medicoMatricula: su matrícula tal como figura (por ejemplo "M.P. 1234"), o null.
+                - medicoMatricula: la matrícula del médico que firma tal como figura (por ejemplo "M.P. 1234"), o null.
                 - apto: true si el médico autoriza la actividad física (también "apto con restricciones"), false si dice "no apto" (también temporario), null si no se sabe.
                 - fechaEmision: la fecha del certificado en formato año-mes-día (por ejemplo 2026-03-21). En Argentina las fechas se escriben día/mes/año. No es la fecha de nacimiento ni la de vencimiento. null si no figura.
                 - patologias: cada enfermedad o lesión diagnosticada, con las palabras del certificado. En una tabla de antecedentes, solo las que dicen SI. No son patologías: la presión, el pulso, el peso, la talla, ni "sin alteraciones". Lista vacía si no hay ninguna.
@@ -701,13 +913,12 @@ public class AsistenteIaService {
         return p.toString();
     }
 
-    // Esquema del modelo de texto: los 7 campos medidos (con tope de 6 patologías) y después las indicaciones.
+    // Esquema del modelo de texto: los campos medidos (sin el nombre del médico, que ya no se lee) (con tope de 6 patologías) y después las indicaciones.
     static Map<String, Object> esquemaTexto() {
         Map<String, Object> textoONulo = Map.of("type", List.of("string", "null"));
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("pacienteNombre", textoONulo);
         props.put("pacienteDni", textoONulo);
-        props.put("medicoNombre", textoONulo);
         props.put("medicoMatricula", textoONulo);
         props.put("apto", Map.of("type", List.of("boolean", "null")));
         props.put("fechaEmision", textoONulo);
@@ -761,7 +972,7 @@ public class AsistenteIaService {
         }
         // Boolean.FALSE.equals(apto): seguro ante null (null = "no lo dice", no se avisa).
         if (Boolean.FALSE.equals(apto)) {
-            avisos.add("El certificado indica que NO está apto para la actividad física");
+            avisos.add(NO_APTO);
         }
         String leida = fechaLeida == null ? "" : fechaLeida.strip();
         if (fechaEmision != null) {
@@ -898,9 +1109,25 @@ public class AsistenteIaService {
     // "110/70 mmHg") y frases que dicen que no hay nada ("Sin alteraciones", "No se constatan patologías", "Ninguna").
     // Un valor dentro de una patología real no la descarta: "Hipertensión arterial no controlada (170/105 mmHg)".
     private static final Pattern NO_ES_PATOLOGIA = Pattern.compile(
-            "^(SIN |NO SE |NO PRESENTA|NO REFIERE|NO HAY|NO TIENE|NINGUN|NORMAL|APTO|SAN[OA]\\b).*"
+            "^(SIN |NO SE |NO PRESENTA|NO REFIERE|NO HAY|NO TIENE|NINGUN|NORMAL|APTO|SAN[OA]\\b|(SE ENCUENTRA )?EN BUEN ESTADO).*"
                     + "|^[\\d\\s/.,:]+(MMHG|LPM|LAT/MIN)\\.?$"
                     + "|^(TA|FC|PESO|TALLA|IMC|PRESION ARTERIAL|TENSION ARTERIAL|FRECUENCIA CARDIACA)[ :]*\\d.*");
+
+    // Un código CIE-10 ("G43.0", "J02.9"): letra, dos dígitos, punto y un dígito. El OCR y los modelos chicos confunden
+    // el 0 con la O y el 1 con la I o la l ("G43.O", "C1E-10")
+    private static final Pattern CODIGO_CIE = Pattern.compile("\\b([A-TV-Z])([0-9OIl]{2})\\.([0-9OIl])\\b");
+
+    static String codigoCieLimpio(String patologia) {
+        String p = patologia.replaceAll("\\b[CG][1lI]E\\s*-?\\s*10\\b", "CIE-10");
+        Matcher m = CODIGO_CIE.matcher(p);
+        StringBuilder r = new StringBuilder();
+        while (m.find()) {
+            String digitos = (m.group(2) + "." + m.group(3)).replace('O', '0').replace('I', '1').replace('l', '1');
+            m.appendReplacement(r, Matcher.quoteReplacement(m.group(1) + digitos));
+        }
+        m.appendTail(r);
+        return r.toString();
+    }
 
     static boolean noEsPatologia(String texto) {
         return NO_ES_PATOLOGIA.matcher(normalizar(texto)).matches();

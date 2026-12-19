@@ -19,7 +19,7 @@ de acceso*, en el tablero de recepción. Cuando reconoce a un **profesor**, marc
 
 ## En la PC del gimnasio
 
-Se instala con `instalacion\instalar-facial.ps1` (ver *El ingreso por reconocimiento facial* en `INSTALACION.md`): copia
+Se instala con `instalacion\windows\instalar-facial.ps1` (ver *El ingreso por reconocimiento facial* en `INSTALACION.md`): copia
 el programa a `C:\SUMMIT\facial`, genera las claves y programa la tarea **SUMMIT - Camara**, que arranca
 `servicio.py --registro logs\camara.log` sin ventana cuando el usuario de recepción inicia sesión. El servicio:
 

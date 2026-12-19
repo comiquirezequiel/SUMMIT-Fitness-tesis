@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, ScanFace, Trash2, X } from 'lucide-react';
 import { botonPrimario, botonSecundario } from '../Campo';
+import { AVISO_CAMARA_APAGADA, ConsentimientoFacial, ProgresoAltaFacial } from './AltaFacial';
 import { borrarDatosFaciales, estadoFacialSocio, pedirAltaFacial, usePedidoCamara } from '../../services/facial';
 import { formatFecha } from '../../utils/formato';
 import { confirmar } from '../../utils/confirmar';
@@ -57,7 +58,7 @@ const IngresoFacialSocio = ({ socio, profesor = false, tieneFoto, onFotoNueva })
     if (p.estado === 'LISTO') {
       notificar.exito(p.resultado || 'Alta facial lista');
       if (p.aviso) notificar.alerta(p.aviso, { titulo: 'Revisá esta alta facial' });
-      if (formulario?.usarComoFoto) onFotoNueva?.();
+      if (p.conFoto) onFotoNueva?.();
       setFormulario(null);
       limpiar();
       cargar();
@@ -108,7 +109,7 @@ const IngresoFacialSocio = ({ socio, profesor = false, tieneFoto, onFotoNueva })
               {estado.consentimiento && `Consentimiento firmado el ${formatFecha(estado.consentimiento.substring(0, 10))}${estado.consentimientoRegistradoPor ? ` (lo registró ${estado.consentimientoRegistradoPor})` : ''}. `}
               {estado.capturasAlta} capturas del alta{estado.recientes ? ` y ${estado.recientes} lecturas recientes` : ''}.
               {estado.capturasRenovadas > 0 && estado.ultimaRenovacion && ` ${estado.capturasRenovadas === 1 ? 'Una captura del alta se renovó' : `${estado.capturasRenovadas} capturas del alta se renovaron`} sola${estado.capturasRenovadas === 1 ? '' : 's'} con sus ingresos (la última, el ${formatFecha(estado.ultimaRenovacion.substring(0, 10))}).`}
-              Para reconocerlo se guardan números cifrados, no fotos{profesor ? '' : ' (la foto del socio va aparte)'}.
+              {' '}Para reconocerlo se guardan números cifrados, no fotos{profesor ? '' : ' (la foto del socio va aparte)'}.
             </p>
           )}
           {!estado.camaraDisponible && !enCurso && (
@@ -134,14 +135,8 @@ const IngresoFacialSocio = ({ socio, profesor = false, tieneFoto, onFotoNueva })
 
       {formulario && !enCurso && (
         <div className="space-y-2 border-t border-slate-100 pt-2">
-          <label className="flex items-start gap-2 text-sm text-slate-700">
-            <input type="checkbox" className="mt-1" checked={formulario.consentimiento}
-              onChange={(e) => setFormulario({ ...formulario, consentimiento: e.target.checked })} />
-            <span>
-              {textos.quien} <b>firmó el consentimiento por escrito</b> para usar su cara {textos.para} (dato biométrico, Ley
-              25.326). Es optativo: si no lo firma, {textos.sinFirma}.
-            </span>
-          </label>
+          <ConsentimientoFacial quien={textos.quien} para={textos.para} sinFirma={textos.sinFirma}
+            checked={formulario.consentimiento} onChange={(consentimiento) => setFormulario({ ...formulario, consentimiento })} />
           {!profesor && (
             <label className="flex items-start gap-2 text-sm text-slate-700">
               <input type="checkbox" className="mt-1" checked={formulario.usarComoFoto}
@@ -151,7 +146,7 @@ const IngresoFacialSocio = ({ socio, profesor = false, tieneFoto, onFotoNueva })
           )}
           <p className="text-xs text-slate-500">
             Pedile que se pare frente a la cámara de recepción, cerca y de frente, con buena luz. Las capturas se toman solas.
-            {estado.camaraApagada && ' La cámara está apagada: se prende solo para el alta y después se vuelve a apagar (no reconoce a nadie).'}
+            {estado.camaraApagada && ` ${AVISO_CAMARA_APAGADA}`}
           </p>
           <div className="flex gap-1.5">
             <button type="button" onClick={empezar} disabled={!formulario.consentimiento || empezando} className={botonPrimario}>
@@ -163,21 +158,12 @@ const IngresoFacialSocio = ({ socio, profesor = false, tieneFoto, onFotoNueva })
       )}
 
       {enCurso && (
-        <div className="border-t border-slate-100 pt-2 flex items-center gap-3" role="status" aria-live="polite">
-          <Loader2 className="w-5 h-5 animate-spin text-violet-600 shrink-0" aria-hidden="true" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-slate-800">{pedido.mensaje}</p>
-            {pedido.total > 0 && (
-              <div className="mt-1 flex gap-1" aria-label={`Captura ${pedido.capturas} de ${pedido.total}`}>
-                {Array.from({ length: pedido.total }, (_, i) => (
-                  <span key={i} className={`h-1.5 flex-1 rounded-full ${i < pedido.capturas ? 'bg-violet-500' : 'bg-slate-200'}`} />
-                ))}
-              </div>
-            )}
-          </div>
-          <button type="button" onClick={cancelar} className={botonSecundario}>
-            <X className="w-4 h-4" /> Cancelar
-          </button>
+        <div className="border-t border-slate-100 pt-2">
+          <ProgresoAltaFacial mensaje={pedido.mensaje} capturas={pedido.capturas} total={pedido.total}>
+            <button type="button" onClick={cancelar} className={botonSecundario}>
+              <X className="w-4 h-4" /> Cancelar
+            </button>
+          </ProgresoAltaFacial>
         </div>
       )}
 

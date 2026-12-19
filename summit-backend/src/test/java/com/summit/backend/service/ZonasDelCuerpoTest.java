@@ -138,4 +138,28 @@ class ZonasDelCuerpoTest {
         assertThat(ZonasDelCuerpo.aviso("ASMA")).contains("broncodilatador");
         assertThat(ZonasDelCuerpo.aviso("RODILLA")).isNull();
     }
+
+    @Test
+    void lasEnfermedadesAgudasTienenSuAviso() {
+        assertThat(ZonasDelCuerpo.condicionesDe("Dengue sin signos de alarma")).containsExactly("DENGUE");
+        assertThat(ZonasDelCuerpo.condicionesDe("CIE-10 A90")).containsExactly("DENGUE");
+        assertThat(ZonasDelCuerpo.condicionesDe("Síndrome gripal")).containsExactly("INFECCION_RESPIRATORIA");
+        assertThat(ZonasDelCuerpo.condicionesDe("COVID-19 (hisopado positivo)")).containsExactly("INFECCION_RESPIRATORIA");
+        assertThat(ZonasDelCuerpo.condicionesDe("Bronquitis aguda")).containsExactly("INFECCION_RESPIRATORIA");
+        assertThat(ZonasDelCuerpo.de("Bronquitis aguda")).isEmpty();   // no marca ejercicios
+        assertThat(ZonasDelCuerpo.de("Bronquitis crónica")).containsExactly("ASMA");
+        assertThat(ZonasDelCuerpo.condicionesDe("Bronquitis crónica")).isEmpty();
+        // "Anginas" es la amigdalitis, no la angina de pecho
+        assertThat(ZonasDelCuerpo.de("Anginas")).isEmpty();
+        assertThat(ZonasDelCuerpo.condicionesDe("Anginas")).containsExactly("GARGANTA");
+        assertThat(ZonasDelCuerpo.de("Angina de pecho estable")).containsExactly("CARDIACO");
+        assertThat(ZonasDelCuerpo.de("Esguince de tobillo derecho grado I-II")).containsExactly("TOBILLO");
+        for (String etiqueta : List.of("DENGUE", "INFECCION_RESPIRATORIA", "GARGANTA", "OIDO", "GASTROENTERITIS", "VARICELA",
+                "CONJUNTIVITIS", "MIGRANA", "INFECCION_URINARIA", "MONONUCLEOSIS", "CELIAQUIA", "HIPOTIROIDISMO", "DISLIPEMIA",
+                "TOBILLO")) {
+            assertThat(ZonasDelCuerpo.aviso(etiqueta)).as(etiqueta).isNotBlank();
+        }
+        assertThat(ZonasDelCuerpo.condicionesDe("Sin antecedentes de dengue")).isEmpty();
+        assertThat(ZonasDelCuerpo.avisosDe("Esguince de tobillo y asma")).containsExactly(ZonasDelCuerpo.aviso("TOBILLO"), ZonasDelCuerpo.aviso("ASMA"));
+    }
 }

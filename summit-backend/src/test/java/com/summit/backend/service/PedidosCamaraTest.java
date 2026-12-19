@@ -108,6 +108,7 @@ class PedidosCamaraTest extends PruebaIntegracion {
         PedidosCamara.PedidoDTO listo = pedidos.ver(pedido.id());
         assertThat(listo.estado()).isEqualTo(PedidosCamara.Estado.LISTO);
         assertThat(listo.resultado()).contains("3 capturas").contains("foto nueva");
+        assertThat(listo.conFoto()).isTrue();
         assertThat(plantillas.countByUsuarioIdUsuarioAndTipo(socio.getIdUsuario(), TipoPlantillaFacial.ALTA)).isEqualTo(3);
         var perfil = perfiles.findByUsuarioIdUsuario(socio.getIdUsuario()).orElseThrow();
         assertThat(perfil.getFotoUrl()).isNotNull();
@@ -133,6 +134,7 @@ class PedidosCamaraTest extends PruebaIntegracion {
                 new ReconocimientoFacialService.ParecidoDTO(null, null)));
         PedidosCamara.PedidoDTO listo = pedidos.ver(ultimo);
         assertThat(listo.estado()).isEqualTo(PedidosCamara.Estado.LISTO);
+        assertThat(listo.conFoto()).isFalse(); // no la pidió
         assertThat(listo.aviso()).contains(parecido.getNombreCompleto() + " (parecido 0,61)")
                 .doesNotContain(socio.getNombreCompleto() + " (");
     }
@@ -144,6 +146,11 @@ class PedidosCamaraTest extends PruebaIntegracion {
         ReconocimientoFacialService.EstadoSocioDTO estado = facial.estadoSocio(socio.getIdUsuario());
         assertThat(estado.camaraDisponible()).isFalse();
         assertThat(estado.motivoSinCamara()).contains("no responde");
+        // Lo mismo sin ninguna persona (la pantalla "Nuevo socio", antes de que el socio exista)
+        ReconocimientoFacialService.DisponibilidadDTO disponibilidad = facial.disponibilidad();
+        assertThat(disponibilidad.habilitado()).isTrue();
+        assertThat(disponibilidad.camaraDisponible()).isFalse();
+        assertThat(disponibilidad.motivoSinCamara()).isEqualTo(estado.motivoSinCamara());
         assertThatThrownBy(() -> facial.pedirAlta(socio.getIdUsuario(), true, false, null))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("no responde");
     }

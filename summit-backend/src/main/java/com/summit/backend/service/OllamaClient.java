@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * <b>Dos modelos:</b> uno con visión (summit.ia.modelo, por defecto qwen3-vl:2b-instruct) que lee el
  * certificado desde la imagen, y uno solo de texto, más liviano y rápido (summit.ia.modelo-texto, por defecto
- * qwen2.5:1.5b), que completa el médico y las patologías a partir del texto del OCR. Los dos se eligieron
+ * qwen2.5:1.5b), que completa las patologías y las indicaciones a partir del texto del OCR. Los dos se eligieron
  * midiendo con 120 aptos de prueba en una PC de 8 GB sin placa de video.
  * </p>
  *

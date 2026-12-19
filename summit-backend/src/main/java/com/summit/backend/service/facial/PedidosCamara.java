@@ -29,9 +29,12 @@ public class PedidosCamara {
     // Lo que tarda como máximo recepción en ver el resultado
     private static final Duration VIGENCIA_RESULTADO = Duration.ofMinutes(5);
 
-    /** aviso: algo que conviene mirar de un alta que salió bien (la cara se parece a la de otra persona), o null. */
+    /**
+     * aviso: algo que conviene mirar de un alta que salió bien (la cara se parece a la de otra persona), o null.
+     * conFoto: el alta salió bien y la mejor captura quedó además como foto del socio.
+     */
     public record PedidoDTO(String id, Tipo tipo, Estado estado, String mensaje, int capturas, int total,
-                            Long idUsuario, String nombre, String resultado, String aviso) {}
+                            Long idUsuario, String nombre, String resultado, String aviso, boolean conFoto) {}
 
     private static final class Pedido {
         final String id = UUID.randomUUID().toString();
@@ -46,6 +49,7 @@ public class PedidosCamara {
         int total;
         String resultado;
         String aviso;
+        boolean conFoto;
         Instant actualizado = Instant.now();
 
         Pedido(Tipo tipo, Long idUsuario, String nombre, boolean usarComoFoto, Long idQuien) {
@@ -61,7 +65,8 @@ public class PedidosCamara {
         }
 
         PedidoDTO dto() {
-            return new PedidoDTO(id, tipo, estado, mensaje, capturas, total, idUsuario, nombre, resultado, aviso);
+            return new PedidoDTO(id, tipo, estado, mensaje, capturas, total, idUsuario, nombre, resultado, aviso,
+                    conFoto);
         }
     }
 
@@ -120,11 +125,12 @@ public class PedidosCamara {
         return enCurso(id).tipo;
     }
 
-    public synchronized void terminar(String id, String resultado, String aviso) {
+    public synchronized void terminar(String id, String resultado, String aviso, boolean conFoto) {
         Pedido p = enCurso(id);
         p.estado = Estado.LISTO;
         p.resultado = resultado;
         p.aviso = aviso;
+        p.conFoto = conFoto;
         p.mensaje = resultado;
         p.actualizado = Instant.now();
     }

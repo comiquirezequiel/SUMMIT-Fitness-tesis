@@ -308,3 +308,16 @@ Mientras se registra un cobro (`procesando`) o Mercado Pago está cobrando la ta
 ### 2.14. [`QrAutorizacion.jsx`](../../summit-frontend/src/components/debito/QrAutorizacion.jsx)
 
 - **Propósito**: QR del link de Mercado Pago (`QRCodeSVG` de `qrcode.react`, 148 px, corrección de errores media) para que el socio lo escanee con el celular y autorice el débito, con los tres pasos explicados, "Copiar link" (vuelve a "Copiar" a los 2 s; si no hay acceso al portapapeles queda "Abrir") y "Abrir".
+
+---
+
+### 2.15. [`AltaConDebito.jsx`](../../summit-frontend/src/components/debito/AltaConDebito.jsx) (15/12/2026)
+
+- **Propósito**: el alta de un socio con débito automático, dentro de la ventana de cobro de "Nuevo socio". `CobroModal` la muestra cuando recibe `conDebito` y la función `debitoAutomatico` está activa (`useFunciones`).
+- **`ModoCobro`** (exportado): dos opciones arriba de la ventana, "Paga ahora" (el cobro de siempre) y "Débito automático". Se bloquea mientras se procesa y una vez cobrada la matrícula o creado el QR.
+- **Formulario**: plan (solo los aptos, `planAptoDebito`; propone el actual o el único), email de la cuenta de Mercado Pago (obligatorio si el socio no tiene uno) y la **matrícula** (`consultarMatricula`): si corresponde, el monto, el medio (`SelectorMetodo`, sin tarjeta MP), el comprobante y "Bonificar la matrícula".
+- **`crear()`**: si hay matrícula para cobrar, `registrarMatricula` con la clave del intento (`claveDeCobro`); después `adherirDebito`. Si Mercado Pago falla después de cobrar la matrícula, el reintento solo crea el QR. Un `409` vuelve a leer la matrícula.
+- **Con el débito creado**: el estado, el QR (`QrAutorizacion`) mientras falta autorizar, "Actualizar estado" (`actualizarDebito`), el próximo cobro y el comprobante de la matrícula. Cuando Mercado Pago cobró el primer mes, lo dice.
+- **Cerrar**: si ya se cobró la matrícula o se creó el QR, cerrar equivale a "Listo" (`onListo({ debito, matricula })`), para que el resumen del alta lo muestre.
+- **`NuevoSocio.jsx`**: `terminarDebito` guarda el débito y la matrícula en el resumen: "Débito automático: esperando autorización / activo" y "Matrícula cobrada", con su comprobante.
+- **Servicios**: `consultarMatricula` y `registrarMatricula` en `membresias.js`; `adherirDebito` y `actualizarDebito` en el nuevo `debitos.js`. `ComprobantePdf` y `FacturaPdf` imprimen la matrícula aparte como un solo renglón.

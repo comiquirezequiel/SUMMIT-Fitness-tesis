@@ -28,6 +28,7 @@ public record CierreCajaDTO(
         int cantidadGastos,
         String observacion,
         String cerradoPor,
-        List<TurnoCajaDTO.TotalMetodo> metodos
+        List<TurnoCajaDTO.TotalMetodo> metodos,
+        TurnoCajaDTO.IvaFacturado ivaFacturado  // informativo; null si en ese turno no se facturó con IVA
 ) {
 }

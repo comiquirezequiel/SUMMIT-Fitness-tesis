@@ -4,6 +4,7 @@ import com.summit.backend.arca.ConfiguracionArca;
 import com.summit.backend.dto.AuthResponse;
 import com.summit.backend.dto.LoginRequest;
 import com.summit.backend.mercadopago.PasarelaTarjeta;
+import com.summit.backend.service.MercadoPagoClient;
 import com.summit.backend.service.AuthService;
 import com.summit.backend.service.PasswordService;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class AuthController {
     private final PasswordService passwordService;
     private final ConfiguracionArca configuracionArca;
     private final PasarelaTarjeta pasarelaTarjeta;
+    private final MercadoPagoClient mercadoPago;
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
@@ -55,12 +57,13 @@ public class AuthController {
     /**
      * Qué funciones opcionales están activas, para que el frontend muestre solo esas: "¿Olvidaste tu contraseña?"
      * por email (hace falta un correo saliente configurado), la factura electrónica de ARCA (summit.arca.habilitada)
-     * y el cobro con tarjeta por Mercado Pago (summit.pagos.tarjeta.modo).
+     * el cobro con tarjeta por Mercado Pago (summit.pagos.tarjeta.modo) y el débito automático (MP_ACCESS_TOKEN).
      */
     @GetMapping("/funciones")
     public Map<String, Boolean> funciones() {
         return Map.of("recuperacionPorEmail", passwordService.recuperacionDisponible(),
-                "facturacion", configuracionArca.habilitada(), "cobroConTarjeta", pasarelaTarjeta.habilitada());
+                "facturacion", configuracionArca.habilitada(), "cobroConTarjeta", pasarelaTarjeta.habilitada(),
+                "debitoAutomatico", mercadoPago.habilitado());
     }
 
     /**

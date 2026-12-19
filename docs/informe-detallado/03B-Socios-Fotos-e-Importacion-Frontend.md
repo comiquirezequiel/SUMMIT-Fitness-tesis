@@ -10,7 +10,7 @@ Este documento detalla las pantallas y componentes del frontend de **SUMMIT** qu
 
 1. **Lista de socios** ([`Socios.jsx`](../../summit-frontend/src/pages/Socios.jsx), ruta `/socios`): pide `GET /api/socios` (la vista consolidada de cada socio, capítulo 03A), los planes y los débitos automáticos activos. Muestra indicadores, busca por nombre, DNI, email (si tiene) o teléfono, filtra por estado, pagina de a 15, exporta a CSV y abre tres ventanas: **cobro** (`CobroModal`, capítulo 05B), **ficha** y **edición**.
 
-2. **Alta** ([`NuevoSocio.jsx`](../../summit-frontend/src/pages/NuevoSocio.jsx), ruta `/socios/nuevo`): **una sola pantalla** con foto, nombre completo, DNI, teléfono, género, observaciones y apto médico (con lectura por IA). "Registrar y pasar al cobro" guarda al socio (`POST /api/socios`), sube el certificado y la foto, y abre la ventana de cobro (`CobroModal`), donde se eligen el plan, el descuento y cómo paga; "Todavía no paga" lo deja registrado sin plan. Una pantalla final muestra qué se guardó y qué falta. El email ya no se pide (para los socios es opcional).
+2. **Alta** ([`NuevoSocio.jsx`](../../summit-frontend/src/pages/NuevoSocio.jsx), ruta `/socios/nuevo`): **una sola pantalla** con foto, nombre completo, DNI, teléfono, género, observaciones, apto médico (con lectura por IA) e ingreso facial (opcional, con consentimiento; solo si el gimnasio lo usa). "Registrar y pasar al cobro" guarda al socio (`POST /api/socios`), sube el certificado y la foto, hace el alta facial con la cámara de recepción si se tildó (capítulo 15) y abre la ventana de cobro (`CobroModal`), donde se eligen el plan, el descuento y cómo paga; "Todavía no paga" lo deja registrado sin plan. Una pantalla final muestra qué se guardó y qué falta. El email ya no se pide (para los socios es opcional).
 
 3. **Ficha** ([`FichaSocioModal.jsx`](../../summit-frontend/src/components/socios/FichaSocioModal.jsx)): datos personales con la foto, membresía (con congelamiento, débito automático e **ingreso facial**: alta con consentimiento o borrado de los datos faciales, capítulo 15), certificados médicos (ver, analizar con IA, rechazar, volver a aprobar, cargar uno nuevo) y los últimos ingresos (con "Anulado" si recepción anuló alguno).
 
@@ -133,15 +133,15 @@ flowchart TD
 
 - **Ruta**: `summit-frontend/src/pages/NuevoSocio.jsx`
 - **Propósito del archivo**: Alta de un socio en **una sola pantalla**. El cobro no va acá: al registrar se abre la ventana de cobro (`CobroModal`) con el socio ya guardado.
-- **Relaciones**: `CapturaFoto`, `CobroModal` (con textos propios para el alta), `ComprobantePago`, `subirFotoSocio`, `subirCertificado`, `validarArchivoApto` (`certificados.js`), `analizarArchivo` y `useEstadoIa` (`ia.js`), los componentes del asistente de IA y `ErrorDeRed` / `esErrorDeConexion` (`api.js`).
+- **Relaciones**: `CapturaFoto`, `CobroModal` (con textos propios para el alta), `SeccionIngresoFacial`, `VentanaAltaFacial` y `useDisponibilidadFacial` (`AltaFacial.jsx`, capítulo 15), `ComprobantePago`, `subirFotoSocio`, `subirCertificado`, `validarArchivoApto` (`certificados.js`), `analizarArchivo` y `useEstadoIa` (`ia.js`), los componentes del asistente de IA y `ErrorDeRed` / `esErrorDeConexion` (`api.js`).
 
 #### Constantes y funciones del módulo
-- `FORM_INICIAL`: `nombreCompleto`, `dni`, `genero`, `telefono`, `observaciones`; el apto (`archivoApto`, `fechaEmisionApto`, `patologias`, `resumenIa`, `aptoPendiente`) y `foto` (el JPG de `CapturaFoto`, que se sube después de crear al socio). Ya no pide email, fecha de nacimiento, objetivo, domicilio ni ciudad.
+- `FORM_INICIAL`: `nombreCompleto`, `dni`, `genero`, `telefono`, `observaciones`; el apto (`archivoApto`, `fechaEmisionApto`, `patologias`, `resumenIa`, `aptoPendiente`) y `foto` (el JPG de `CapturaFoto`, que se sube después de crear al socio); `altaFacial` (firmó el consentimiento: el alta facial se hace al registrarlo) y `fotoDeAltaFacial` (sin foto sacada, la mejor captura del alta queda como su foto). Ya no pide email, fecha de nacimiento, objetivo, domicilio ni ciudad.
 - **`validar(form)`**: devuelve `{ campo: mensaje }`: nombre y apellido (3 caracteres o más), DNI de 7 a 15 dígitos y, si se eligió un certificado, el archivo válido y la fecha de emisión obligatoria, no futura y de no más de 365 días.
 - **`subirOpcional(subir)`**: sube el certificado o la foto con el socio ya creado; si se corta la conexión devuelve `{ ok: false, error }` en vez de cortar el alta (reintentarla chocaría con "El DNI ya se encuentra registrado").
 
 #### Estados principales
-`form`, `errores`, `planes` (solo activos), `enviando`, `errorEnvio`, `resultado` (`{ socio, cobro, apto, foto }`: el socio ya quedó guardado), `cobrando` (la ventana de cobro abierta), `verResumen` (la pantalla final, después de cerrar esa ventana), los del asistente de IA (`estadoIa`, `analisisIa`, `analizandoIa`, `errorIa`), `sacandoFoto` y `urlFoto` (vista previa; la dirección `blob:` se libera al cambiar la foto).
+`form`, `errores`, `planes` (solo activos), `enviando`, `errorEnvio`, `resultado` (`{ socio, cobro, apto, foto, facial }`: el socio ya quedó guardado), `cobrando` (la ventana de cobro abierta), `altaFacial` (`{ usarComoFoto, antesDelCobro }`: la ventana del alta facial abierta), `disponibilidadFacial` (si el gimnasio usa el ingreso facial y hay cámara para el alta), `verResumen` (la pantalla final, después de cerrar esa ventana), los del asistente de IA (`estadoIa`, `analisisIa`, `analizandoIa`, `errorIa`), `sacandoFoto` y `urlFoto` (vista previa; la dirección `blob:` se libera al cambiar la foto).
 
 #### Funciones
 1. **`elegirArchivoApto(archivo)`**: con otro archivo, lo que la IA leyó del anterior ya no vale: limpia el resumen y la lectura.
@@ -150,21 +150,22 @@ flowchart TD
 4. **`registrar()`** (`async`):
    - Valida; si hay errores, lleva el foco al primer campo con `aria-invalid` y lo centra en la pantalla (`scrollIntoView`), para que "Registrar" no parezca no hacer nada en un formulario largo (desde el 27/11). **1.** `POST /socios` con DNI, nombre (espacios compactados), teléfono, género y observaciones. Si el servidor tarda demasiado, avisa que hay que **buscar el DNI** en la lista antes de reintentar (el socio pudo haber quedado creado). Si falla, muestra los `detalles` de validación.
    - **2.** Si hay certificado, `subirCertificado(...)` (con `aptoPendiente`, queda pendiente de revisión). **3.** Si hay foto, `subirFotoSocio(...)`. Las dos con `subirOpcional`.
-   - **4.** Guarda `resultado` y abre la ventana de cobro.
-5. **`terminarCobro(pago)`**: cierra la ventana y pasa a la pantalla final (con el cobro, si se hizo).
-6. **`registrarOtro()`**: formulario vacío.
+   - **4.** Guarda `resultado`. Si se tildó el ingreso facial, abre la ventana del alta facial (`VentanaAltaFacial`), que al terminar abre la de cobro; si no, abre directamente la de cobro.
+5. **`terminarAltaFacial(facial)`** (desde el 15/12): guarda en `resultado.facial` cómo terminó (`{ ok, mensaje, aviso, conFoto }` o `{ ok: false, error }`) y, si fue antes del cobro, abre la ventana de cobro.
+6. **`terminarCobro(pago)`**: cierra la ventana y pasa a la pantalla final (con el cobro, si se hizo).
+7. **`registrarOtro()`**: formulario vacío.
 
 #### Ventana de cobro
 `CobroModal` con el título "Cobro de la membresía", el subtítulo "<nombre> ya quedó registrado. Elegí el plan que paga." y el botón **"Todavía no paga"**: ahí se eligen el plan, el descuento y cómo paga (capítulo 05B). Cerrarla sin cobrar deja al socio registrado sin plan.
 
 #### Pantalla final (`if (resultado && verResumen)`)
-- Un `Item` por cada parte, verde si quedó bien o ámbar si falta: datos guardados; cobro registrado (o "a verificar") o "Sin cobrar" con el botón para cobrar; certificado cargado (o pendiente de revisión) o no cargado; foto guardada o no.
+- Un `Item` por cada parte, verde si quedó bien o ámbar si falta: datos guardados; cobro registrado (o "a verificar") o "Sin cobrar" con el botón para cobrar; certificado cargado (o pendiente de revisión) o no cargado; foto guardada (también si es la mejor captura del alta facial) o no; ingreso facial listo (ámbar si la cara se parece a la de otra persona), no hecho (con el botón **"Hacer el alta facial"**, que reabre la ventana ahí mismo) o, en gris, "Sin ingreso facial" si el socio no lo eligió (no falta nada: es optativo).
 - Si se cobró, el comprobante (`ComprobantePago`) para entregarle al socio.
 - Botones "Ver lista de socios" y "Registrar otro socio".
 
 #### JSX
-- Una sola tarjeta: foto opcional (sacar, sacar otra, quitar), nombre completo, DNI (solo dígitos al escribir), teléfono, género y observaciones; debajo, el apto médico: aviso legal, archivo (PDF o imagen, 5 MB), "Leer el certificado con IA" con su resultado, fecha de emisión, patologías y la casilla "Dejarlo pendiente para que lo revise un profesor" (el socio puede ingresar igual).
-- El botón **"Registrar y pasar al cobro"**.
+- Una sola tarjeta: foto opcional (sacar, sacar otra, quitar), nombre completo, DNI (solo dígitos al escribir), teléfono, género y observaciones; debajo, el apto médico: aviso legal, archivo (PDF o imagen, 5 MB), "Leer el certificado con IA" con su resultado, fecha de emisión, patologías y la casilla "Dejarlo pendiente para que lo revise un profesor" (el socio puede ingresar igual); debajo, la sección **"Ingreso facial (opcional)"** (`SeccionIngresoFacial`), solo si el gimnasio usa el ingreso facial.
+- El botón **"Registrar y pasar al cobro"** (con el ingreso facial tildado: **"Registrar y hacer el alta facial"**).
 
 ---
 

@@ -74,6 +74,12 @@ const TablaCierres = ({ version }) => {
                             <p>Cobros en efectivo: <span className="font-semibold text-slate-800">{formatMoneda(c.ingresosEfectivo)}</span></p>
                             <p>Gastos en efectivo: <span className="font-semibold text-slate-800">{formatMoneda(c.egresosEfectivo)}</span></p>
                             <p>Total cobrado (todos los medios): <span className="font-semibold text-slate-800">{formatMoneda(c.totalIngresos)}</span></p>
+                            {c.ivaFacturado && (
+                              <p title="Informativo: no se resta del efectivo. Se liquida en la declaración jurada mensual">
+                                IVA contenido de lo facturado: <span className="font-semibold text-slate-800">{formatMoneda(c.ivaFacturado.iva)}</span>
+                                {' '}(neto {formatMoneda(c.ivaFacturado.neto)}{c.ivaFacturado.dePrueba ? ', facturas de prueba' : ''})
+                              </p>
+                            )}
                             {c.observacion && <p className="pt-2 text-slate-700"><span className="font-semibold">Observación:</span> {c.observacion}</p>}
                           </div>
                         </div>

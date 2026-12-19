@@ -21,8 +21,8 @@ import java.util.List;
  * <p><b>Lectura en dos etapas:</b> el pedido responde enseguida y la lectura se completa en segundo plano. El
  * frontend la vuelve a pedir (GET /api/ia/lecturas/{idLectura}) hasta que {@code estado} es COMPLETA o ERROR:</p>
  * <ul>
- *   <li>PARCIAL: el OCR ya leyó los datos críticos (paciente, DNI, matrícula, fecha y apto); faltan el médico,
- *       las patologías y las indicaciones, que completa un modelo de texto.</li>
+ *   <li>PARCIAL: el OCR ya leyó los datos críticos (paciente, DNI, matrícula, fecha y apto); faltan las
+ *       patologías y las indicaciones, que completa un modelo de texto.</li>
  *   <li>LEYENDO: el OCR no alcanzó (letra a mano, foto mala): el modelo con visión está leyendo todo.</li>
  *   <li>COMPLETA: la lectura terminó. ERROR: no se pudo leer ({@code error} dice por qué).</li>
  * </ul>
@@ -34,7 +34,7 @@ public record AnalisisCertificadoDTO(
         String error, // por qué no se pudo leer (solo con estado ERROR)
         String pacienteNombre, // a quién se le hizo el certificado (según lo que se lee)
         String pacienteDni, // solo números; null si no figura
-        String medicoNombre, // quién firma el certificado (según lo que se lee); null si no figura
+        // Del médico que firma solo se toma la matrícula (el nombre no se guarda ni se usa para decidir nada)
         String medicoMatricula, // matrícula tal como figura (ej. "M.N. 98.765"); null si no figura
         // Reglas exactas que calcula el backend: otro DNI, no apto, vencido, fecha ilegible/imposible/futura,
         // matrícula ausente o sin número. Revisar antes de guardar.

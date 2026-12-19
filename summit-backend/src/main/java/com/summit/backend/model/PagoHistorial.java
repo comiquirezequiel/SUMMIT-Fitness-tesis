@@ -96,6 +96,11 @@ public class PagoHistorial {
     @Column(name = "matricula_monto", precision = 10, scale = 2)
     private BigDecimal matriculaMonto;
 
+    // Un cobro de solo la matrícula (el del alta con débito automático, que cobra el mes pero no la matrícula): no
+    // extiende la membresía y su plan es el del débito. Sin precioLista: montoAbonado = matriculaMonto
+    @Column(name = "solo_matricula", nullable = false, columnDefinition = "bit not null default 0")
+    private boolean soloMatricula;
+
     // Hasta cuándo quedó paga la membresía con este cobro (para el comprobante). null mientras está a verificar, en los
     // rechazados y en los cobros anteriores a este dato
     @Column(name = "vence_membresia")

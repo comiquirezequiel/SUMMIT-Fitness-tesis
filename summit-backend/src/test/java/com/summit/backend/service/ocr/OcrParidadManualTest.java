@@ -74,7 +74,6 @@ class OcrParidadManualTest {
                 Map<String, Object> respuesta = new LinkedHashMap<>();
                 respuesta.put("pacienteNombre", d.pacienteNombre());
                 respuesta.put("pacienteDni", d.pacienteDni());
-                respuesta.put("medicoNombre", d.medicoNombre());
                 respuesta.put("medicoMatricula", d.medicoMatricula());
                 respuesta.put("apto", d.apto());
                 respuesta.put("fechaEmision", d.fechaIso());

@@ -233,6 +233,21 @@ public class ReconocimientoFacialService {
     // ---- Desde el panel: estado de la persona y pedidos a la cámara (alta facial y foto) ----
 
     /**
+     * Si se le puede pedir un alta a la cámara ahora, sin mirar a ninguna persona: la pantalla "Nuevo socio" lo pregunta
+     * antes de que el socio exista. habilitado: el ingreso facial está prendido en este gimnasio. camaraDisponible y
+     * motivoSinCamara: como en {@link EstadoSocioDTO}. camaraApagada: recepción la apagó con el botón (para el alta se
+     * prende sola).
+     */
+    public record DisponibilidadDTO(boolean habilitado, boolean camaraDisponible, boolean camaraApagada,
+                                    String motivoSinCamara) {}
+
+    public DisponibilidadDTO disponibilidad() {
+        boolean habilitado = configuracion.habilitado();
+        String motivo = habilitado ? motivoSinCamara(eventos.estado()) : null;
+        return new DisponibilidadDTO(habilitado, habilitado && motivo == null, !eventos.encendida(), motivo);
+    }
+
+    /**
      * camaraDisponible: se le puede pedir el alta a la cámara (si no, motivoSinCamara dice por qué). camaraApagada:
      * recepción la apagó con el botón; para el alta se prende sola y después se vuelve a apagar.
      */
@@ -260,9 +275,9 @@ public class ReconocimientoFacialService {
         long recientes = plantillaRepository.countByUsuarioIdUsuarioAndTipo(idUsuario, TipoPlantillaFacial.RECIENTE);
         ConsentimientoBiometrico consentimiento = consentimientoRepository
                 .findFirstByUsuarioIdUsuarioAndFechaRetiroIsNullOrderByIdConsentimientoDesc(idUsuario).orElse(null);
-        String motivo = configuracion.habilitado() ? motivoSinCamara(eventos.estado()) : null;
-        return new EstadoSocioDTO(configuracion.habilitado(), configuracion.habilitado() && motivo == null,
-                !eventos.encendida(), motivo, altas > 0, altas, recientes,
+        DisponibilidadDTO camara = disponibilidad();
+        return new EstadoSocioDTO(camara.habilitado(), camara.camaraDisponible(), camara.camaraApagada(),
+                camara.motivoSinCamara(), altas > 0, altas, recientes,
                 consentimiento == null ? null : consentimiento.getFecha(),
                 consentimiento == null || consentimiento.getRegistradoPor() == null ? null
                         : consentimiento.getRegistradoPor().getNombreCompleto(),
@@ -429,7 +444,8 @@ public class ReconocimientoFacialService {
             return guardada;
         });
         pedidos.terminar(idPedido, "Listo: " + alta.nombre() + " quedó enrolado con " + alta.capturas()
-                + " capturas de frente" + (conFoto ? " y con foto nueva" : ""), avisoDeParecidos(idUsuario, parecidos));
+                + " capturas de frente" + (conFoto ? " y con foto nueva" : ""), avisoDeParecidos(idUsuario, parecidos),
+                conFoto);
     }
 
     private static final int MAX_PARECIDOS = 3;

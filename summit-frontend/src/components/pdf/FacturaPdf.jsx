@@ -118,7 +118,13 @@ const Renglon = ({ descripcion, detalle, cantidad, precio, subtotal, negativo })
 // Los renglones del cobro: el plan, el descuento y la matrícula (o solo el plan por el total, en los cobros sin detalle)
 const renglones = (c) => {
   if (c.notaCredito) {
-    return [{ descripcion: `Anulación de la ${textoPdf(c.asociado)}`, detalle: `Cuota del plan ${textoPdf(c.plan)}`,
+    return [{ descripcion: `Anulación de la ${textoPdf(c.asociado)}`,
+      detalle: c.soloMatricula ? 'Matrícula de inscripción' : `Cuota del plan ${textoPdf(c.plan)}`,
+      cantidad: '1', precio: importe(c.total), subtotal: importe(c.total) }];
+  }
+  // La matrícula cobrada aparte (alta con débito automático): un solo renglón
+  if (c.soloMatricula) {
+    return [{ descripcion: 'Matrícula de inscripción', detalle: `Plan ${textoPdf(c.plan)} con débito automático`,
       cantidad: '1', precio: importe(c.total), subtotal: importe(c.total) }];
   }
   const conDetalle = c.precioLista !== null && c.precioLista !== undefined;

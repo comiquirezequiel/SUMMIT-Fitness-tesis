@@ -118,6 +118,14 @@ class AvisosYBotonCamaraTest extends PruebaIntegracion {
         ReconocimientoFacialService.EstadoSocioDTO estadoSocio = facial.estadoSocio(socio.getIdUsuario());
         assertThat(estadoSocio.camaraDisponible()).isTrue();
         assertThat(estadoSocio.camaraApagada()).isTrue();
+        // "Nuevo socio" lo pregunta antes de que el socio exista
+        mvc.perform(get("/api/facial/disponibilidad").header("Authorization", recepcion))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.habilitado").value(true))
+                .andExpect(jsonPath("$.camaraDisponible").value(true))
+                .andExpect(jsonPath("$.camaraApagada").value(true));
+        mvc.perform(get("/api/facial/disponibilidad").header("Authorization", token(usuario(Rol.PROFESOR))))
+                .andExpect(status().isForbidden());
         PedidosCamara.PedidoDTO alta = facial.pedirAlta(socio.getIdUsuario(), true, false, null);
         mvc.perform(get(DispositivoFacialFilter.RUTAS + "pedido").header(DispositivoFacialFilter.ENCABEZADO, TOKEN_CAMARA))
                 .andExpect(status().isOk())

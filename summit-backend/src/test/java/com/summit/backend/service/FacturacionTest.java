@@ -2,12 +2,15 @@ package com.summit.backend.service;
 
 import com.summit.backend.PruebaIntegracion;
 import com.summit.backend.arca.SimuladorArca;
+import com.summit.backend.dto.CierreCajaDTO;
+import com.summit.backend.dto.CierreRequestDTO;
 import com.summit.backend.dto.CobroRequestDTO;
 import com.summit.backend.dto.ComprobanteFiscalDTO;
 import com.summit.backend.dto.DatosFiscalesDTO;
 import com.summit.backend.dto.EstadoFacturacionDTO;
 import com.summit.backend.dto.PagoListadoDTO;
 import com.summit.backend.dto.PruebaConexionDTO;
+import com.summit.backend.dto.TurnoCajaDTO;
 import com.summit.backend.model.CondicionIva;
 import com.summit.backend.model.Rol;
 import com.summit.backend.model.Usuario;
@@ -46,6 +49,7 @@ class FacturacionTest extends PruebaIntegracion {
     @Autowired PagoService pagos;
     @Autowired SimuladorArca simulador;
     @Autowired TicketAccesoArcaRepository tickets;
+    @Autowired CajaService caja;
 
     @BeforeEach
     void simuladorDeCero() {
@@ -126,6 +130,62 @@ class FacturacionTest extends PruebaIntegracion {
             assertThat(otra.estado()).as("total %d", total).isEqualTo("AUTORIZADO");
             assertThat(otra.neto().add(otra.iva())).isEqualByComparingTo(BigDecimal.valueOf(total));
         }
+    }
+
+    @Test
+    void laCajaInformaElIvaContenidoDeLoFacturadoSinRestarloDelArqueo() {
+        datosFiscales(CondicionIva.RESPONSABLE_INSCRIPTO, false);
+        // Las facturas que dejaron en la cola los cobros de otros tests se autorizarían en medio de este y sumarían
+        // al turno: se procesan antes de medir
+        facturacion.procesarPendientes();
+        TurnoCajaDTO antes = caja.turnoActual();
+        TurnoCajaDTO.IvaFacturado ivaAntes = antes.getIvaFacturado();
+        assertThat(ivaAntes).isNotNull();
+
+        // Mientras ARCA no la autoriza, la factura no suma: figura como pendiente
+        PagoListadoDTO pago = cobrar(socio(), 92000);
+        TurnoCajaDTO.IvaFacturado pendiente = caja.turnoActual().getIvaFacturado();
+        assertThat(pendiente.iva()).isEqualByComparingTo(ivaAntes.iva());
+        assertThat(pendiente.sinAutorizar()).isEqualTo(ivaAntes.sinAutorizar() + 1);
+
+        ComprobanteFiscalDTO factura = facturarYProcesar(pago);
+        TurnoCajaDTO despues = caja.turnoActual();
+        TurnoCajaDTO.IvaFacturado iva = despues.getIvaFacturado();
+        // El cobro entra entero a la caja: el IVA es débito fiscal, no plata que sale
+        assertThat(despues.getEfectivoEsperado()).isEqualByComparingTo(antes.getEfectivoEsperado().add(BigDecimal.valueOf(92000)));
+        // 92.000 con el IVA adentro: neto 76.033,06 + IVA 15.966,94 (el 21 % del neto, no del total)
+        assertThat(iva.iva().subtract(ivaAntes.iva())).isEqualByComparingTo("15966.94");
+        assertThat(iva.neto().subtract(ivaAntes.neto())).isEqualByComparingTo("76033.06");
+        assertThat(iva.total().subtract(ivaAntes.total())).isEqualByComparingTo("92000");
+        assertThat(iva.comprobantes()).isEqualTo(ivaAntes.comprobantes() + 1);
+        assertThat(iva.sinAutorizar()).isEqualTo(ivaAntes.sinAutorizar());
+        assertThat(iva.dePrueba()).isTrue();
+
+        // La nota de crédito resta lo que anula
+        procesar(facturacion.anular(factura.idComprobante(), "Se cobró dos veces", null).idComprobante());
+        TurnoCajaDTO.IvaFacturado conNota = caja.turnoActual().getIvaFacturado();
+        assertThat(conNota.iva()).isEqualByComparingTo(ivaAntes.iva());
+        assertThat(conNota.neto()).isEqualByComparingTo(ivaAntes.neto());
+        assertThat(conNota.comprobantes()).isEqualTo(ivaAntes.comprobantes() + 2);
+
+        // Otra factura y se cierra la caja: el cierre guarda el IVA del turno; el turno nuevo arranca en cero
+        facturarYProcesar(cobrar(socio(), 45000));
+        BigDecimal contado = caja.turnoActual().getEfectivoEsperado();
+        CierreCajaDTO cierre = caja.cerrar(new CierreRequestDTO(contado, null, null), null);
+        assertThat(cierre.diferencia()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(cierre.ivaFacturado().iva().subtract(ivaAntes.iva())).isEqualByComparingTo("7809.92");
+        assertThat(cierre.ivaFacturado().comprobantes()).isEqualTo(ivaAntes.comprobantes() + 3);
+        assertThat(cierre.ivaFacturado().sinAutorizar()).isNull();
+        TurnoCajaDTO.IvaFacturado nuevo = caja.turnoActual().getIvaFacturado();
+        assertThat(nuevo.iva()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(nuevo.comprobantes()).isZero();
+    }
+
+    @Test
+    void conMonotributoLaCajaNoInformaIva() {
+        datosFiscales(CondicionIva.MONOTRIBUTO, false);
+        assertThat(facturarYProcesar(cobrar(socio(), 45000)).tipo()).isEqualTo("FACTURA_C");
+        assertThat(caja.turnoActual().getIvaFacturado()).isNull();
     }
 
     @Test

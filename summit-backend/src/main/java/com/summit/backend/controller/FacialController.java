@@ -69,6 +69,15 @@ public class FacialController {
 
     public record CamaraRequest(Boolean encendida) {}
 
+    /**
+     * Si el ingreso facial está prendido y se le puede pedir un alta a la cámara ahora, sin ninguna persona: lo usa la
+     * pantalla "Nuevo socio", que ofrece el alta facial antes de que el socio exista.
+     */
+    @GetMapping("/disponibilidad")
+    public ResponseEntity<ReconocimientoFacialService.DisponibilidadDTO> disponibilidad() {
+        return ResponseEntity.ok(reconocimiento.disponibilidad());
+    }
+
     /** Ingreso facial de la persona, para su ficha: si está enrolada, desde cuándo dio el consentimiento, si hay cámara. */
     @GetMapping("/socios/{idUsuario}")
     public ResponseEntity<ReconocimientoFacialService.EstadoSocioDTO> estadoSocio(@PathVariable Long idUsuario) {

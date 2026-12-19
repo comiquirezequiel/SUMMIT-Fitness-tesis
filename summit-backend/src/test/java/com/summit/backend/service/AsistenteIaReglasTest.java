@@ -1,5 +1,7 @@
 package com.summit.backend.service;
 
+import com.summit.backend.dto.AnalisisCertificadoDTO;
+import com.summit.backend.service.ocr.ParserCertificado;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -142,21 +144,106 @@ class AsistenteIaReglasTest {
     @Test
     void elCaminoRapidoNecesitaLosCincoDatosCriticos() {
         var completo = new com.summit.backend.service.ocr.ParserCertificado.DatosLeidos(
-                "Juan Pérez", "30111222", null, "M.P. 1234", true, "2026-10-06", List.of());
-        assertThat(AsistenteIaService.tieneDatosCriticos(completo)).isTrue();   // el médico no es crítico
+                "Juan Pérez", "30111222", "M.P. 1234", true, "2026-10-06", List.of());
+        assertThat(AsistenteIaService.tieneDatosCriticos(completo)).isTrue();
         var sinApto = new com.summit.backend.service.ocr.ParserCertificado.DatosLeidos(
-                "Juan Pérez", "30111222", "Dr. Gómez", "M.P. 1234", null, "2026-10-06", List.of());
+                "Juan Pérez", "30111222", "M.P. 1234", null, "2026-10-06", List.of());
         assertThat(AsistenteIaService.tieneDatosCriticos(sinApto)).isFalse();
         var sinMatricula = new com.summit.backend.service.ocr.ParserCertificado.DatosLeidos(
-                "Juan Pérez", "30111222", "Dr. Gómez", null, true, "2026-10-06", List.of());
+                "Juan Pérez", "30111222", null, true, "2026-10-06", List.of());
         assertThat(AsistenteIaService.tieneDatosCriticos(sinMatricula)).isFalse();
     }
 
     @Test
     void elResumenSeArmaConLosDatosLeidos() {
         assertThat(AsistenteIaService.resumen(true, List.of("Asma"), List.of("Entrada en calor prolongada")))
-                .isEqualTo("Apto para la actividad física. Patologías: Asma. Indicaciones: Entrada en calor prolongada.");
+                .isEqualTo("Apto para la actividad física. Patologías: Asma. Indicaciones: Entrada en calor prolongada. "
+                        + "En el gimnasio: " + ZonasDelCuerpo.aviso("ASMA"));
         assertThat(AsistenteIaService.resumen(false, List.of(), List.of()))
                 .isEqualTo("NO apto para la actividad física. Sin patologías indicadas.");
     }
+
+    // ---------- Lo que la IA confundía en el set sintético de 50 certificados del 16/12 ----------
+
+    private static AnalisisCertificadoDTO lecturaApta() {
+        return AnalisisCertificadoDTO.builder().apto(true).advertencias(List.of()).patologias(List.of("Síndrome gripal"))
+                .restricciones(List.of()).resumen("Apto.").build();
+    }
+
+    @Test
+    void unNoAptoEscritoGanaSobreElAptoDeLaIa() {
+        AnalisisCertificadoDTO r = AsistenteIaService.conAptoDelTexto(lecturaApta(), false);
+        assertThat(r.apto()).isFalse();
+        assertThat(r.revisionRecomendada()).isTrue();
+        assertThat(r.advertencias()).contains(AsistenteIaService.AVISO_NO_APTO_ESCRITO,
+                "El certificado indica que NO está apto para la actividad física");
+        assertThat(r.resumen()).startsWith("NO apto");
+        // Si el texto no dice nada (o dice apto), queda lo que leyó la IA
+        assertThat(AsistenteIaService.conAptoDelTexto(lecturaApta(), null).apto()).isTrue();
+        assertThat(AsistenteIaService.conAptoDelTexto(lecturaApta(), true).apto()).isTrue();
+    }
+
+    @Test
+    void loQueFaltaEnLaCapaDeTextoSeTomaDeLaHoja() {
+        var texto = new ParserCertificado.DatosLeidos("Guadalupe Navarro", "41964784", null, true, "2024-11-08", List.of());
+        var hoja = new ParserCertificado.DatosLeidos("Guadalupe Navarro", "41964784", "M.P. 5396", true, "2024-11-09", List.of());
+        var juntos = AsistenteIaService.completarConLaHoja(texto, hoja);
+        assertThat(juntos.medicoMatricula()).isEqualTo("M.P. 5396");
+        assertThat(juntos.fechaIso()).isEqualTo("2024-11-08");   // lo de la capa de texto no se toca
+        assertThat(AsistenteIaService.completarConLaHoja(texto, null)).isSameAs(texto);
+    }
+
+    @Test
+    void lasReglasCompletanLoQueElModeloNoEncontro() {
+        assertThat(AsistenteIaService.juntar(List.of(), List.of("lumbalgia aguda"), 10)).containsExactly("lumbalgia aguda");
+        // Si el modelo ya la tiene (con otras palabras), no se repite
+        assertThat(AsistenteIaService.juntar(List.of("cuadro de lumbalgia"), List.of("lumbalgia aguda"), 10))
+                .containsExactly("cuadro de lumbalgia");
+        assertThat(AsistenteIaService.juntar(List.of("Asma"), List.of("Diabetes tipo 2"), 10)).containsExactly("Asma", "Diabetes tipo 2");
+        // La regla dice lo mismo pero más completo: queda la de la regla
+        assertThat(AsistenteIaService.juntar(List.of("dengue", "Asma"), List.of("dengue sin signos de alarma"), 10))
+                .containsExactly("dengue sin signos de alarma", "Asma");
+    }
+
+    @Test
+    void limpiaLosCodigosCie10() {
+        assertThat(AsistenteIaService.codigoCieLimpio("CIE-10 G43.O")).isEqualTo("CIE-10 G43.0");
+        assertThat(AsistenteIaService.codigoCieLimpio("C1E-10 E78.2")).isEqualTo("CIE-10 E78.2");
+        assertThat(AsistenteIaService.codigoCieLimpio("Lumbalgia aguda")).isEqualTo("Lumbalgia aguda");
+        assertThat(AsistenteIaService.noEsPatologia("en buen estado de salud")).isTrue();
+    }
+
+    // ---------- Lote de 100 del 17/12: el reposo es apto, recomendaciones por enfermedad, nombres que no son ----------
+
+    @Test
+    void unReposoEsAptoYAvisaHastaCuando() {
+        AnalisisCertificadoDTO noApto = AnalisisCertificadoDTO.builder().apto(false)
+                .advertencias(List.of(AsistenteIaService.NO_APTO)).patologias(List.of("Dengue sin signos de alarma"))
+                .restricciones(List.of("Reposo escolar por 5 días", "Evitar antiinflamatorios")).resumen("").build();
+        ParserCertificado.Reposo reposo = new ParserCertificado.Reposo(5, java.time.LocalDate.of(2026, 3, 5),
+                java.time.LocalDate.of(2026, 3, 10));
+        AnalisisCertificadoDTO r = AsistenteIaService.conReposo(noApto, reposo, false);
+        assertThat(r.apto()).isTrue();
+        assertThat(r.advertencias()).containsExactly(
+                "Reposo de 5 días a partir del 05/03/2026: puede volver a entrenar desde el 10/03/2026 (esa fecha ya pasó)");
+        assertThat(r.restricciones()).containsExactly("Reposo de 5 días: puede entrenar desde el 10/03/2026", "Evitar antiinflamatorios");
+        assertThat(r.resumen()).startsWith("Apto para la actividad física.").contains("En el gimnasio: Dengue:");
+        // Un NO APTO escrito no se toca
+        assertThat(AsistenteIaService.conReposo(noApto, reposo, true).apto()).isFalse();
+        // Sin reposo, nada cambia
+        assertThat(AsistenteIaService.conReposo(noApto, null, false)).isSameAs(noApto);
+    }
+
+    @Test
+    void lasEnfermedadesAgudasTraenQueEvitarEnElGimnasio() {
+        assertThat(AsistenteIaService.conRecomendaciones("Apto.", List.of("dengue sin signos de alarma")))
+                .startsWith("Apto. En el gimnasio: Dengue: no entrenar hasta el alta médica");
+        assertThat(AsistenteIaService.conRecomendaciones("Apto.", List.of("Varicela", "COVID-19 (hisopado positivo)")))
+                .contains("Varicela: contagia", "Gripe, COVID o bronquitis:");
+        assertThat(AsistenteIaService.conRecomendaciones("Apto.", List.of())).isEqualTo("Apto.");
+        // No se repite si ya estaba
+        String una = AsistenteIaService.conRecomendaciones("Apto.", List.of("Otitis media aguda"));
+        assertThat(AsistenteIaService.conRecomendaciones(una, List.of("Otitis media aguda"))).isEqualTo(una);
+    }
+
 }

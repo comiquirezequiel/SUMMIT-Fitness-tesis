@@ -83,7 +83,7 @@ flowchart TD
 
 - **Ruta**: `summit-backend/pom.xml`
 - **Propósito del archivo**: Descriptor Maven del backend. Hereda de `spring-boot-starter-parent` **4.1.2** (que fija las versiones compatibles de Spring, Hibernate, Jackson, Tomcat y el driver de MySQL) y declara Java **21**.
-- **Relaciones**: Lo usan `mvnw.cmd` (desarrollo), `instalacion/compilar.ps1` (genera el `.jar` de la PC del gimnasio) y los tests (`mvnw.cmd test`).
+- **Relaciones**: Lo usan `mvnw.cmd` (desarrollo), `instalacion/windows/compilar.ps1` (genera el `.jar` de la PC del gimnasio) y los tests (`mvnw.cmd test`).
 
 #### Dependencias
 | Dependencia | Versión | Para qué se usa |
@@ -135,7 +135,7 @@ flowchart TD
 | Configuración privada | `spring.config.import` | `optional:classpath:application-local.properties`: si el archivo no está, el backend arranca igual y falla recién al resolver `${DB_USERNAME}`, con un mensaje claro. |
 | Base de datos | `spring.datasource.url`, `username`, `password`, `driver-class-name` | `jdbc:mysql://localhost:3306/summit_fitness_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true`: crea la base sola la primera vez. Usuario y clave de `${DB_USERNAME}` y `${DB_PASSWORD}`. |
 | Esquema | `spring.flyway.baseline-on-migrate=true`, `baseline-version=1` | Las migraciones de Flyway (`db/migration`: `V1__esquema_base.sql` a `V11`, algunas en Java) crean y cambian la base; una base que ya existía arranca desde la V1. |
-| JPA | `spring.jpa.hibernate.ddl-auto=update` | Red de seguridad para las bases armadas con versiones viejas, antes de Flyway: Hibernate agrega lo que falte a partir de las entidades (nunca borra columnas). En los tests es `validate`, y también en las instalaciones nuevas: la plantilla de producción (`instalacion/plantillas/application.properties`) pone `validate` desde el 27/11, y `actualizar.ps1` lo aplica en las PC ya instaladas después del primer arranque (14B). Con `validate`, si falta una migración el backend no arranca y el registro dice qué columna falta, en lugar de modificar la base por su cuenta. |
+| JPA | `spring.jpa.hibernate.ddl-auto=update` | Red de seguridad para las bases armadas con versiones viejas, antes de Flyway: Hibernate agrega lo que falte a partir de las entidades (nunca borra columnas). En los tests es `validate`, y también en las instalaciones nuevas: la plantilla de producción (`instalacion/windows/plantillas/application.properties`) pone `validate` desde el 27/11, y `actualizar.ps1` lo aplica en las PC ya instaladas después del primer arranque (14B). Con `validate`, si falta una migración el backend no arranca y el registro dice qué columna falta, en lugar de modificar la base por su cuenta. |
 | JPA | `spring.jpa.show-sql=false`, `hibernate.format_sql=true` | SQL apagado; si se prende, sale formateado. |
 | JPA | `spring.jpa.open-in-view=true` | Explícito para que no avise al arrancar: algunas respuestas leen datos LAZY (el plan de una membresía) mientras se arman. |
 | JSON | `spring.jackson.use-jackson2-defaults=true` | Jackson 3 con los valores por defecto de Jackson 2, que es como lee y arma el JSON el panel (un dato que falta queda en `false` o `null` en vez de rechazar el pedido). |

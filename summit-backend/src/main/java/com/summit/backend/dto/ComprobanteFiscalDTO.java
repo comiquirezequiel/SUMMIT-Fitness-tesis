@@ -79,6 +79,7 @@ public record ComprobanteFiscalDTO(
         BigDecimal precioLista,
         String descuentoNombre,
         BigDecimal descuentoMonto,
-        BigDecimal matriculaMonto
+        BigDecimal matriculaMonto,
+        boolean soloMatricula      // la matrícula cobrada aparte (alta con débito automático): un solo renglón
 ) {
 }

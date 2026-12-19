@@ -32,6 +32,7 @@ public record PagoListadoDTO(
         String descuentoNombre,
         BigDecimal descuentoMonto,
         BigDecimal matriculaMonto, // null = no correspondía; 0 = bonificada
+        boolean soloMatricula,     // la matrícula cobrada aparte (alta con débito automático): no extendió la membresía
         LocalDate venceMembresia,  // hasta cuándo quedó paga la membresía con este cobro (null si no la extendió)
         FacturaResumenDTO factura, // su factura electrónica (null si no tiene o la facturación está apagada)
 

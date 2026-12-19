@@ -78,6 +78,17 @@ public class CierreCaja {
     @Column(name = "cantidad_gastos", nullable = false)
     private int cantidadGastos;
 
+    // Informativo (no entra en el arqueo): neto e IVA contenido de las facturas B autorizadas en el turno, menos sus
+    // notas de crédito. Null si en el turno no se facturó con IVA (o en los cierres de antes de V12)
+    @Column(name = "facturado_neto", precision = 12, scale = 2)
+    private BigDecimal facturadoNeto;
+    @Column(name = "facturado_iva", precision = 12, scale = 2)
+    private BigDecimal facturadoIva;
+    @Column(name = "comprobantes_con_iva")
+    private Integer comprobantesConIva;
+    // Facturado en el simulador o en homologación (sin validez fiscal)
+    @Column(name = "facturacion_de_prueba")
+    private Boolean facturacionDePrueba;
     @Column(name = "observacion", length = 300)
     private String observacion;
 

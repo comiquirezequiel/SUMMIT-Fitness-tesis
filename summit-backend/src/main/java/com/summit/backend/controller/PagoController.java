@@ -56,6 +56,33 @@ public class PagoController {
         return ResponseEntity.status(HttpStatus.CREATED).body(pago);
     }
 
+    /** Si al socio le corresponde matrícula, por qué y cuánto (alta con débito automático). */
+    @GetMapping("/matricula/{idSocio}")
+    public PagoService.MatriculaDTO matricula(@PathVariable Long idSocio) {
+        return pagoService.consultarMatricula(idSocio);
+    }
+
+    /**
+     * Cobra solo la matrícula (alta con débito automático: Mercado Pago cobra el primer mes sin ella). Mismo body que
+     * el cobro (idUsuario, idPlan del débito, metodoPago, comprobante, totalMostrado = la matrícula que vio recepción)
+     * y la misma clave del intento en Idempotency-Key. No extiende la membresía.
+     */
+    @PostMapping("/matricula")
+    public ResponseEntity<?> registrarMatricula(@RequestBody CobroRequestDTO pedido,
+                                                @RequestHeader(value = "Idempotency-Key", required = false) String clave,
+                                                Authentication auth) {
+        if (clave == null || clave.isBlank()) {
+            throw new IllegalArgumentException("Falta la clave del intento de cobro: volvé a abrir el cobro");
+        }
+        PagoListadoDTO pago;
+        try {
+            pago = pagoService.registrarMatricula(pedido, clave.trim(), auth.getName());
+        } catch (DataIntegrityViolationException e) {
+            pago = pagoService.buscarPorClave(clave.trim(), pedido).orElseThrow(() -> e);
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(pago);
+    }
+
     /**
      * Cobro con tarjeta (ver CobroConTarjetaDTO): 201 con el pago (aprobado, o a verificar si Mercado Pago lo dejó en
      * proceso), 409 si cambió el total (no se llega a cobrar), 402 si Mercado Pago rechazó la tarjeta (no se registra

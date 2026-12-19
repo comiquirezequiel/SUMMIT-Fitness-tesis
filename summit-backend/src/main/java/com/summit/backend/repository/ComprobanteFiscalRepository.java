@@ -56,6 +56,17 @@ public interface ComprobanteFiscalRepository extends JpaRepository<ComprobanteFi
 
     long countByAmbienteAndEstado(AmbienteArca ambiente, EstadoComprobante estado);
 
+    long countByAmbienteAndEstadoIn(AmbienteArca ambiente, Collection<EstadoComprobante> estados);
+
+    // Caja: facturas y notas de crédito B (las que discriminan IVA) que ARCA autorizó en un rango, como filas
+    // [notaCredito, neto, iva, cantidad]. Cada comprobante entra en el turno en que se autorizó, y en uno solo
+    @Query("SELECT c.notaCredito, COALESCE(SUM(c.impNeto), 0), COALESCE(SUM(c.impIva), 0), COUNT(c) FROM ComprobanteFiscal c "
+            + "WHERE c.ambiente = :ambiente AND c.estado = com.summit.backend.model.EstadoComprobante.AUTORIZADO "
+            + "AND c.tipo IN (com.summit.backend.model.TipoComprobante.FACTURA_B, com.summit.backend.model.TipoComprobante.NOTA_CREDITO_B) "
+            + "AND c.autorizado >= :desde AND c.autorizado < :hasta GROUP BY c.notaCredito")
+    List<Object[]> conIvaAutorizadosEntre(@Param("ambiente") AmbienteArca ambiente, @Param("desde") LocalDateTime desde,
+                                          @Param("hasta") LocalDateTime hasta);
+
     // "Procesar ahora": lo que espera un reintento vuelve a la cola ya
     @Modifying(flushAutomatically = true)
     @Query("UPDATE ComprobanteFiscal c SET c.proximoIntento = :ahora WHERE c.ambiente = :ambiente AND c.estado IN :estados")

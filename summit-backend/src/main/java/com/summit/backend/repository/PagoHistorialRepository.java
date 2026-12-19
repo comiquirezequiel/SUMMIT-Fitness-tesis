@@ -55,6 +55,11 @@ public interface PagoHistorialRepository extends JpaRepository<PagoHistorial, Lo
                                                                                             EstadoPago estadoPago,
                                                                                             LocalDateTime desde);
 
+    // ¿Pagó aparte la matrícula (alta con débito automático) después de esa fecha? No se le vuelve a cobrar
+    boolean existsByUsuarioIdUsuarioAndSoloMatriculaTrueAndEstadoPagoAndAnuladoFalseAndFechaPagoAfter(Long idUsuario,
+                                                                                                    EstadoPago estadoPago,
+                                                                                                    LocalDateTime desde);
+
     // El último cobro reciente del socio que no fue rechazado (para avisar antes de cobrarle otra vez)
     @EntityGraph(attributePaths = {"plan", "registradoPor"})
     Optional<PagoHistorial> findFirstByUsuarioIdUsuarioAndEstadoPagoNotAndFechaPagoAfterOrderByFechaPagoDesc(
@@ -67,8 +72,10 @@ public interface PagoHistorialRepository extends JpaRepository<PagoHistorial, Lo
     @Query("SELECT DISTINCT p.usuario.idUsuario FROM PagoHistorial p WHERE p.estadoPago = :estado AND p.fechaPago > :desde")
     Set<Long> sociosConPagosDesde(@Param("estado") EstadoPago estado, @Param("desde") LocalDateTime desde);
 
-    // Métricas: cobros aprobados de un rango, como filas [fechaPago, monto, metodoPago, nombrePlan]
-    @Query("SELECT p.fechaPago, p.montoAbonado, p.metodoPago, p.plan.nombrePlan FROM PagoHistorial p "
+    // Métricas: cobros aprobados de un rango, como filas [fechaPago, monto, metodoPago, nombrePlan] (la matrícula
+    // cobrada aparte va como "Matrícula", no como el plan del débito)
+    @Query("SELECT p.fechaPago, p.montoAbonado, p.metodoPago, "
+            + "CASE WHEN p.soloMatricula = true THEN 'Matrícula' ELSE p.plan.nombrePlan END FROM PagoHistorial p "
             + "WHERE p.estadoPago = com.summit.backend.model.EstadoPago.APROBADO AND p.anulado = false "
             + "AND p.fechaPago >= :desde AND p.fechaPago < :hasta")
     List<Object[]> aprobadosEntre(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);

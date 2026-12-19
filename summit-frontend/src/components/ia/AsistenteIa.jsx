@@ -72,7 +72,7 @@ export const AvisoIaNoDisponible = ({ estado, leeCertificados = false }) => (est
   <p className="text-xs text-slate-500 flex items-start gap-1.5">
     <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
     Asistente de IA no disponible: {estado.motivo}.
-    {leeCertificados && estado.ocr && ' Los certificados legibles se leen igual, sin IA; revisá el médico y las patologías.'}
+    {leeCertificados && estado.ocr && ' Los certificados legibles se leen igual, sin IA; revisá las patologías.'}
   </p>
 ) : null);
 
@@ -95,7 +95,7 @@ const Apto = ({ apto }) => {
  * 8) los botones de la pantalla que la usa.
  */
 export const ResultadoAnalisis = ({ analisis, acciones }) => {
-  // PARCIAL: ya están los datos críticos (los leyó el OCR); el médico, las patologías y las indicaciones
+  // PARCIAL: ya están los datos críticos (los leyó el OCR); las patologías y las indicaciones
   // llegan solos en unos segundos. Mientras tanto no se ofrecen las acciones (usar o guardar la lectura).
   const parcial = analisis.estado === 'PARCIAL';
   return (
@@ -138,11 +138,11 @@ export const ResultadoAnalisis = ({ analisis, acciones }) => {
         {analisis.pacienteDni && <> · DNI {analisis.pacienteDni}</>}
       </p>
     )}
-    {/* Quién lo firma: recepción puede compararlo con el sello del certificado original. */}
-    {(analisis.medicoNombre || analisis.medicoMatricula) && (
+    {/* Del médico solo se lee la matrícula: recepción puede compararla con el sello del certificado original.
+        Si falta, lo avisa una advertencia. */}
+    {analisis.medicoMatricula && (
       <p className="text-xs text-slate-500">
-        Firmado por <b className="text-slate-700">{analisis.medicoNombre || 'médico no legible'}</b>
-        {analisis.medicoMatricula && <> · {analisis.medicoMatricula}</>}
+        Matrícula del médico: <b className="text-slate-700">{analisis.medicoMatricula}</b>
       </p>
     )}
     <div className="grid grid-cols-2 gap-3">
@@ -154,7 +154,7 @@ export const ResultadoAnalisis = ({ analisis, acciones }) => {
       <p className="text-xs text-slate-500 mb-1">Patologías</p>
       {/* "key" identifica cada elemento de una lista para que React actualice solo lo que cambia. */}
       {parcial
-        ? <p className="text-violet-700 flex items-center gap-1.5"><Loader2 className="w-4 h-4 animate-spin" /> Leyendo el médico, las patologías y las indicaciones…</p>
+        ? <p className="text-violet-700 flex items-center gap-1.5"><Loader2 className="w-4 h-4 animate-spin" /> Leyendo las patologías y las indicaciones…</p>
         : analisis.patologias.length === 0
         ? <p className="text-slate-600">No menciona ninguna</p>
         : <div className="flex flex-wrap gap-1.5">{analisis.patologias.map(p => (

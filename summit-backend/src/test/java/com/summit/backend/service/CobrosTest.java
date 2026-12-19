@@ -12,6 +12,7 @@ import com.summit.backend.model.MetodoPago;
 import com.summit.backend.model.PagoHistorial;
 import com.summit.backend.model.Plan;
 import com.summit.backend.model.ReglasMembresia;
+import com.summit.backend.model.Rol;
 import com.summit.backend.model.TipoDescuento;
 import com.summit.backend.model.Usuario;
 import com.summit.backend.repository.PagoHistorialRepository;
@@ -255,5 +256,86 @@ class CobrosTest extends PruebaIntegracion {
     void unDebitoAutomaticoNoSeCargaAMano() {
         CobroRequestDTO pedido = cobro(socio(), plan(10000, null), 10000).toBuilder().metodoPago("DEBITO_AUTOMATICO").build();
         assertThatThrownBy(() -> pagos.registrarPago(pedido, null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ---- Alta con débito automático: Mercado Pago cobra el primer mes y la matrícula se cobra aparte ----
+
+    @Test
+    void laMatriculaSeCobraAparteSinExtenderLaMembresiaYNoVuelveACorresponder() {
+        matricula(5000, 30);
+        Usuario socio = socio();
+        Plan plan = plan(10000, null);
+        PagoService.MatriculaDTO antes = pagos.consultarMatricula(socio.getIdUsuario());
+        assertThat(antes.corresponde()).isTrue();
+        assertThat(antes.monto()).isEqualByComparingTo("5000");
+
+        PagoListadoDTO pago = pagos.registrarMatricula(cobro(socio, plan, 5000), "matricula-" + System.nanoTime(), null);
+        assertThat(pago.soloMatricula()).isTrue();
+        assertThat(pago.plan()).isEqualTo("Matrícula");
+        assertThat(pago.monto()).isEqualByComparingTo("5000");
+        assertThat(pago.matriculaMonto()).isEqualByComparingTo("5000");
+        assertThat(pago.estado()).isEqualTo("APROBADO");
+        // No extiende la membresía: la extiende el primer débito
+        assertThat(pago.venceMembresia()).isNull();
+        assertThat(vencimiento(socio)).isNull();
+        // Ya pagó la matrícula: ni la consulta ni el cobro común se la vuelven a pedir
+        assertThat(pagos.consultarMatricula(socio.getIdUsuario()).corresponde()).isFalse();
+        assertThat(pagos.presupuesto(cobro(socio, plan, 10000)).matriculaCorresponde()).isFalse();
+
+        // Entra el primer cobro de Mercado Pago: extiende la membresía, y la matrícula sigue sin corresponder
+        pagos.registrarCobroAutomatico(socio, plan, BigDecimal.valueOf(10000), "mp-" + System.nanoTime(), LocalDateTime.now());
+        assertThat(vencimiento(socio)).isEqualTo(hoy().plusDays(30));
+        assertThat(pagos.consultarMatricula(socio.getIdUsuario()).corresponde()).isFalse();
+    }
+
+    @Test
+    void laMatriculaAparteNoSeCobraDosVeces() {
+        matricula(5000, 30);
+        Usuario socio = socio();
+        Plan plan = plan(10000, null);
+        String clave = "matricula-" + System.nanoTime();
+        PagoListadoDTO primero = pagos.registrarMatricula(cobro(socio, plan, 5000), clave, null);
+        // El mismo intento repetido (se cortó la conexión): devuelve el mismo cobro
+        assertThat(pagos.registrarMatricula(cobro(socio, plan, 5000), clave, null).idPago()).isEqualTo(primero.idPago());
+        // Otro intento: ya no corresponde
+        assertThatThrownBy(() -> pagos.registrarMatricula(cobro(socio, plan, 5000), "otra-" + System.nanoTime(), null))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(pagos.historialPorSocio(socio.getIdUsuario())).hasSize(1);
+    }
+
+    @Test
+    void siLaMatriculaCambioOFueVerificableNoSeCobra() {
+        matricula(5000, 30);
+        Usuario socio = socio();
+        Plan plan = plan(10000, null);
+        assertThatThrownBy(() -> pagos.registrarMatricula(cobro(socio, plan, 4000), "m-" + System.nanoTime(), null))
+                .isInstanceOf(PagoService.TotalCambiadoException.class);
+        CobroRequestDTO aVerificar = cobro(socio, plan, 5000).toBuilder().metodoPago("TRANSFERENCIA").aVerificar(true).build();
+        assertThatThrownBy(() -> pagos.registrarMatricula(aVerificar, "m-" + System.nanoTime(), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(pagos.historialPorSocio(socio.getIdUsuario())).isEmpty();
+    }
+
+    @Test
+    void sinMatriculaQueCobrarNoSeRegistraNada() {
+        matricula(0, 30);
+        Usuario socio = socio();
+        assertThat(pagos.consultarMatricula(socio.getIdUsuario()).corresponde()).isFalse();
+        assertThatThrownBy(() -> pagos.registrarMatricula(cobro(socio, plan(10000, null), 0), "m-" + System.nanoTime(), null))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void anularLaMatriculaAparteNoTocaLaMembresia() {
+        matricula(5000, 30);
+        Usuario socio = socio();
+        Plan plan = plan(10000, null);
+        PagoListadoDTO matricula = pagos.registrarMatricula(cobro(socio, plan, 5000), "m-" + System.nanoTime(), null);
+        pagos.registrarCobroAutomatico(socio, plan, BigDecimal.valueOf(10000), "mp-" + System.nanoTime(), LocalDateTime.now());
+        assertThat(vencimiento(socio)).isEqualTo(hoy().plusDays(30));
+
+        PagoListadoDTO anulado = pagos.anularPago(matricula.idPago(), "Se cobró por error", usuario(Rol.ADMIN).getEmail());
+        assertThat(anulado.anulado()).isTrue();
+        assertThat(vencimiento(socio)).isEqualTo(hoy().plusDays(30));
     }
 }

@@ -876,6 +876,7 @@ public class FacturacionService {
                 .fechaPago(pago.getFechaPago())
                 .metodoPago(pago.getMetodoPago().name())
                 .plan(pago.getPlan().getNombrePlan())
+                .soloMatricula(pago.isSoloMatricula())
                 .precioLista(pago.getPrecioLista())
                 .descuentoNombre(pago.getDescuentoNombre())
                 .descuentoMonto(pago.getDescuentoMonto())

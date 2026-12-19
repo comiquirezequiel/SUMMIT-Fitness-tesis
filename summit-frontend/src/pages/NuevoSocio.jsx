@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  UserPlus, User, Phone, Wallet, Check, X, HeartPulse, Upload, CheckCircle2, XCircle, AlertTriangle, Camera, Trash2
+  UserPlus, User, Phone, Wallet, Check, X, HeartPulse, Upload, CheckCircle2, XCircle, AlertTriangle, Camera, Trash2, Info,
+  ScanFace
 } from 'lucide-react';
 import Campo, { inputClass, botonPrimario, botonSecundario } from '../components/Campo';
 import CapturaFoto from '../components/socios/CapturaFoto';
 import CobroModal from '../components/socios/CobroModal';
 import ComprobantePago from '../components/socios/ComprobantePago';
+import { SeccionIngresoFacial, VentanaAltaFacial, useDisponibilidadFacial } from '../components/socios/AltaFacial';
 import { subirFotoSocio } from '../services/fotos';
 import { useEstadoIa, BotonIa, ResultadoAnalisis, AvisoIaNoDisponible } from '../components/ia/AsistenteIa';
 import { apiFetch, ErrorDeRed } from '../services/api';
@@ -15,14 +17,19 @@ import { subirCertificado, validarArchivoApto, MAX_MB_APTO } from '../services/c
 import { analizarArchivo } from '../services/ia';
 import VistaCertificado from '../components/ia/VistaCertificado';
 import { formatFecha, formatMoneda, hoyIso, diasHasta } from '../utils/formato';
-import { GENEROS } from '../utils/constantes';
+import { GENEROS, ESTADOS_DEBITO } from '../utils/constantes';
 
-// El alta va en una sola pantalla. El cobro no: al registrar se abre la ventana de cobro con el socio ya guardado.
+// El alta va en una sola pantalla. El cobro no: al registrar se abre la ventana de cobro con el socio ya guardado. Si
+// firmó el consentimiento para el ingreso facial, antes del cobro se abre la ventana del alta facial (la cámara necesita
+// al socio ya guardado).
 const FORM_INICIAL = {
   nombreCompleto: '', dni: '', genero: '', telefono: '', observaciones: '',
   // aptoPendiente: el certificado queda para que lo revise un profesor (el socio entra igual)
   archivoApto: null, fechaEmisionApto: '', patologias: '', resumenIa: '', aptoPendiente: false,
   foto: null, // JPG cuadrado de CapturaFoto: se sube después de crear al socio
+  // altaFacial: firmó el consentimiento y se le hace el alta facial al registrarlo; fotoDeAltaFacial: sin foto sacada,
+  // la mejor captura del alta queda como su foto
+  altaFacial: false, fotoDeAltaFacial: true,
 };
 
 // Devuelve { campo: mensaje } con los errores del formulario
@@ -57,7 +64,7 @@ const NuevoSocio = () => {
   const [planes, setPlanes] = useState([]);
   const [enviando, setEnviando] = useState(false);
   const [errorEnvio, setErrorEnvio] = useState('');
-  const [resultado, setResultado] = useState(null); // { socio, cobro, apto, foto }: el socio ya quedó guardado
+  const [resultado, setResultado] = useState(null); // { socio, cobro, apto, foto, facial }: el socio ya quedó guardado
   const [cobrando, setCobrando] = useState(false); // la ventana de cobro abierta
   const [verResumen, setVerResumen] = useState(false); // la pantalla final (después de cerrar la ventana de cobro)
   // Asistente de IA: lee el certificado elegido y propone fecha, patologías y un resumen
@@ -69,6 +76,11 @@ const NuevoSocio = () => {
   const [errorIa, setErrorIa] = useState('');
   const [sacandoFoto, setSacandoFoto] = useState(false);
   const [urlFoto, setUrlFoto] = useState(null);
+  // Si el gimnasio usa el ingreso facial y la cámara puede hacer un alta (no se pregunta mientras la ventana de la foto
+  // tiene la cámara, ni con el socio ya registrado)
+  const [disponibilidadFacial, revisarCamara] = useDisponibilidadFacial(sacandoFoto || Boolean(resultado));
+  const conAltaFacial = form.altaFacial && Boolean(disponibilidadFacial?.habilitado);
+  const [altaFacial, setAltaFacial] = useState(null); // { usarComoFoto, antesDelCobro }: la ventana del alta facial abierta
 
   // Vista previa de la foto sacada (la dirección blob: se libera al cambiarla)
   useEffect(() => {
@@ -181,9 +193,11 @@ const NuevoSocio = () => {
         foto = await subirOpcional(() => subirFotoSocio(datosSocio.idSocio, form.foto));
       }
 
-      // 4. El cobro, en su ventana (si se cierra sin cobrar, queda registrado sin plan)
-      setResultado({ socio: datosSocio, cobro: null, apto, foto });
-      setCobrando(true);
+      // 4. El alta facial, si firmó el consentimiento: en su ventana, que al terminar abre la del cobro
+      // 5. El cobro, en su ventana (si se cierra sin cobrar, queda registrado sin plan)
+      setResultado({ socio: datosSocio, cobro: null, apto, foto, facial: null });
+      if (conAltaFacial) setAltaFacial({ usarComoFoto: !form.foto && form.fotoDeAltaFacial, antesDelCobro: true });
+      else setCobrando(true);
     } catch (err) {
       setErrorEnvio(err.message);
     } finally {
@@ -191,9 +205,25 @@ const NuevoSocio = () => {
     }
   };
 
+  // facial: { ok, mensaje, aviso, conFoto } o { ok: false, error }. Antes del cobro, sigue con el cobro
+  const terminarAltaFacial = (facial) => {
+    const antesDelCobro = altaFacial?.antesDelCobro;
+    setAltaFacial(null);
+    setResultado(r => ({ ...r, facial }));
+    if (antesDelCobro) setCobrando(true);
+  };
+
   const terminarCobro = (pago) => {
     setCobrando(false);
     if (pago) setResultado(r => ({ ...r, cobro: { ok: true, pago } }));
+    setVerResumen(true);
+  };
+
+  // Eligió débito automático: { debito (null si no llegó a crearse), matricula (el cobro de la matrícula, o null) }
+  const terminarDebito = ({ debito, matricula }) => {
+    setCobrando(false);
+    // Si la matrícula se cobró en un intento anterior (se cerró antes del QR), se conserva
+    setResultado(r => ({ ...r, debito, matricula: matricula || r.matricula }));
     setVerResumen(true);
   };
 
@@ -207,6 +237,12 @@ const NuevoSocio = () => {
     setVerResumen(false);
   };
 
+  const ventanaAltaFacial = altaFacial && resultado && (
+    <VentanaAltaFacial socio={resultado.socio} usarComoFoto={altaFacial.usarComoFoto}
+      camaraApagada={disponibilidadFacial?.camaraApagada} antesDelCobro={altaFacial.antesDelCobro}
+      onTerminar={terminarAltaFacial} />
+  );
+
   // El socio recién guardado, para cobrarle (el descuento se elige ahí)
   const ventanaCobro = cobrando && resultado && (
     <CobroModal socio={resultado.socio} planes={planes}
@@ -214,22 +250,34 @@ const NuevoSocio = () => {
       subtitulo={verResumen ? undefined : `${resultado.socio.nombreCompleto} ya quedó registrado. Elegí el plan que paga.`}
       textoCancelar={verResumen ? 'Cancelar' : 'Todavía no paga'}
       onClose={() => terminarCobro(null)}
-      onGuardado={terminarCobro} />
+      onGuardado={terminarCobro}
+      conDebito={!resultado.debito} onDebito={terminarDebito} />
   );
 
   // --- Pantalla final: qué se registró y qué falta ---
   if (resultado && verResumen) {
-    const Item = ({ ok, texto, detalle, accion }) => (
-      <li className={`flex items-start gap-3 p-3 rounded-lg ${ok ? 'bg-emerald-50' : 'bg-amber-50'}`}>
-        {ok ? <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" /> : <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />}
-        <div>
-          <p className={`font-semibold ${ok ? 'text-emerald-800' : 'text-amber-800'}`}>{texto}</p>
-          {detalle && <p className={`text-sm ${ok ? 'text-emerald-700' : 'text-amber-700'}`}>{detalle}</p>}
-          {accion && <div className="mt-2">{accion}</div>}
-        </div>
-      </li>
-    );
-    const { cobro, socio } = resultado;
+    // neutro: no falta nada, es una elección del socio (por ejemplo, no usar la cara para entrar)
+    const Item = ({ ok, neutro, texto, detalle, accion }) => {
+      const estilo = neutro
+        ? { fondo: 'bg-slate-50', icono: <Info className="w-5 h-5 text-slate-500 shrink-0" />, titulo: 'text-slate-700', texto: 'text-slate-500' }
+        : ok
+          ? { fondo: 'bg-emerald-50', icono: <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />, titulo: 'text-emerald-800', texto: 'text-emerald-700' }
+          : { fondo: 'bg-amber-50', icono: <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />, titulo: 'text-amber-800', texto: 'text-amber-700' };
+      return (
+        <li className={`flex items-start gap-3 p-3 rounded-lg ${estilo.fondo}`}>
+          {estilo.icono}
+          <div>
+            <p className={`font-semibold ${estilo.titulo}`}>{texto}</p>
+            {detalle && <p className={`text-sm ${estilo.texto}`}>{detalle}</p>}
+            {accion && <div className="mt-2">{accion}</div>}
+          </div>
+        </li>
+      );
+    };
+    const { cobro, socio, facial, debito, matricula } = resultado;
+    const reintentarAltaFacial = () => setAltaFacial({
+      usarComoFoto: !resultado.foto?.ok && form.fotoDeAltaFacial, antesDelCobro: false,
+    });
     const aVerificar = cobro?.ok && cobro.pago.estado === 'PENDIENTE';
     return (
       <div className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-xl shadow-xs p-5 space-y-4">
@@ -242,7 +290,18 @@ const NuevoSocio = () => {
         </div>
         <ul className="space-y-2">
           <Item ok texto="Datos del socio guardados" detalle={socio.telefono ? `Teléfono ${socio.telefono}` : 'Sin teléfono'} />
-          {cobro?.ok
+          {debito && (
+            <Item ok={debito.estado === 'ACTIVO'}
+                  texto={`Débito automático: ${ESTADOS_DEBITO[debito.estado]?.texto.toLowerCase() || debito.estado}`}
+                  detalle={debito.estado === 'ACTIVO'
+                    ? `${debito.plan} · ${formatMoneda(debito.monto)} por mes. Mercado Pago ya cobró el primer mes.`
+                    : `${debito.plan} · ${formatMoneda(debito.monto)} por mes. Cuando autorice con el QR, Mercado Pago le cobra el primer mes y la membresía empieza con ese cobro. El QR y el estado están en su ficha.`} />
+          )}
+          {matricula && (
+            <Item ok texto={`Matrícula cobrada: ${formatMoneda(matricula.monto)}`}
+                  detalle="Aparte del débito automático, que cobra solo el plan." />
+          )}
+          {debito ? null : cobro?.ok
             ? <Item ok={!aVerificar}
                     texto={`${aVerificar ? 'Cobro a verificar' : 'Cobro registrado'}: ${cobro.pago.plan}`}
                     detalle={aVerificar
@@ -263,12 +322,35 @@ const NuevoSocio = () => {
             ? <Item ok={resultado.foto.ok}
                     texto={resultado.foto.ok ? 'Foto guardada' : 'La foto no se guardó'}
                     detalle={resultado.foto.ok ? 'Recepción la va a ver en cada ingreso.' : `${resultado.foto.error}. Podés sacarla desde la ficha del socio.`} />
-            : <Item ok={false} texto="Sin foto" detalle="Sacala desde la ficha del socio: recepción la ve en cada ingreso." />}
+            : facial?.conFoto
+              ? <Item ok texto="Foto guardada" detalle="Es la mejor captura del alta facial. Recepción la va a ver en cada ingreso." />
+              : <Item ok={false} texto="Sin foto" detalle="Sacala desde la ficha del socio: recepción la ve en cada ingreso." />}
+          {facial?.ok && (
+            <Item ok={!facial.aviso} texto={facial.aviso ? 'Ingreso facial listo: revisalo' : 'Ingreso facial listo'}
+                  detalle={facial.aviso || 'Entra mirando la cámara de recepción. El DNI le sigue sirviendo.'} />
+          )}
+          {facial && !facial.ok && (
+            <Item ok={false} texto="El alta facial no se hizo"
+                  detalle={`${facial.error.replace(/\.?\s*$/, '')}. Mientras tanto entra con el DNI.`}
+                  accion={<button type="button" onClick={reintentarAltaFacial} className={`${botonSecundario} inline-flex`}>
+                    <ScanFace className="w-4 h-4" /> Hacer el alta facial
+                  </button>} />
+          )}
+          {!facial && disponibilidadFacial?.habilitado && (
+            <Item neutro texto="Sin ingreso facial"
+                  detalle="Entra con el DNI. Si firma el consentimiento, el alta facial se hace desde la ficha del socio." />
+          )}
         </ul>
         {cobro?.ok && (
           <div className="space-y-2">
             <h2 className="text-sm font-bold text-slate-700">Comprobante para el socio</h2>
             <ComprobantePago pago={cobro.pago} />
+          </div>
+        )}
+        {matricula && (
+          <div className="space-y-2">
+            <h2 className="text-sm font-bold text-slate-700">Comprobante de la matrícula</h2>
+            <ComprobantePago pago={matricula} />
           </div>
         )}
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
@@ -281,6 +363,7 @@ const NuevoSocio = () => {
           </button>
         </div>
         {ventanaCobro}
+        {ventanaAltaFacial}
       </div>
     );
   }
@@ -293,7 +376,11 @@ const NuevoSocio = () => {
           <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-acento-600" /> Nuevo Socio
           </h1>
-          <p className="text-sm text-slate-500">Completá los datos y registralo: el cobro se hace en el paso siguiente</p>
+          <p className="text-sm text-slate-500">
+            {conAltaFacial
+              ? 'Completá los datos y registralo: después siguen el alta facial y el cobro'
+              : 'Completá los datos y registralo: el cobro se hace en el paso siguiente'}
+          </p>
         </div>
         <button
           onClick={() => navigate('/socios')}
@@ -319,6 +406,9 @@ const NuevoSocio = () => {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-slate-700">Foto <span className="font-normal text-slate-500">(opcional)</span></p>
+                {!form.foto && conAltaFacial && form.fotoDeAltaFacial && (
+                  <p className="text-xs text-slate-500 mt-0.5">Si no sacás una, queda la mejor captura del alta facial.</p>
+                )}
                 <div className="flex gap-2 mt-2">
                   <button type="button" onClick={() => setSacandoFoto(true)}
                     className="px-3 py-1.5 text-xs font-semibold text-acento-600 bg-white border border-acento-200 rounded-lg hover:bg-acento-50 flex items-center gap-1.5">
@@ -368,64 +458,72 @@ const NuevoSocio = () => {
             </div>
           </section>
 
-          {/* Apto médico */}
-          <section className="space-y-3">
-            <h2 className="text-base font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <HeartPulse className="w-5 h-5 text-acento-500" /> Certificado Médico (Apto Físico)
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <Campo label={`Archivo (PDF o imagen, máx. ${MAX_MB_APTO} MB)`} error={errores.archivoApto} className="md:col-span-2">
-                <label className="flex items-center gap-3 px-3 py-1.5 border border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
-                  <Upload className="w-4 h-4 text-slate-400" />
-                  <span className="text-sm text-slate-600 truncate">
-                    {form.archivoApto ? form.archivoApto.name : 'Seleccionar archivo...'}
-                  </span>
-                  <input type="file" accept=".pdf,image/jpeg,image/png,image/webp" className="hidden"
-                    onChange={e => elegirArchivoApto(e.target.files[0] || null)} />
-                </label>
-              </Campo>
-              {form.archivoApto && (
-                <div className="md:col-span-2 space-y-2">
-                  <BotonIa estado={estadoIa} leeCertificados cargando={analizandoIa} onClick={leerCertificadoConIa}>
-                    Leer el certificado con IA
-                  </BotonIa>
-                  <AvisoIaNoDisponible estado={estadoIa} leeCertificados />
-                  {errorIa && <p className="text-sm text-rose-700">{errorIa}</p>}
-                  {/* La lectura al lado del certificado original, para compararlos antes de usar los datos
-                      (en pantallas angostas, el certificado queda arriba de la lectura) */}
-                  {analisisIa && (
-                    <div className="grid gap-3 items-start">
-                      <VistaCertificado archivo={form.archivoApto} />
-                      <ResultadoAnalisis analisis={analisisIa} acciones={<>
-                        <button type="button" onClick={() => setAnalisisIa(null)} className={botonSecundario}>Descartar</button>
-                        <button type="button" onClick={usarAnalisisIa} className={botonPrimario}>Usar estos datos</button>
-                      </>} />
-                    </div>
-                  )}
-                  {form.resumenIa && !analisisIa && (
-                    <p className="text-xs text-violet-700">Se va a guardar el resumen de la IA junto con el certificado: {form.resumenIa}</p>
-                  )}
-                </div>
-              )}
-              {form.archivoApto && (
-                <>
-                  <Campo label="Fecha de emisión" required error={errores.fechaEmisionApto}>
-                    <input type="date" value={form.fechaEmisionApto} max={hoyIso()}
-                      onChange={e => update('fechaEmisionApto', e.target.value)} className={inputClass} />
-                  </Campo>
-                  <Campo label="Patologías e indicaciones" ayuda="Separadas por coma">
-                    <input type="text" value={form.patologias} placeholder="Ninguna"
-                      onChange={e => update('patologias', e.target.value)} className={inputClass} />
-                  </Campo>
-                  <label className="md:col-span-2 flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
-                    <input type="checkbox" checked={form.aptoPendiente} className="mt-0.5"
-                      onChange={e => update('aptoPendiente', e.target.checked)} />
-                    <span>Dejarlo pendiente para que lo revise un profesor</span>
+          <div className="space-y-6">
+            {/* Apto médico */}
+            <section className="space-y-3">
+              <h2 className="text-base font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
+                <HeartPulse className="w-5 h-5 text-acento-500" /> Certificado Médico (Apto Físico)
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Campo label={`Archivo (PDF o imagen, máx. ${MAX_MB_APTO} MB)`} error={errores.archivoApto} className="md:col-span-2">
+                  <label className="flex items-center gap-3 px-3 py-1.5 border border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
+                    <Upload className="w-4 h-4 text-slate-400" />
+                    <span className="text-sm text-slate-600 truncate">
+                      {form.archivoApto ? form.archivoApto.name : 'Seleccionar archivo...'}
+                    </span>
+                    <input type="file" accept=".pdf,image/jpeg,image/png,image/webp" className="hidden"
+                      onChange={e => elegirArchivoApto(e.target.files[0] || null)} />
                   </label>
-                </>
-              )}
-            </div>
-          </section>
+                </Campo>
+                {form.archivoApto && (
+                  <div className="md:col-span-2 space-y-2">
+                    <BotonIa estado={estadoIa} leeCertificados cargando={analizandoIa} onClick={leerCertificadoConIa}>
+                      Leer el certificado con IA
+                    </BotonIa>
+                    <AvisoIaNoDisponible estado={estadoIa} leeCertificados />
+                    {errorIa && <p className="text-sm text-rose-700">{errorIa}</p>}
+                    {/* La lectura al lado del certificado original, para compararlos antes de usar los datos
+                        (en pantallas angostas, el certificado queda arriba de la lectura) */}
+                    {analisisIa && (
+                      <div className="grid gap-3 items-start">
+                        <VistaCertificado archivo={form.archivoApto} />
+                        <ResultadoAnalisis analisis={analisisIa} acciones={<>
+                          <button type="button" onClick={() => setAnalisisIa(null)} className={botonSecundario}>Descartar</button>
+                          <button type="button" onClick={usarAnalisisIa} className={botonPrimario}>Usar estos datos</button>
+                        </>} />
+                      </div>
+                    )}
+                    {form.resumenIa && !analisisIa && (
+                      <p className="text-xs text-violet-700">Se va a guardar el resumen de la IA junto con el certificado: {form.resumenIa}</p>
+                    )}
+                  </div>
+                )}
+                {form.archivoApto && (
+                  <>
+                    <Campo label="Fecha de emisión" required error={errores.fechaEmisionApto}>
+                      <input type="date" value={form.fechaEmisionApto} max={hoyIso()}
+                        onChange={e => update('fechaEmisionApto', e.target.value)} className={inputClass} />
+                    </Campo>
+                    <Campo label="Patologías e indicaciones" ayuda="Separadas por coma">
+                      <input type="text" value={form.patologias} placeholder="Ninguna"
+                        onChange={e => update('patologias', e.target.value)} className={inputClass} />
+                    </Campo>
+                    <label className="md:col-span-2 flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={form.aptoPendiente} className="mt-0.5"
+                        onChange={e => update('aptoPendiente', e.target.checked)} />
+                      <span>Dejarlo pendiente para que lo revise un profesor</span>
+                    </label>
+                  </>
+                )}
+              </div>
+            </section>
+
+            {/* Ingreso facial (opcional, con consentimiento): el alta se hace al registrarlo */}
+            <SeccionIngresoFacial disponibilidad={disponibilidadFacial} onRevisar={revisarCamara}
+              activo={form.altaFacial} onActivo={(v) => update('altaFacial', v)}
+              usarComoFoto={form.fotoDeAltaFacial} onUsarComoFoto={(v) => update('fotoDeAltaFacial', v)}
+              tieneFoto={Boolean(form.foto)} />
+          </div>
         </div>
 
         {errorEnvio && (
@@ -438,10 +536,11 @@ const NuevoSocio = () => {
           <button type="submit" disabled={enviando || Boolean(resultado)}
             className="flex items-center gap-2 px-4 py-1.5 bg-exito hover:bg-exito-oscuro disabled:bg-emerald-300 text-white rounded-lg text-sm font-semibold transition-colors shadow-xs">
             <Check className="w-4 h-4" />
-            {enviando ? 'Registrando...' : 'Registrar y pasar al cobro'}
+            {enviando ? 'Registrando...' : conAltaFacial ? 'Registrar y hacer el alta facial' : 'Registrar y pasar al cobro'}
           </button>
         </div>
       </form>
+      {ventanaAltaFacial}
       {ventanaCobro}
     </div>
   );

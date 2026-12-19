@@ -480,3 +480,13 @@ El reporte de descuentos por empleado está en `GET /api/metricas/descuentos` (s
 #### Reporte de descuentos ([`ReporteDescuentosService`](../../summit-backend/src/main/java/com/summit/backend/service/ReporteDescuentosService.java), `GET /api/metricas/descuentos`, solo ADMIN)
 - `reporte(desde, hasta)`: cobros con descuento del período, total descontado, el detalle **por empleado** (quién hizo cuántos descuentos y por cuánto) y los descuentos especiales uno por uno (los más recientes).
 
+#### Alta con débito automático y matrícula aparte (15/12/2026)
+Al dar de alta un socio, la ventana de cobro ofrece pagar con **débito automático** en lugar de cobrar en el momento. Mercado Pago cobra el **primer mes** cuando el socio autoriza (la suscripción no lleva fecha de inicio) y la membresía empieza con ese cobro, como cualquier cobro automático. Mercado Pago no cobra la matrícula: si corresponde, recepción la cobra **aparte** antes de crear el QR (o la bonifica).
+- **Migración `V13__cobro_de_solo_matricula.sql`**: columna `pago_historial.solo_matricula` (`bit`, por defecto 0). En `PagoHistorial` es `soloMatricula`; `PagoListadoDTO` y `ComprobanteFiscalDTO` la informan.
+- **`PagoService.consultarMatricula(idSocio)`** → `MatriculaDTO(corresponde, motivo, monto)`, con la misma regla de `matricula(socio)` (primera inscripción o reinscripción después de `matriculaReinscripcionDias` sin cuota).
+- **`PagoService.registrarMatricula(pedido, clave, email)`**: bloquea al socio, es idempotente por la clave (como `registrarPago`), rechaza `DEBITO_AUTOMATICO` y "a verificar", controla que la matrícula siga correspondiendo (si no, `IllegalStateException`) y que su monto sea el que vio recepción (si no, `TotalCambiadoException` → `409`). Guarda un pago `APROBADO` con `montoAbonado = matriculaMonto`, `soloMatricula = true`, la hora del candado de la caja y **sin `venceMembresia`**: no extiende la membresía. Encola su factura, de un solo renglón ("Matrícula de inscripción").
+- **`matricula(socio)`** deja de corresponder si ya hay una matrícula aparte aprobada y no anulada después del último vencimiento: el primer cobro de Mercado Pago no la vuelve a pedir y no se cobra dos veces.
+- **`anularPago`**: anular una matrícula aparte no le quita días a la membresía.
+- **Métricas**: en el desglose por plan (`aprobadosEntre`) la matrícula aparte cuenta como "Matrícula", no como el plan.
+- **Endpoints** (`PagoController`, ADMIN y RECEPCION): `GET /api/pagos/matricula/{idSocio}` y `POST /api/pagos/matricula` (con `Idempotency-Key`, `201`).
+- **`GET /api/auth/funciones`** suma `debitoAutomatico` (`MercadoPagoClient.habilitado()`): sin credencial, el panel no ofrece el débito en el alta.

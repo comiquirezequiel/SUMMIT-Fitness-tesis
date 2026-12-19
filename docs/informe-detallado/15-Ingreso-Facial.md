@@ -10,7 +10,7 @@ Todo corre en la PC de recepción, sin internet y sin placa de video. La cámara
 
 ### Flujo Integral Backend + Frontend
 
-1. **Alta facial (con consentimiento).** Desde la ficha del socio (*Membresía > Ingreso facial*) o, para un profesor, desde *Gestión de personal > Equipo* (solo el administrador), el panel pide el alta con `POST /api/facial/socios/{id}/alta`. Sin el tilde de consentimiento por escrito no empieza. El backend crea un **pedido** en memoria (`PedidosCamara`); el programa de la cámara lo toma (`GET /api/facial/dispositivo/pedido`), saca 5 capturas de frente parejas entre sí y devuelve los vectores (`POST /dispositivo/pedidos/{id}/alta`). El backend los cifra y los guarda (`plantillas_faciales`, tipo `ALTA`) y registra el consentimiento (`consentimientos_biometricos`). Si la cara se parece a la de otra persona ya enrolada, el resultado lleva un aviso.
+1. **Alta facial (con consentimiento).** Al registrar un socio nuevo (*Nuevo socio*, sección "Ingreso facial": se hace apenas el socio queda guardado, antes del cobro), desde la ficha del socio (*Membresía > Ingreso facial*) o, para un profesor, desde *Gestión de personal > Equipo* (solo el administrador), el panel pide el alta con `POST /api/facial/socios/{id}/alta`. Sin el tilde de consentimiento por escrito no empieza. El backend crea un **pedido** en memoria (`PedidosCamara`); el programa de la cámara lo toma (`GET /api/facial/dispositivo/pedido`), saca 5 capturas de frente parejas entre sí y devuelve los vectores (`POST /dispositivo/pedidos/{id}/alta`). El backend los cifra y los guarda (`plantillas_faciales`, tipo `ALTA`) y registra el consentimiento (`consentimientos_biometricos`). Si la cara se parece a la de otra persona ya enrolada, el resultado lleva un aviso.
 2. **Reconocimiento.** El programa de la cámara carga los vectores de todos (`GET /dispositivo/plantillas`, descifrados), mira la cámara, encuentra la cara (YuNet), la convierte en 384 números (SFace + Intel face-reidentification-retail-0095) y la compara con todos. Cuando está seguro avisa `POST /dispositivo/ingreso` con el id y la nota.
 3. **Reglas y registro.** `ReconocimientoFacialService.ingreso` llama a `AsistenciaService.verificarAccesoFacial`: a un socio le aplica las reglas de siempre (cuenta, congelamiento, cuota, días del plan, apto médico) y registra el intento en `logs_asistencia` con `metodo = FACIAL` y el puntaje; a un profesor le marca la entrada o la salida (`AsistenciaPersonalService.ficharPorCamara`). Si la lectura fue clara, la guarda como **reciente** (se guardan las últimas 5).
 4. **Ficha en recepción.** El backend publica el evento después de guardar (`EventosFaciales`, `AvisosIngreso`): el panel, que tiene una consulta abierta (`GET /api/facial/eventos?espera=…`), muestra la ficha al instante con el botón **"No es esta persona: anular"**, y la barra superior muestra el aviso del ingreso.
@@ -72,7 +72,7 @@ Estado en memoria de la cámara y cola de eventos para el panel.
 
 ### 2.7. [`PedidosCamara.java`](../../summit-backend/src/main/java/com/summit/backend/service/facial/PedidosCamara.java)
 
-Pedidos del panel a la cámara, de a uno (hoy, el alta facial). Guarda quién lo pidió, si la mejor captura queda como foto del socio, el progreso ("Captura 3 de 5") y el resultado con su aviso. Vence si la cámara no lo toma o no lo termina a tiempo.
+Pedidos del panel a la cámara, de a uno (hoy, el alta facial). Guarda quién lo pidió, si la mejor captura queda como foto del socio, el progreso ("Captura 3 de 5") y el resultado con su aviso y `conFoto` (si la foto efectivamente se guardó: el panel lo usa para refrescar la foto y para la pantalla final de *Nuevo socio*). Vence si la cámara no lo toma o no lo termina a tiempo.
 
 ### 2.8. [`ArranqueCamara.java`](../../summit-backend/src/main/java/com/summit/backend/service/facial/ArranqueCamara.java)
 
@@ -86,6 +86,7 @@ El centro del módulo.
 - `ingreso(idUsuario, puntaje, vectorReciente)`: sin una transacción que lo abarque todo, a propósito. Aplica las reglas (`verificarAccesoFacial`), guarda la lectura en su propia transacción (si falla, el ingreso igual queda), y recién con todo guardado publica el evento y el aviso. Devuelve la ficha, si la lectura se guardó y la versión de la galería **antes y después**: la cámara adopta la nueva solo si tenía la de antes (si no, recarga). Un profesor que vuelve a pasar enseguida no genera registro ni aviso.
 - `pedirAlta(id, consentimiento, usarComoFoto, emailQuien)` y `completarAlta(idPedido, vectores, foto, parecidos)`: el alta desde el panel. Valida el rol (socio o profesor; de un profesor solo el ADMIN, `AccessDeniedException` si no), reemplaza todos los vectores de la persona, registra el consentimiento con quién lo hizo y, si se pidió, guarda la foto. Con la cámara apagada también anda: el programa la prende solo para el alta.
 - `enrolar(dni, vectores, consentimiento)`: el alta desde la PC de la cámara (`enrolar.py`), solo socios.
+- `disponibilidad()`: si el ingreso facial está prendido y se le puede pedir un alta a la cámara ahora, o por qué no, sin ninguna persona (lo pregunta *Nuevo socio* antes de que el socio exista). `estadoSocio` usa lo mismo.
 - `estadoSocio(id)`: lo que muestra la ficha (enrolado, capturas, lecturas, consentimiento y quién lo registró, alta del reconocedor anterior, capturas renovadas y la última renovación, y si se le puede pedir el alta a la cámara o por qué no).
 - `borrarDatosFaciales(id, emailQuien)`: borra los vectores y deja el consentimiento como retirado. Lo llaman también la baja del socio y la desactivación del profesor.
 - `prestarCamara`, `devolverCamara`, `encenderCamara`: el botón de la cámara y la foto del socio.
@@ -127,6 +128,7 @@ Identifica al programa de la cámara en `/api/facial/dispositivo/**` por el enca
 | GET | `/eventos?desde=&espera=` | Fichas de la cámara (consulta abierta) |
 | POST | `/camara` | Prender o apagar la cámara |
 | POST / DELETE | `/camara/prestamo` | Tomar o devolver la cámara para la foto del socio |
+| GET | `/disponibilidad` | Si se puede hacer un alta ahora (para *Nuevo socio*, sin persona todavía) |
 | GET | `/socios/{id}` | Estado del ingreso facial de la persona |
 | POST | `/socios/{id}/alta` | Pedir el alta (consentimiento obligatorio) |
 | GET / DELETE | `/pedidos/{id}` | Seguir o cancelar el alta |
@@ -147,7 +149,7 @@ Identifica al programa de la cámara en `/api/facial/dispositivo/**` por el enca
 
 ### 3.1. [`services/facial.js`](../../summit-frontend/src/services/facial.js)
 
-Llamadas a `/api/facial`: `estadoFacialSocio`, `pedirAltaFacial`, `borrarDatosFaciales`, `estadoCamara`, `encenderCamara`, `prestarCamara`/`devolverCamara`, ayudas como `camaraPrendida`, `camaraLibre` y `pedidoTerminado`, y dos hooks: `useEventosFaciales` (sigue los eventos de la cámara con una consulta abierta, `consultarSinParar` de `services/api.js`, que se pausa con la pestaña oculta para no ocupar las conexiones del navegador) y `usePedidoCamara` (sigue el avance de un alta).
+Llamadas a `/api/facial`: `estadoFacialSocio`, `disponibilidadFacial`, `pedirAltaFacial`, `cancelarPedidoCamara`, `borrarDatosFaciales`, `estadoCamara`, `encenderCamara`, `prestarCamara`/`devolverCamara`, ayudas como `camaraPrendida`, `camaraLibre` y `pedidoTerminado`, y dos hooks: `useEventosFaciales` (sigue los eventos de la cámara con una consulta abierta, `consultarSinParar` de `services/api.js`, que se pausa con la pestaña oculta para no ocupar las conexiones del navegador) y `usePedidoCamara` (sigue el avance de un alta).
 
 ### 3.2. [`ControlAcceso.jsx`](../../summit-frontend/src/components/ControlAcceso.jsx)
 
@@ -155,7 +157,16 @@ Cuando llega un evento de la cámara muestra la misma ficha que con el DNI (con 
 
 ### 3.3. [`IngresoFacialSocio.jsx`](../../summit-frontend/src/components/socios/IngresoFacialSocio.jsx)
 
-El bloque "Ingreso facial" de la ficha del socio (y, con la prop `profesor`, del profesor en el equipo): estado (capturas, lecturas, consentimiento y quién lo registró, capturas renovadas), formulario del alta con el tilde de consentimiento y "usar como foto del socio" (no para profesores), progreso del alta, aviso de parecido con otra persona y "Borrar datos faciales".
+El bloque "Ingreso facial" de la ficha del socio (y, con la prop `profesor`, del profesor en el equipo): estado (capturas, lecturas, consentimiento y quién lo registró, capturas renovadas), formulario del alta con el tilde de consentimiento y "usar como foto del socio" (no para profesores), progreso del alta, aviso de parecido con otra persona y "Borrar datos faciales". El tilde y el progreso son las piezas compartidas de `AltaFacial.jsx`.
+
+### 3.3.1. [`AltaFacial.jsx`](../../summit-frontend/src/components/socios/AltaFacial.jsx) (desde el 15/12)
+
+El alta facial dentro de *Nuevo socio* y las piezas que comparte con la ficha:
+
+- `ConsentimientoFacial` (el tilde con el texto de la Ley 25.326) y `ProgresoAltaFacial` (mensaje de la cámara y una barrita por captura).
+- `useDisponibilidadFacial(pausada)`: pregunta `GET /api/facial/disponibilidad` al abrir la pantalla y, si no hay cámara, cada 10 segundos (o con "Revisar"). No pregunta mientras la ventana de la foto tiene la cámara prestada.
+- `SeccionIngresoFacial`: la sección "Ingreso facial (opcional)" del formulario. Si el ingreso facial está apagado en el gimnasio no se muestra; sin cámara, muestra el motivo y no deja tildar el consentimiento. Con el tilde, ofrece usar la mejor captura como foto (si no se sacó una).
+- `VentanaAltaFacial`: se abre apenas el socio queda guardado y pide el alta sola (el consentimiento ya se tildó). Muestra el progreso; si sale bien se cierra y sigue al cobro; si la cara se parece a la de otra persona enrolada, lo muestra antes de seguir (puede ser alguien que ya tenía cuenta). Si falla o se cancela: "Reintentar" o "Seguir sin ingreso facial". Cerrarla cancela el pedido a la cámara; el socio ya quedó registrado y entra con el DNI.
 
 ### 3.4. [`AvisoIngresos.jsx`](../../summit-frontend/src/components/AvisoIngresos.jsx)
 
@@ -164,6 +175,7 @@ Reemplaza a la campanita de la barra superior: un aviso verde (puede pasar) o ro
 ### 3.5. Otros puntos del panel
 
 - [`CapturaFoto.jsx`](../../summit-frontend/src/components/socios/CapturaFoto.jsx): para sacar la foto del socio le pide prestada la cámara al programa y la usa en vivo en el navegador.
+- [`NuevoSocio.jsx`](../../summit-frontend/src/pages/NuevoSocio.jsx): la sección "Ingreso facial" del formulario y, al registrar, la ventana del alta antes del cobro; la pantalla final dice si quedó listo, si no se hizo (con "Hacer el alta facial" para reintentarlo ahí) o si el socio no lo eligió (capítulo 03B).
 - [`AjustesEquipo.jsx`](../../summit-frontend/src/pages/AjustesEquipo.jsx): botón de la cara para el alta facial de un profesor (solo ADMIN); al desactivar a alguien avisa que se borran sus datos faciales.
 - [`Dashboard.jsx`](../../summit-frontend/src/pages/Dashboard.jsx): la actividad en vivo muestra con un ícono cómo entró cada uno (la cara o la tarjeta del DNI) y el botón ↶ para anular.
 
@@ -194,7 +206,7 @@ Python 3.12, OpenCV 5.1, NumPy y un OpenVINO recortado (69 MB) para el modelo de
 
 ## 5. Instalación y Operación
 
-- [`instalacion/instalar-facial.ps1`](../../instalacion/instalar-facial.ps1): copia `summit-facial` a `C:\SUMMIT\facial`, arma su entorno de Python con versiones fijas, baja y verifica los modelos, genera `FACIAL_TOKEN` y `FACIAL_CLAVE`, escribe `config.local.json` con permisos solo para administradores y recepción, y registra la tarea **"SUMMIT - Camara"** que abre el programa al iniciar sesión en recepción (y lo reabre si se cierra). Le da al servicio del backend permiso para correr esa tarea.
+- [`instalacion/windows/instalar-facial.ps1`](../../instalacion/windows/instalar-facial.ps1): copia `summit-facial` a `C:\SUMMIT\facial`, arma su entorno de Python con versiones fijas, baja y verifica los modelos, genera `FACIAL_TOKEN` y `FACIAL_CLAVE`, escribe `config.local.json` con permisos solo para administradores y recepción, y registra la tarea **"SUMMIT - Camara"** que abre el programa al iniciar sesión en recepción (y lo reabre si se cierra). Le da al servicio del backend permiso para correr esa tarea.
 - La `FACIAL_CLAVE` va dentro de la copia de seguridad cifrada (sin ella los vectores no se pueden leer) y `restaurar-copia.ps1` la repone. `doctor.ps1` y `actualizar.ps1` revisan y actualizan el ingreso facial.
 - Pruebas: 99 del programa de la cámara (`summit-facial/tests`, incluido `test_registro.py`) y, en el backend, `IngresoFacialTest`, `IngresoFacialProfesoresTest`, `RenovacionAltaTest`, `AnularIngresoTest`, `PedidosCamaraTest`, `AvisosYBotonCamaraTest`, `ConsultaAbiertaTest`, `ArranqueCamaraTest`, `LimiteDePedidosFacialTest` y `DispositivoDesdeEstaPcTest`.
 

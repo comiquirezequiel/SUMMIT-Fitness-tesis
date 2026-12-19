@@ -102,9 +102,31 @@ export const camaraLibre = (camara) => !camara?.conectada || camara.fase === 'AP
 export const estadoFacialSocio = (idSocio) =>
   pedirJson(`/facial/socios/${idSocio}`, {}, 'No se pudo leer el ingreso facial del socio');
 
+/**
+ * Si se puede hacer un alta facial ahora, antes de que la persona exista (la pantalla "Nuevo socio"): { habilitado,
+ * camaraDisponible, camaraApagada, motivoSinCamara }, con el mismo sentido que en estadoFacialSocio. null si no se pudo
+ * preguntar.
+ */
+export const disponibilidadFacial = async () => {
+  try {
+    const res = await apiFetch('/facial/disponibilidad', { tiempoMaximo: 5000 });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Le deja a la cámara el pedido del alta. Devuelve el pedido para seguirlo con usePedidoCamara; al terminar bien trae
+ * resultado, aviso (la cara se parece a la de otra persona enrolada) y conFoto (la mejor captura quedó como foto).
+ */
 export const pedirAltaFacial = (idSocio, consentimiento, usarComoFoto) =>
   pedirJson(`/facial/socios/${idSocio}/alta`, conJson('POST', { consentimiento, usarComoFoto }),
     'No se pudo empezar el alta facial');
+
+/** Cancela un pedido a la cámara (la cámara vuelve a reconocer). No falla: si ya terminó, no pasa nada. */
+export const cancelarPedidoCamara = (id) =>
+  apiFetch(`/facial/pedidos/${id}`, { method: 'DELETE' }).catch(() => {});
 
 export const borrarDatosFaciales = (idSocio) =>
   pedirJson(`/facial/socios/${idSocio}`, { method: 'DELETE' }, 'No se pudieron borrar los datos faciales');
@@ -126,7 +148,7 @@ export const usePedidoCamara = (alTerminar) => {
 
   useEffect(() => () => {
     clearTimeout(reloj.current);
-    if (activo.current) apiFetch(`/facial/pedidos/${activo.current}`, { method: 'DELETE' }).catch(() => {});
+    if (activo.current) cancelarPedidoCamara(activo.current);
   }, []);
 
   const terminar = (p) => {
@@ -159,7 +181,7 @@ export const usePedidoCamara = (alTerminar) => {
     const id = activo.current;
     activo.current = null;
     setPedido(null);
-    if (id) await apiFetch(`/facial/pedidos/${id}`, { method: 'DELETE' }).catch(() => {});
+    if (id) await cancelarPedidoCamara(id);
   };
 
   const limpiar = () => {

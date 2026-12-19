@@ -84,12 +84,14 @@ const ComprobantePdf = ({ pago, numero, gimnasio, logoUrl }) => {
         </View>
 
         <View style={s.tabla}>
-          <Fila concepto={`Plan ${textoPdf(pago.plan)}`} importe={formatMoneda(conDetalle ? pago.precioLista : pago.monto)} />
+          {pago.soloMatricula
+            ? <Fila concepto="Matrícula de inscripción" importe={formatMoneda(pago.monto)} />
+            : <Fila concepto={`Plan ${textoPdf(pago.plan)}`} importe={formatMoneda(conDetalle ? pago.precioLista : pago.monto)} />}
           {pago.descuentoNombre && (
             <Fila concepto="Descuento" detalle={textoPdf(pago.descuentoNombre)}
               importe={`− ${formatMoneda(pago.descuentoMonto)}`} estiloImporte={s.descuento} />
           )}
-          {matricula !== null && (
+          {matricula !== null && !pago.soloMatricula && (
             <Fila concepto="Matrícula de inscripción" importe={matricula > 0 ? formatMoneda(matricula) : 'Bonificada'} />
           )}
           <View style={s.total} wrap={false}>

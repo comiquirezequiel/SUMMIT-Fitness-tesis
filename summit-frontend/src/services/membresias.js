@@ -26,6 +26,13 @@ export const claveDeCobro = () =>
 // clave: la del intento (claveDeCobro), la misma en cada reintento del mismo cobro
 export const registrarCobro = (pedido, clave) =>
   pedir('/pagos', { ...json('POST', pedido), headers: { 'Idempotency-Key': clave } }, 'No se pudo registrar el cobro');
+// Alta con débito automático: Mercado Pago cobra el primer mes sin la matrícula, que se cobra aparte en recepción.
+// { corresponde, motivo, monto }
+export const consultarMatricula = (idSocio) => pedir(`/pagos/matricula/${idSocio}`, {}, 'No se pudo consultar la matrícula');
+// Mismo pedido que el cobro (idUsuario, idPlan del débito, metodoPago, comprobante, totalMostrado = la matrícula) y la
+// misma clave del intento: no extiende la membresía
+export const registrarMatricula = (pedido, clave) =>
+  pedir('/pagos/matricula', { ...json('POST', pedido), headers: { 'Idempotency-Key': clave } }, 'No se pudo cobrar la matrícula');
 // Cobro con tarjeta por Mercado Pago: { cobro (el mismo pedido), tarjeta (lo que devolvió el formulario), idempotencia }
 export const cobrarConTarjeta = (pedido) => pedir('/pagos/tarjeta', json('POST', pedido), 'No se pudo cobrar con la tarjeta');
 export const configTarjeta = () => pedir('/pagos/tarjeta/config', {}, 'No se pudo preparar el cobro con tarjeta');

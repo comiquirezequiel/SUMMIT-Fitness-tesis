@@ -5,6 +5,8 @@ target/
 
 # Logs
 *.log
+# Los de la cámara rotan con la fecha al final (camara.log.2026-12-02) y tienen números de socio
+summit-facial/logs/
 
 # Archivos subidos por usuarios (certificados médicos: datos de salud, Ley 25.326)
 uploads*/

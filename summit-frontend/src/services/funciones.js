@@ -1,12 +1,12 @@
 // Funciones opcionales que decide el backend (GET /api/auth/funciones): "¿Olvidaste tu contraseña?" por email, la
 // factura electrónica de ARCA (summit.arca.habilitada) y el cobro con tarjeta por Mercado Pago
-// (summit.pagos.tarjeta.modo). Se piden una vez por carga de página y quedan guardadas en el navegador, así la
+// (summit.pagos.tarjeta.modo) y el débito automático (la credencial de Mercado Pago del gimnasio). Se piden una vez por carga de página y quedan guardadas en el navegador, así la
 // pantalla arranca con lo último que se supo.
 import { useSyncExternalStore } from 'react';
 import { API_URL } from './config';
 
 const CLAVE = 'summit.funciones';
-const PREDETERMINADAS = { recuperacionPorEmail: false, facturacion: false, cobroConTarjeta: false };
+const PREDETERMINADAS = { recuperacionPorEmail: false, facturacion: false, cobroConTarjeta: false, debitoAutomatico: false };
 
 const leerGuardadas = () => {
   try {
@@ -46,5 +46,5 @@ const suscribir = (oyente) => {
   return () => oyentes.delete(oyente);
 };
 
-/** { recuperacionPorEmail, facturacion, cobroConTarjeta }: qué funciones opcionales están activas. */
+/** { recuperacionPorEmail, facturacion, cobroConTarjeta, debitoAutomatico }: qué funciones opcionales están activas. */
 export const useFunciones = () => useSyncExternalStore(suscribir, () => funciones);

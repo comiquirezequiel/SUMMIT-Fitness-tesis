@@ -36,7 +36,14 @@ try {
     Update-SummitEntorno
     if (-not $Codigo) {
         $arriba = Split-Path $PSScriptRoot -Parent
-        if (Test-Path -LiteralPath (Join-Path $arriba 'summit-backend\pom.xml')) { $Codigo = $arriba } else { $Codigo = 'C:\SUMMIT\codigo' }
+        $raizRepo = Split-Path $arriba -Parent
+        if (Test-Path -LiteralPath (Join-Path $arriba 'summit-backend\pom.xml')) {
+            $Codigo = $arriba
+        } elseif ($raizRepo -and (Test-Path -LiteralPath (Join-Path $raizRepo 'summit-backend\pom.xml'))) {
+            $Codigo = $raizRepo
+        } else {
+            $Codigo = 'C:\SUMMIT\codigo'
+        }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $Codigo 'summit-backend\pom.xml'))) {
         throw "No encontré el código de SUMMIT en $Codigo (tiene que tener summit-backend y summit-frontend). Indicalo con -Codigo."

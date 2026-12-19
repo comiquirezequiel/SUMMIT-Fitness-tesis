@@ -34,7 +34,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -389,7 +388,9 @@ public class RutinaService {
                 + " con sus patologías: evitalos o adaptalos")
                 + (conCuidado == 0 ? "." : "; " + conCuidado + (conCuidado == 1 ? " se puede hacer" : " se pueden hacer")
                 + " con precaución.");
-        List<String> avisos = zonasDelSocio.stream().map(ZonasDelCuerpo::aviso).filter(Objects::nonNull).toList();
+        // Los avisos de las zonas (asma, cardíaco...) y de las condiciones que no marcan ejercicios (dengue, gripe...)
+        List<String> avisos = patologias == null ? List.of() : Arrays.stream(patologias.split(","))
+                .flatMap(p -> ZonasDelCuerpo.avisosDe(p).stream()).distinct().toList();
         return new EjerciciosAEvitarDTO(patologias, zonasDelSocio, ejercicios, mensaje, avisos);
     }
 

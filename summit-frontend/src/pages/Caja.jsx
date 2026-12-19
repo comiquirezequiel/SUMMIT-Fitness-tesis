@@ -226,6 +226,14 @@ const Caja = () => {
                 Fondo {formatMoneda(turno.fondoInicial)} + cobros en efectivo {formatMoneda(turno.ingresosEfectivo)} − gastos en efectivo {formatMoneda(turno.egresosEfectivo)}
                 {turno.ultimoCierre ? ` · último cierre: ${formatFechaHora(turno.ultimoCierre)}${turno.ultimoCierrePor ? ` (${turno.ultimoCierrePor})` : ''}` : ' · todavía no se cerró la caja'}
               </p>
+              {turno.ivaFacturado && (
+                <p className="text-xs text-slate-500 mt-0.5"
+                  title="Informativo: el IVA ya está dentro de lo cobrado y no se resta de la caja. Se liquida en la declaración jurada mensual">
+                  Facturado con IVA en el turno: {formatMoneda(turno.ivaFacturado.total)} = neto {formatMoneda(turno.ivaFacturado.neto)}
+                  {' '}+ IVA contenido <span className="font-semibold text-slate-700">{formatMoneda(turno.ivaFacturado.iva)}</span>
+                  {turno.ivaFacturado.dePrueba ? ' (facturas de prueba)' : ''} · informativo, no se resta de la caja
+                </p>
+              )}
               {Number(turno.efectivoEsperado) < 0 && (
                 <p className="text-xs text-rose-700 font-medium mt-0.5">
                   Hay más gastos en efectivo que plata en la caja:{' '}

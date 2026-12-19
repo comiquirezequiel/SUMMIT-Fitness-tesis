@@ -106,7 +106,7 @@ carpetas `node_modules` y `target`.
 ## Paso 3: preparar la PC
 
 ```powershell
-cd C:\SUMMIT\codigo\instalacion
+cd C:\SUMMIT\codigo\instalacion\windows
 .\preparar-pc.ps1
 ```
 
@@ -389,7 +389,7 @@ administrador:
 ```powershell
 cd C:\SUMMIT\codigo
 git pull
-cd instalacion
+cd instalacion\windows
 .\preparar-pc.ps1
 cd C:\SUMMIT\scripts
 .\actualizar.ps1
@@ -625,7 +625,7 @@ que no puede abrir DPAPI de usuario. `mysql_config_editor` (`.mylogin.cnf`) solo
 Probado: con solo esos permisos, Hibernate recreó una tabla borrada (con su clave foránea) y una columna borrada al
 arrancar, y mysqldump hizo la copia completa. `@localhost` alcanza porque MySQL resuelve las conexiones TCP de
 `127.0.0.1` como `localhost` (`skip_name_resolve=OFF`, el valor por defecto). El archivo
-`instalacion\usuarios-mysql.sql` tiene lo mismo para hacerlo a mano.
+`instalacion\windows\usuarios-mysql.sql` tiene lo mismo para hacerlo a mano.
 
 ### F. Servicios de Windows: por qué Shawl
 
@@ -661,7 +661,7 @@ principio de `instalar-servicios.ps1`).
 | Exposición del backend | El backend queda abierto a la red | El backend escucha solo en `127.0.0.1` |
 | Igual que en desarrollo | — | Sí: es lo que hace el proxy de Vite (`/api` en la misma dirección), para lo que se armó la app |
 
-El `Caddyfile` (`caddy\Caddyfile`, plantilla en `instalacion\plantillas`): `/api/*` va al backend con
+El `Caddyfile` (`caddy\Caddyfile`, plantilla en `instalacion\windows\plantillas`): `/api/*` va al backend con
 `header_up X-Forwarded-Port {http.request.port}`, para que el backend reconozca los pedidos de la propia app como del
 mismo origen aunque Caddy no esté en el puerto 80 (sin eso responde 403 por CORS; probado); un archivo de `/assets`
 que no existe da 404; cualquier otra ruta devuelve `index.html`. `trusted_proxies` solo para `127.0.0.1`/`::1`, así
@@ -692,7 +692,7 @@ Cómo queda armado:
 - **http.** Caddy escucha en el puerto 80 solo para mandar a `https://` a quien entre por `http://`.
 
 **Una instalación hecha antes, sin https**, se pasa así: en `C:\SUMMIT\caddy\Caddyfile` reemplazá el bloque
-`{$SUMMIT_SITIO::80} { import summit }` por el de la plantilla (`instalacion\plantillas\Caddyfile`), con las
+`{$SUMMIT_SITIO::80} { import summit }` por el de la plantilla (`instalacion\windows\plantillas\Caddyfile`), con las
 direcciones de la PC; en `C:\SUMMIT\config\summit.psd1` poné `UrlWeb = 'https://localhost'`; corré
 `instalar-servicios.ps1` de nuevo y sumá el 443 a la regla del firewall:
 

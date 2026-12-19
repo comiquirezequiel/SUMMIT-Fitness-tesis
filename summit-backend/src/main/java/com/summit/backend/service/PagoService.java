@@ -161,6 +161,75 @@ public class PagoService {
                 null, clave, emailRegistrador);
     }
 
+    /** Si al socio le corresponde matrícula, por qué y cuánto (para el alta con débito automático). */
+    public record MatriculaDTO(boolean corresponde, String motivo, BigDecimal monto) {
+    }
+
+    @Transactional(readOnly = true)
+    public MatriculaDTO consultarMatricula(Long idSocio) {
+        Matricula matricula = matricula(socioCobrable(idSocio));
+        return new MatriculaDTO(matricula.corresponde(), matricula.motivo(), matricula.monto());
+    }
+
+    /**
+     * Cobra solo la matrícula: el alta con débito automático, donde Mercado Pago cobra el primer mes (sin la matrícula)
+     * cuando el socio autoriza. No extiende la membresía (la extiende ese primer débito) y, una vez cobrada, la
+     * matrícula ya no vuelve a corresponder. El plan es el del débito (pedido.idPlan), para el comprobante. La plata
+     * entra en el momento: no puede quedar a verificar ni cobrarse con tarjeta por Mercado Pago. Con la clave del
+     * intento, como un cobro común: el mismo pedido repetido devuelve el que ya quedó registrado.
+     *
+     * @throws TotalCambiadoException si la matrícula que vio recepción (totalMostrado) ya no es la que corresponde
+     */
+    @Transactional
+    public PagoListadoDTO registrarMatricula(CobroRequestDTO pedido, String clave, String emailRegistrador) {
+        if (pedido.idUsuario() == null) {
+            throw new IllegalArgumentException("Falta el socio");
+        }
+        bloquearSocio(pedido.idUsuario());
+        Optional<PagoListadoDTO> repetido = buscarPorClave(clave, pedido);
+        if (repetido.isPresent()) {
+            return repetido.get();
+        }
+        MetodoPago metodoPago = metodoPago(pedido.metodoPago());
+        if (metodoPago == MetodoPago.DEBITO_AUTOMATICO) {
+            throw new IllegalArgumentException("Elegí cómo paga la matrícula en recepción");
+        }
+        if (pedido.aVerificar()) {
+            throw new IllegalArgumentException("La matrícula se cobra en el momento: no puede quedar a verificar");
+        }
+        String comprobante = pedido.comprobante() == null ? "" : pedido.comprobante().trim();
+        if (comprobante.length() > 50) {
+            throw new IllegalArgumentException("El número de comprobante no puede superar los 50 caracteres");
+        }
+        Usuario socio = socioCobrable(pedido.idUsuario());
+        Plan plan = planCobrable(pedido.idPlan());
+        Matricula matricula = matricula(socio);
+        if (!matricula.corresponde()) {
+            throw new IllegalStateException("A " + socio.getNombreCompleto() + " ya no le corresponde matrícula");
+        }
+        if (pedido.totalMostrado() == null || pedido.totalMostrado().compareTo(matricula.monto()) != 0) {
+            throw new TotalCambiadoException("La matrícula cambió: ahora es " + pesos(matricula.monto())
+                    + ". Revisala y confirmá de nuevo");
+        }
+        LocalDateTime ahora = candadoCaja.tomar();
+        PagoHistorial guardado = pagoHistorialRepository.save(PagoHistorial.builder()
+                .usuario(socio)
+                .plan(plan)
+                .montoAbonado(matricula.monto())
+                .metodoPago(metodoPago)
+                .comprobanteNro(comprobante)
+                .estadoPago(EstadoPago.APROBADO)
+                .claveIdempotencia(clave == null || clave.isBlank() ? null : clave)
+                .registradoPor(usuarioPorEmail(emailRegistrador))
+                .matriculaMonto(matricula.monto())
+                .soloMatricula(true)
+                .fechaPago(ahora)
+                .fechaAcreditacion(ahora)
+                .build());
+        facturacionService.encolarFactura(guardado);
+        return aDtoConFactura(guardado);
+    }
+
     /**
      * Avisa si al socio ya se le registró un cobro (aprobado o a verificar) en los últimos MINUTOS_COBRO_REPETIDO
      * minutos, salvo que recepción ya haya confirmado que este es otro (confirmarRepetido). Se llama con el socio
@@ -371,7 +440,9 @@ public class PagoService {
         // Primero la factura: si todavía se está procesando, no se anula nada
         facturacionService.anularFacturaDe(pago, limpio, emailAdmin);
         LocalDateTime ahora = candadoCaja.tomar();
-        LocalDate vence = suscripcionService.quitarDias(pago.getUsuario(), pago.getPlan().getDuracionDias());
+        // La matrícula cobrada aparte no había extendido la membresía: no hay días que devolver
+        LocalDate vence = pago.isSoloMatricula() ? null
+                : suscripcionService.quitarDias(pago.getUsuario(), pago.getPlan().getDuracionDias());
         pago.setAnulado(true);
         pago.setAnuladoPor(usuarioPorEmail(emailAdmin));
         pago.setFechaAnulacion(ahora);
@@ -454,7 +525,8 @@ public class PagoService {
                 .nombreSocio(p.getUsuario().getNombreCompleto())
                 .dniSocio(p.getUsuario().getDni())
                 .telefonoSocio(p.getUsuario().getTelefono())
-                .plan(p.getPlan().getNombrePlan())
+                .plan(p.isSoloMatricula() ? "Matrícula" : p.getPlan().getNombrePlan())
+                .soloMatricula(p.isSoloMatricula())
                 .monto(p.getMontoAbonado())
                 .metodoPago(p.getMetodoPago().name())
                 .comprobante(p.getComprobanteNro())
@@ -555,6 +627,12 @@ public class PagoService {
             return noCorresponde;
         }
         LocalDate ultimoVencimiento = suscripcionRepository.ultimoVencimiento(socio.getIdUsuario());
+        // Ya la pagó aparte (alta con débito automático) después de su último vencimiento, o sin haber tenido cuota
+        LocalDateTime desde = ultimoVencimiento == null ? LocalDateTime.of(2000, 1, 1, 0, 0) : ultimoVencimiento.atStartOfDay();
+        if (pagoHistorialRepository.existsByUsuarioIdUsuarioAndSoloMatriculaTrueAndEstadoPagoAndAnuladoFalseAndFechaPagoAfter(
+                socio.getIdUsuario(), EstadoPago.APROBADO, desde)) {
+            return noCorresponde;
+        }
         if (ultimoVencimiento == null) {
             return new Matricula(true, "Inscripción", monto);
         }

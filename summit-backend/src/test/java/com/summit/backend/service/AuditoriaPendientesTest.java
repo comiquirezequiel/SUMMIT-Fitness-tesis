@@ -143,7 +143,7 @@ class AuditoriaPendientesTest extends PruebaIntegracion {
     // ---- PDF: lo que se ve contra la capa de texto ----
 
     private static ParserCertificado.DatosLeidos datos(Boolean apto, String dni, String fecha) {
-        return new ParserCertificado.DatosLeidos("Juan Pérez", dni, "Dra. Gómez", "MP 1234", apto, fecha, List.of());
+        return new ParserCertificado.DatosLeidos("Juan Pérez", dni, "MP 1234", apto, fecha, List.of());
     }
 
     @Test

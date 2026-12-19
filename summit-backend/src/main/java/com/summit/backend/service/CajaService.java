@@ -1,16 +1,20 @@
 package com.summit.backend.service;
 
+import com.summit.backend.arca.ConfiguracionArca;
 import com.summit.backend.dto.CierreCajaDTO;
 import com.summit.backend.dto.CierreRequestDTO;
 import com.summit.backend.dto.GastoDTO;
 import com.summit.backend.dto.GastoRequestDTO;
 import com.summit.backend.dto.TurnoCajaDTO;
 import com.summit.backend.model.CierreCaja;
+import com.summit.backend.model.CondicionIva;
+import com.summit.backend.model.EstadoComprobante;
 import com.summit.backend.model.Gasto;
 import com.summit.backend.model.MetodoPago;
 import com.summit.backend.model.TotalMetodoCierre;
 import com.summit.backend.model.Usuario;
 import com.summit.backend.repository.CierreCajaRepository;
+import com.summit.backend.repository.ComprobanteFiscalRepository;
 import com.summit.backend.repository.GastoRepository;
 import com.summit.backend.repository.PagoHistorialRepository;
 import com.summit.backend.repository.UsuarioRepository;
@@ -28,6 +32,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -50,19 +55,25 @@ import static com.summit.backend.service.TextoMontos.pesos;
 public class CajaService {
 
     private static final BigDecimal MONTO_MAXIMO = new BigDecimal("100000000");
+    // Los comprobantes que todavía no tienen CAE: su IVA entra en el turno en que ARCA los autorice
+    private static final EnumSet<EstadoComprobante> SIN_AUTORIZAR = EnumSet.of(EstadoComprobante.PENDIENTE,
+            EstadoComprobante.ENVIANDO, EstadoComprobante.INCIERTO, EstadoComprobante.RECHAZADO);
 
     private final GastoRepository gastoRepository;
     private final CierreCajaRepository cierreCajaRepository;
     private final PagoHistorialRepository pagoHistorialRepository;
     private final UsuarioRepository usuarioRepository;
     private final CandadoCajaService candadoCaja;
+    private final ComprobanteFiscalRepository comprobanteRepository;
+    private final ConfiguracionArca arca;
+    private final DatosFiscalesService datosFiscales;
 
     // ---- Turno y cierre ----
 
     /** Lo que se mueve en un turno, por medio de pago. */
     private record Turno(LocalDateTime desde, LocalDateTime hasta, BigDecimal fondoInicial,
                          Map<MetodoPago, BigDecimal> ingresos, Map<MetodoPago, BigDecimal> egresos,
-                         int cobros, int gastos, CierreCaja anterior) {
+                         int cobros, int gastos, CierreCaja anterior, TurnoCajaDTO.IvaFacturado ivaFacturado) {
 
         BigDecimal ingresosEfectivo() {
             return ingresos.getOrDefault(MetodoPago.EFECTIVO, BigDecimal.ZERO);
@@ -115,6 +126,7 @@ public class CajaService {
                 .ultimoCierre(turno.anterior() != null ? turno.anterior().getHasta() : null)
                 .ultimoCierrePor(turno.anterior() != null && turno.anterior().getCerradoPor() != null
                         ? turno.anterior().getCerradoPor().getNombreCompleto() : null)
+                .ivaFacturado(turno.ivaFacturado())
                 .build();
     }
 
@@ -147,6 +159,7 @@ public class CajaService {
                     + pesos(diferencia.abs()) + ": explicá el motivo en la observación (queda registrada)");
         }
 
+        TurnoCajaDTO.IvaFacturado iva = turno.ivaFacturado();
         List<TotalMetodoCierre> metodos = turno.metodos().stream()
                 .map(m -> new TotalMetodoCierre(MetodoPago.valueOf(m.metodoPago()), m.ingresos(), m.egresos()))
                 .toList();
@@ -165,6 +178,10 @@ public class CajaService {
                 .totalEgresos(turno.totalEgresos())
                 .cantidadCobros(turno.cobros())
                 .cantidadGastos(turno.gastos())
+                .facturadoNeto(iva != null ? iva.neto() : null)
+                .facturadoIva(iva != null ? iva.iva() : null)
+                .comprobantesConIva(iva != null ? iva.comprobantes() : null)
+                .facturacionDePrueba(iva != null ? iva.dePrueba() : null)
                 .observacion(observacion)
                 .cerradoPor(usuarioPorEmail(emailCajero))
                 .metodos(new ArrayList<>(metodos))
@@ -210,7 +227,32 @@ public class CajaService {
             egresos.put((MetodoPago) fila[0], (BigDecimal) fila[1]);
             gastos += ((Long) fila[2]).intValue();
         }
-        return new Turno(desde, hasta, fondoInicial, ingresos, egresos, cobros, gastos, anterior);
+        return new Turno(desde, hasta, fondoInicial, ingresos, egresos, cobros, gastos, anterior, ivaFacturado(desde, hasta));
+    }
+
+    // Informativo, no toca el arqueo: neto e IVA contenido de las facturas B que ARCA autorizó en el turno, menos las
+    // notas de crédito B. Va por la hora de autorización y no por la del cobro: una factura que ARCA autoriza más tarde
+    // entra en el turno en que se autorizó, así cada comprobante cuenta en un turno y en uno solo. Null sin facturación
+    // electrónica, o si el gimnasio no es responsable inscripto y en el turno no hubo comprobantes con IVA (la factura C
+    // del monotributo no discrimina IVA)
+    private TurnoCajaDTO.IvaFacturado ivaFacturado(LocalDateTime desde, LocalDateTime hasta) {
+        if (!arca.habilitada()) {
+            return null;
+        }
+        BigDecimal neto = BigDecimal.ZERO;
+        BigDecimal iva = BigDecimal.ZERO;
+        int cantidad = 0;
+        for (Object[] fila : comprobanteRepository.conIvaAutorizadosEntre(arca.ambiente(), desde, hasta)) {
+            int signo = Boolean.TRUE.equals(fila[0]) ? -1 : 1;   // la nota de crédito resta lo que anula
+            neto = neto.add(((BigDecimal) fila[1]).multiply(BigDecimal.valueOf(signo)));
+            iva = iva.add(((BigDecimal) fila[2]).multiply(BigDecimal.valueOf(signo)));
+            cantidad += ((Long) fila[3]).intValue();
+        }
+        if (cantidad == 0 && datosFiscales.obtener().getCondicionIva() != CondicionIva.RESPONSABLE_INSCRIPTO) {
+            return null;
+        }
+        long sinAutorizar = comprobanteRepository.countByAmbienteAndEstadoIn(arca.ambiente(), SIN_AUTORIZAR);
+        return new TurnoCajaDTO.IvaFacturado(neto.add(iva), neto, iva, cantidad, sinAutorizar, !arca.ambiente().deVerdad());
     }
 
     // Una caja que nunca se cerró: el primer turno arranca en su primer movimiento (si no, lo cobrado en días
@@ -359,6 +401,10 @@ public class CajaService {
                 .metodos(c.getMetodos().stream()
                         .map(m -> new TurnoCajaDTO.TotalMetodo(m.getMetodoPago().name(), m.getIngresos(), m.getEgresos()))
                         .toList())
+                .ivaFacturado(c.getFacturadoIva() == null ? null : new TurnoCajaDTO.IvaFacturado(
+                        c.getFacturadoNeto().add(c.getFacturadoIva()), c.getFacturadoNeto(), c.getFacturadoIva(),
+                        c.getComprobantesConIva() == null ? 0 : c.getComprobantesConIva(), null,
+                        Boolean.TRUE.equals(c.getFacturacionDePrueba())))
                 .build();
     }
 }

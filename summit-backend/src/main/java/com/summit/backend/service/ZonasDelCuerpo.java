@@ -36,6 +36,12 @@ import java.util.regex.Pattern;
  *   <li>si no, marca zonas, condiciones y también movimientos ("Hernia de disco - cargas axiales contraindicadas").</li>
  * </ul>
  *
+ * <p>Las enfermedades agudas de los certificados de reposo (dengue, gripe, COVID, gastroenteritis, varicela,
+ * conjuntivitis, otitis...) no bloquean ejercicios: pasan en unos días. Tienen un aviso con lo que no conviene hacer
+ * mientras se recupera y cuándo volver, armado el 17/12/2026 con guías de manejo clínico y de vuelta al deporte (CDC,
+ * OPS, British Journal of Sports Medicine, Aspetar); lo ven el profesor en el resumen del certificado y el constructor
+ * de rutinas. Son orientativos: lo que indica el médico del certificado manda.</p>
+ *
  * <p>Se prueba con las patologías e indicaciones de patologias_simuladas.tsv (ZonasDelCuerpoTest). Si el gimnasio
  * carga una etiqueta nueva que el diccionario no conoce (por ejemplo MANO), igual funciona por coincidencia de texto
  * ("Fractura de mano" contiene MANO).</p>
@@ -45,6 +51,8 @@ public final class ZonasDelCuerpo {
     // Se buscan en el texto sin tildes y en mayúsculas. \b: palabra completa (para siglas como LCA o L5).
     private static final Map<String, Pattern> ZONAS = new LinkedHashMap<>();
     private static final Map<String, Pattern> MOVIMIENTOS = new LinkedHashMap<>();
+    // Condiciones que no marcan ejercicios del catálogo pero tienen un aviso (dengue, gripe, celiaquía...)
+    private static final Map<String, Pattern> CONDICIONES = new LinkedHashMap<>();
     // Lo que conviene saber de una condición aunque no haya ejercicios para evitar (o además de evitarlos)
     private static final Map<String, String> AVISOS = new LinkedHashMap<>();
 
@@ -81,7 +89,7 @@ public final class ZonasDelCuerpo {
         zona("CARDIACO", "\\bHIPERTENSI(?!ON (OCULAR|INTRAOCULAR|ENDOCRANEANA|INTRACRANEAL))|\\bHTA\\b|CARDI"
                 + "|CORONARI|INFARTO|\\bSTENTS?\\b|ANGIOPLAST|ARRITMI|FIBRILACI|EXTRASISTOL|MARCAPASO|ANEURISMA|WOLFF"
                 + "|VALVULOPAT|ESTENOSIS (AORTICA|MITRAL|VALVULAR)|BLOQUEO (DE RAMA|AV\\b|AURICULOVENTRICULAR)"
-                + "|\\bACV\\b|ACCIDENTE CEREBROVASCULAR|PRECORDIAL|\\bANGINA|\\bANGOR\\b|DOLOR TORACICO|DOLOR DE PECHO"
+                + "|\\bACV\\b|ACCIDENTE CEREBROVASCULAR|PRECORDIAL|\\bANGINA(?!S)|\\bANGOR\\b|DOLOR TORACICO|DOLOR DE PECHO"
                 + "|OPRESION (TORACICA|EN EL PECHO)|SINCOPE|PALPITACION|DISNEA DE ESFUERZO");
         zona("EMBARAZO", "EMBARAZ|GESTACI|GESTANTE|PUERPERI|POST ?PARTO|POSPARTO|CESAREA");
         // Los huesos frágiles no toleran la flexión ni el giro de la columna con carga
@@ -92,6 +100,27 @@ public final class ZonasDelCuerpo {
         zona("EPILEPSIA", "EPILEP|CONVULSI|COMICIAL");
         // No contraindica ejercicios, pero tiene cuidados (aviso)
         zona("DIABETES", "DIABET|\\bDBT\\b|\\bDM ?(1|2|I|II)\\b|INSULINODEPENDIENTE");
+
+        // Condiciones que no tocan el catálogo (no marcan ejercicios), solo traen un aviso. Crónicas que no limitan el
+        // ejercicio, con cuidados:
+        condicion("CELIAQUIA", "CELIAC|CELIAQU|\\bK90\\b");
+        condicion("HIPOTIROIDISMO", "HIPOTIROID|TIROIDITIS|HASHIMOTO|\\bE0[36]\\b");
+        condicion("DISLIPEMIA", "DISLIPEMIA|DISLIPIDEMIA|COLESTEROL|TRIGLICERID|\\bE78\\b");
+        // Agudas (certificados de reposo): pasan en unos días, el aviso dice qué evitar mientras tanto y cuándo volver.
+        // Los códigos CIE-10 cuentan porque a veces el certificado trae solo el código ("Dx A90").
+        condicion("DENGUE", "DENGUE|\\bA9[01]\\b");
+        condicion("INFECCION_RESPIRATORIA", "GRIPE|GRIPAL|INFLUENZA|COVID|SARS.?COV|CORONAVIRUS|BRONQUITIS(?! CRONICA)"
+                + "|BRONQUIOLITIS|NEUMONI|\\bJ1[0-8]\\b|\\bJ20\\b|\\bU07\\b");
+        // "Anginas" es como se le dice a la amigdalitis (la angina de pecho es CARDIACO)
+        condicion("GARGANTA", "FARINGITIS|AMIGDALITIS|LARINGITIS|\\bANGINAS\\b|ESTREPTOC|\\bJ0[23]\\b");
+        condicion("OIDO", "OTITIS|SINUSITIS|\\bH6[56]\\b|\\bJ01\\b");
+        condicion("GASTROENTERITIS", "GASTROENTERITIS|ENTEROCOLITIS|DIARREA|INTOXICACION ALIMENTARIA|\\bA0[89]\\b");
+        condicion("VARICELA", "VARICELA|\\bB01\\b");
+        condicion("CONJUNTIVITIS", "CONJUNTIVITIS|\\bH10\\b");
+        condicion("MIGRANA", "MIGRANA|JAQUECA|CEFALEA|\\bG4[34]\\b");
+        condicion("INFECCION_URINARIA", "INFECCION (URINARIA|DEL TRACTO URINARIO|DE (LAS )?VIAS URINARIAS)|\\bITU\\b|CISTITIS"
+                + "|PIELONEFRITIS|\\bN39\\b|\\bN30\\b");
+        condicion("MONONUCLEOSIS", "MONONUCLEOSIS|EPSTEIN.?BARR|\\bB27\\b");
 
         // Movimientos que el médico pide evitar
         movimiento("CARGA_AXIAL", "AXIAL|COMPRESION (AXIAL|DE (LA )?COLUMNA|VERTEBRAL)|CARGAS? SOBRE LA COLUMNA|PESO MUERTO");
@@ -122,6 +151,45 @@ public final class ZonasDelCuerpo {
                 + "ejercicios con riesgo de caída; seguir lo que indique el obstetra.");
         AVISOS.put("DIABETES", "Diabetes: no contraindica ejercicios. Controlar la glucemia antes y después, no entrenar "
                 + "en ayunas y tener a mano algo dulce por si baja el azúcar.");
+        AVISOS.put("TOBILLO", "Tobillo o pie: sin saltos, carrera ni cambios bruscos de dirección hasta que el médico o el "
+                + "kinesiólogo lo autorice; trabajar el equilibrio de a poco. En un esguince, volver antes de tiempo es la "
+                + "causa más común de que se repita.");
+        AVISOS.put("CELIAQUIA", "Celiaquía: no limita el ejercicio. Puede haber anemia o huesos más débiles: si se cansa más "
+                + "de lo normal, bajar la intensidad; los ejercicios con peso ayudan a los huesos. Snacks y suplementos, solo "
+                + "los que digan sin TACC.");
+        AVISOS.put("HIPOTIROIDISMO", "Hipotiroidismo: con el tratamiento al día no limita el ejercicio; al principio puede "
+                + "cansarse más: subir las cargas de a poco.");
+        AVISOS.put("DISLIPEMIA", "Colesterol o triglicéridos altos: no limitan el ejercicio y el aeróbico regular ayuda. Si "
+                + "además hay hipertensión o un problema cardíaco, seguir ese aviso.");
+        AVISOS.put("DENGUE", "Dengue: no entrenar hasta el alta médica. Después, volver de a poco (intensidad y cargas bajas; "
+                + "el cansancio puede durar semanas). Mientras las plaquetas estén bajas, nada de deportes de contacto, cargas "
+                + "máximas ni ejercicios con riesgo de golpes o caídas, por el riesgo de sangrado. Hidratarse bien; ante "
+                + "moretones, sangrado o mareos, parar y consultar al médico.");
+        AVISOS.put("INFECCION_RESPIRATORIA", "Gripe, COVID o bronquitis: volver recién sin fiebre por 24 horas sin "
+                + "antifebriles y sin síntomas de pecho (tos fuerte, falta de aire). Empezar suave y subir la intensidad a lo "
+                + "largo de una semana o más. Si aparece dolor de pecho, palpitaciones, falta de aire o un cansancio fuera de "
+                + "lo común, parar y consultar al médico.");
+        AVISOS.put("GARGANTA", "Faringitis o amigdalitis: no entrenar con fiebre. Si es bacteriana, deja de contagiar a las 12 "
+                + "a 24 horas de empezar el antibiótico; mientras tanto, botella y toalla propias. Volver de a poco.");
+        AVISOS.put("OIDO", "Otitis o sinusitis: no nadar ni bucear hasta que el médico lo autorice (suele ser una semana o "
+                + "más); al volver al agua, tapones y secar bien los oídos. Sin fiebre, actividad suave fuera del agua.");
+        AVISOS.put("GASTROENTERITIS", "Gastroenteritis: volver cuando pasen 48 horas sin vómitos ni diarrea, sin fiebre, "
+                + "comiendo normalmente y bien hidratado. Los primeros días, intensidad baja y mucha agua. Contagia: lavado "
+                + "de manos y limpiar el equipo después de usarlo.");
+        AVISOS.put("VARICELA", "Varicela: contagia hasta que todas las lesiones están en costra (suele ser a los 7 a 10 días): "
+                + "hasta entonces no puede venir al gimnasio ni usar la pileta. Es más riesgosa para embarazadas y personas "
+                + "con las defensas bajas.");
+        AVISOS.put("CONJUNTIVITIS", "Conjuntivitis: no usar la pileta mientras dure. Toalla propia, no tocarse los ojos y "
+                + "limpiar el equipo después de usarlo. La bacteriana deja de contagiar a las 24 horas de empezar el "
+                + "tratamiento; la viral, cuando pasan los síntomas.");
+        AVISOS.put("MIGRANA", "Migraña: durante una crisis no entrenar. Al volver, evitar los esfuerzos muy intensos y el "
+                + "calor, hidratarse y sostener una rutina pareja (los picos de intensidad pueden desencadenarla). Si empieza "
+                + "el dolor durante el ejercicio, parar.");
+        AVISOS.put("INFECCION_URINARIA", "Infección urinaria: no entrenar con fiebre o dolor. Tomar mucha agua; sin "
+                + "síntomas puede volver a su rutina.");
+        AVISOS.put("MONONUCLEOSIS", "Mononucleosis: el bazo se agranda y puede romperse con un golpe o un esfuerzo: nada de "
+                + "deportes de contacto ni cargas pesadas por al menos 3 a 4 semanas desde que empezó, y volver con el alta "
+                + "médica.");
         AVISOS.put("IMPACTO", "Sin impacto: no indicar saltos, carrera ni pliometría (el catálogo de musculación no los "
                 + "incluye, pero tampoco agregarlos como calentamiento).");
     }
@@ -157,6 +225,10 @@ public final class ZonasDelCuerpo {
 
     private static void zona(String etiqueta, String patron) {
         ZONAS.put(etiqueta, Pattern.compile(patron));
+    }
+
+    private static void condicion(String etiqueta, String patron) {
+        CONDICIONES.put(etiqueta, Pattern.compile(patron));
     }
 
     private static void movimiento(String etiqueta, String patron) {
@@ -285,9 +357,39 @@ public final class ZonasDelCuerpo {
         return MOVIMIENTOS.keySet();
     }
 
-    /** La recomendación general de una etiqueta (ASMA, CARDIACO...), o null si no tiene. */
+    /** La recomendación general de una etiqueta (ASMA, CARDIACO, DENGUE...), o null si no tiene. */
     public static String aviso(String etiqueta) {
         return AVISOS.get(etiqueta);
+    }
+
+    /**
+     * Las condiciones de una patología que no marcan ejercicios pero tienen un aviso: "Dengue sin signos de alarma" →
+     * DENGUE; "Sin antecedentes de dengue" → ninguna. Se leen igual que las zonas (por partes y sin lo negado).
+     */
+    public static Set<String> condicionesDe(String texto) {
+        Set<String> etiquetas = new LinkedHashSet<>();
+        if (texto == null || texto.isBlank()) {
+            return etiquetas;
+        }
+        for (String parte : SEPARADOR.split(normalizar(texto))) {
+            for (String p : afirmado(parte.strip())) {
+                if (!INDICACION.matcher(p).find()) {
+                    CONDICIONES.forEach((etiqueta, patron) -> {
+                        if (patron.matcher(p).find()) {
+                            etiquetas.add(etiqueta);
+                        }
+                    });
+                }
+            }
+        }
+        return etiquetas;
+    }
+
+    /** Los avisos de una patología: los de sus zonas (ASMA, TOBILLO...) y los de sus condiciones (DENGUE...). */
+    public static List<String> avisosDe(String patologia) {
+        Set<String> etiquetas = new LinkedHashSet<>(de(patologia));
+        etiquetas.addAll(condicionesDe(patologia));
+        return etiquetas.stream().map(AVISOS::get).filter(a -> a != null).toList();
     }
 
     static String normalizar(String texto) {

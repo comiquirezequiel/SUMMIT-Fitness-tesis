@@ -5,6 +5,7 @@ import Campo, { inputClass, botonPrimario, botonSecundario } from '../Campo';
 import DetalleCobro from './DetalleCobro';
 import ComprobantePago from './ComprobantePago';
 import PagoConTarjeta from './PagoConTarjeta';
+import AltaConDebito, { ModoCobro } from '../debito/AltaConDebito';
 import { SelectorPlan, SelectorMetodo, OpcionAVerificar, TARJETA_MP } from './OpcionesCobro';
 import { formatMoneda } from '../../utils/formato';
 import { METODOS_VERIFICABLES } from '../../utils/constantes';
@@ -23,10 +24,15 @@ const ESPECIAL = 'ESPECIAL';
  * carga la tarjeta (PagoConTarjeta). metodoInicial: cómo paga, para empezar (por ejemplo, la tarjeta elegida en el alta).
  * Después de cobrar muestra el comprobante (PDF y WhatsApp); onGuardado(pago) se llama al cerrarlo.
  * titulo, subtitulo y textoCancelar cambian los textos de la ventana (el alta de un socio la abre como su último paso).
+ * conDebito (el alta de un socio, si el débito automático está activo): ofrece pagar con débito automático en lugar de
+ * cobrar en el momento (AltaConDebito); al terminar llama a onDebito({ debito, matricula }).
  */
 const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECTIVO', titulo = 'Registrar cobro',
-  subtitulo = 'El pago extiende la membresía del socio según la duración del plan', textoCancelar = 'Cancelar' }) => {
-  const { cobroConTarjeta } = useFunciones();
+  subtitulo = 'El pago extiende la membresía del socio según la duración del plan', textoCancelar = 'Cancelar',
+  conDebito = false, onDebito }) => {
+  const { cobroConTarjeta, debitoAutomatico } = useFunciones();
+  const ofrecerDebito = conDebito && debitoAutomatico;
+  const [modo, setModo] = useState('cobro'); // 'cobro' (en el momento) o 'debito' (débito automático)
   const [datos, setDatos] = useState({
     idPlan: '', descuento: '', especialMonto: '', especialMotivo: '', bonificarMatricula: false,
     metodoPago: metodoInicial, comprobante: '', aVerificar: false,
@@ -105,6 +111,13 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
     }
   };
 
+  if (ofrecerDebito && modo === 'debito') {
+    return (
+      <AltaConDebito socio={socio} planes={planesActivos} titulo={titulo} subtitulo={subtitulo} textoCancelar={textoCancelar}
+        onClose={onClose} onListo={onDebito} onCambiarModo={setModo} />
+    );
+  }
+
   if (registrado) {
     const enProceso = registrado.estado === 'PENDIENTE' && registrado.comprobante?.startsWith('MP ');
     return (
@@ -143,6 +156,7 @@ const CobroModal = ({ socio, planes, onClose, onGuardado, metodoInicial = 'EFECT
       </>}
     >
       <form id="form-cobro" onSubmit={registrar} className="space-y-3">
+        {ofrecerDebito && <ModoCobro modo="cobro" onCambiar={setModo} deshabilitado={procesando} />}
         <div className="p-3 bg-acento-50 rounded-xl border border-acento-100">
           <p className="text-xs text-acento-600 font-bold uppercase tracking-wider mb-1">Socio</p>
           <p className="font-semibold text-slate-800">{socio.nombreCompleto}</p>

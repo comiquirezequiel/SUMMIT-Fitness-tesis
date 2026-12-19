@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Lock, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Lock, CheckCircle2, AlertTriangle, Receipt } from 'lucide-react';
 import Modal from '../Modal';
 import Campo, { inputClass, botonPrimario, botonSecundario } from '../Campo';
 import { cerrarCaja, obtenerTurno } from '../../services/caja';
@@ -41,6 +41,36 @@ export const TablaMetodos = ({ metodos }) => (metodos.length === 0 ? (
     </tbody>
   </table>
 ));
+
+/**
+ * Informativo, no entra en el arqueo: de lo facturado con IVA en el turno (facturas B autorizadas, menos sus notas de
+ * crédito), cuánto es neto y cuánto IVA contenido. Ese IVA ya está dentro de lo cobrado: no sale de la caja, se liquida
+ * en la declaración jurada mensual.
+ */
+export const ResumenIva = ({ iva }) => (
+  <div className="rounded-xl border border-slate-200 p-3 space-y-2 text-sm">
+    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 flex items-center gap-1.5">
+      <Receipt className="w-3.5 h-3.5" /> Facturado con IVA en el turno
+      {iva.dePrueba && (
+        <span className="normal-case tracking-normal font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-sm px-1.5"
+          title="Facturas del simulador o de homologación de ARCA: sin validez fiscal">de prueba</span>
+      )}
+    </p>
+    <Fila texto={`Total facturado (${iva.comprobantes} ${iva.comprobantes === 1 ? 'comprobante' : 'comprobantes'})`}>{formatMoneda(iva.total)}</Fila>
+    <Fila texto="Neto">{formatMoneda(iva.neto)}</Fila>
+    <Fila texto="IVA contenido (21 % del neto)">{formatMoneda(iva.iva)}</Fila>
+    <p className="text-xs text-slate-500">
+      Es informativo: el IVA ya está dentro de lo cobrado y no se resta del efectivo. Se paga en la declaración jurada
+      mensual, descontando el IVA de las compras.
+    </p>
+    {iva.sinAutorizar > 0 && (
+      <p className="text-xs text-amber-700">
+        {iva.sinAutorizar === 1 ? 'Hay 1 factura que ARCA todavía no autorizó' : `Hay ${iva.sinAutorizar} facturas que ARCA todavía no autorizó`}:
+        suma en el turno en que se autorice.
+      </p>
+    )}
+  </div>
+);
 
 /**
  * Cierre de caja (arqueo): muestra lo que se movió en el turno, recepción escribe el efectivo que contó y se ve al
@@ -99,6 +129,7 @@ const CierreCajaModal = ({ onClose, onCerrado }) => {
             <Fila texto="Retiro">{formatMoneda(cierre.retiro)}</Fila>
             <Fila texto="Queda de fondo para el próximo turno" fuerte>{formatMoneda(cierre.fondoSiguiente)}</Fila>
           </div>
+          {cierre.ivaFacturado && <ResumenIva iva={cierre.ivaFacturado} />}
         </div>
       </Modal>
     );
@@ -159,6 +190,7 @@ const CierreCajaModal = ({ onClose, onCerrado }) => {
               placeholder={hayDiferencia ? 'Ej. faltan $ 500: se le dio vuelto de más a un socio' : 'Opcional'}
               onChange={e => cambiar('observacion', e.target.value)} className={`${inputClass} resize-none`} />
           </Campo>
+          {turno.ivaFacturado && <ResumenIva iva={turno.ivaFacturado} />}
           {error && <p className="text-sm text-rose-700 font-medium">{error}</p>}
         </form>
       )}
