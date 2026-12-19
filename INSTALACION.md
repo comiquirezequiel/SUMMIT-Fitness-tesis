@@ -8,6 +8,8 @@ final hay un [apéndice técnico](#apéndice-técnico) con el detalle de cada de
 Para trabajar en el código (desarrollo) se sigue usando el [README](README.md); esta guía es para la PC donde SUMMIT
 queda en uso.
 
+> **Windows y Linux:** Los scripts están organizados en [`instalacion/windows/`](instalacion/windows) (PowerShell, detallados en esta guía) y [`instalacion/linux/`](instalacion/linux) (equivalentes en Bash para servidores Linux con `systemd`, instalados bajo `/opt/summit`; cada script acepta `--help`).
+
 ## Cómo queda armado
 
 | Parte | Qué hace | ¿Arranca sola? |
@@ -786,6 +788,12 @@ cámara, hablando directo al backend desde la misma PC, sigue funcionando.
 
 Todos usan `C:\SUMMIT\config\summit.psd1` (o el que se indique con `-Config`), están escritos para Windows PowerShell
 5.1 y se guardan en UTF-8 con BOM (sin BOM, PowerShell 5.1 lee mal los acentos).
+
+#### Alternativa en Linux (`instalacion/linux/`)
+
+Los mismos scripts tienen su traducción completa a Bash (`*.sh`, con `--help` en cada uno) usando `/opt/summit` como raíz por defecto, `summit.conf` para opciones, `systemd` (unidades `summit-backend.service`, `summit-web.service`, `summit-camara.service` y timer diario `summit-copia.timer`), `logrotate` para registros, `openssl` ligado a `/etc/machine-id` para secretos y descarga verificada de Caddy 2.11.7 si el del sistema es anterior a 2.8:
+
+- `preparar-pc.sh`, `crear-usuarios-mysql.sh` (o `usuarios-mysql.sql`), `guardar-clave-copias.sh`, `compilar.sh`, `instalar-servicios.sh`, `programar-copia.sh`, `copia-de-seguridad.sh`, `restaurar-copia.sh`, `doctor.sh`, `actualizar.sh`, `instalar-facial.sh`, `copia-ahora.sh`, `probar-restauracion.sh` y `comun.sh`.
 
 ### M. Fuentes
 

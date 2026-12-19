@@ -231,7 +231,8 @@ const FichaSocioModal = ({ socio, onClose, onActualizado, puedeEditar, onEditar 
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
               {certificados.map((c) => (
                 <li key={c.idCertificado} className="p-3">
-                  <CertificadoItem idSocio={socio.idSocio} certificado={c} esActual={c.idCertificado === idQueRige}
+                  <CertificadoItem idSocio={socio.idSocio} nombreSocio={socio.nombreCompleto}
+                    certificado={c} esActual={c.idCertificado === idQueRige}
                     estadoIa={estadoIa} onCambio={alCambiarCertificado} />
                 </li>
               ))}

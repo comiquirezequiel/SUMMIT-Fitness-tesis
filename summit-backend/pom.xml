@@ -131,6 +131,17 @@
 
 	<build>
 		<plugins>
+			<!-- La versión 3.5.0 intenta aplicar permisos POSIX al archivo copiado en target y falla
+			     en entornos Eclipse/Linux donde esa operación no está permitida. La versión estable
+			     anterior conserva las funciones de filtrado sin ese paso. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-resources-plugin</artifactId>
+				<version>3.3.1</version>
+				<configuration>
+					<propertiesEncoding>UTF-8</propertiesEncoding>
+				</configuration>
+			</plugin>
 			<!-- La configuración privada de la PC donde se compila (contraseñas) no va adentro del .jar.
 			     En desarrollo no cambia nada: spring-boot:run la sigue leyendo de target/classes -->
 			<plugin>

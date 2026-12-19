@@ -49,11 +49,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -116,6 +118,9 @@ public class AsistenteIaService {
     // Lecturas en curso o recién terminadas, por id. ConcurrentHashMap: la escribe el hilo de segundo plano y la
     // lee el de cada pedido. Viven en memoria: si el servidor se reinicia, se vuelve a leer el certificado.
     private final Map<String, Lectura> lecturas = new ConcurrentHashMap<>();
+    // Tareas en segundo plano activas o en cola, para poder interrumpirlas si el usuario cancela el escaneo.
+    private final Map<String, Future<?>> tareasLectura = new ConcurrentHashMap<>();
+    private final Set<String> lecturasCanceladas = ConcurrentHashMap.newKeySet();
     // Un solo hilo para completar las lecturas: la IA atiende un pedido por vez, y así se completan en orden.
     private final ExecutorService segundoPlano = Executors.newSingleThreadExecutor(tarea -> {
         Thread hilo = new Thread(tarea, "lectura-certificados");
@@ -158,6 +163,66 @@ public class AsistenteIaService {
             throw new NoSuchElementException("La lectura ya no está disponible: volvé a leer el certificado");
         }
         return lectura.dto();
+    }
+
+    /**
+     * Cancela una lectura en curso (interrumpe el hilo que habla con Ollama) y, si no quedan otras lecturas en cola,
+     * pide descargar el modelo de la RAM de Ollama para recuperar memoria enseguida.
+     *
+     * @return true si existía una lectura activa o registrada con ese id; false si ya no estaba
+     */
+    public boolean cancelarLectura(String idLectura) {
+        if (idLectura == null || idLectura.isBlank()) {
+            return false;
+        }
+        lecturasCanceladas.add(idLectura);
+        Lectura eliminada = lecturas.remove(idLectura);
+        Future<?> tarea = tareasLectura.remove(idLectura);
+        boolean estabaEnCurso = tarea != null && !tarea.isDone();
+        if (tarea != null) {
+            tarea.cancel(true);
+        } else {
+            lecturasCanceladas.remove(idLectura);
+        }
+        if ((estabaEnCurso || eliminada != null) && tareasLectura.isEmpty()) {
+            Thread descarga = new Thread(() -> {
+                if (tareasLectura.isEmpty()) {
+                    ollama.descargarModelosCargados();
+                }
+            }, "descarga-ia-ram");
+            descarga.setDaemon(true);
+            descarga.start();
+        }
+        return estabaEnCurso || eliminada != null;
+    }
+
+    private void encolarLectura(String id, Runnable trabajo) {
+        Future<?> futuro = segundoPlano.submit(() -> {
+            try {
+                if (lecturasCanceladas.contains(id) || Thread.currentThread().isInterrupted()) {
+                    return;
+                }
+                trabajo.run();
+            } finally {
+                tareasLectura.remove(id);
+                lecturasCanceladas.remove(id);
+            }
+        });
+        if (lecturasCanceladas.contains(id)) {
+            futuro.cancel(true);
+            tareasLectura.remove(id);
+        } else if (!futuro.isDone()) {
+            tareasLectura.put(id, futuro);
+            if (futuro.isDone()) {
+                tareasLectura.remove(id, futuro);
+            }
+        }
+    }
+
+    private boolean esCancelada(String id) {
+        // Thread.interrupted() limpia la marca de interrupción para que el hilo único del pool quede sano para la próxima lectura
+        boolean interrumpida = Thread.interrupted();
+        return interrumpida || lecturasCanceladas.contains(id) || !lecturas.containsKey(id);
     }
 
     /**
@@ -304,7 +369,7 @@ public class AsistenteIaService {
                         reposo, noAptoEscrito);
             }
             String id = registrar(parcial.toBuilder().estado(PARCIAL).build());
-            segundoPlano.submit(() -> completarConTexto(id, lineas, datos, etiquetas, inicio, reposo));
+            encolarLectura(id, () -> completarConTexto(id, lineas, datos, etiquetas, inicio, reposo));
             return lectura(id);
         }
 
@@ -322,7 +387,7 @@ public class AsistenteIaService {
                 .advertencias(List.of()).senalesDeAlerta(List.of()).patologias(List.of()).etiquetas(List.of())
                 .restricciones(List.of()).resumen("").observacionesSugeridas("").build());
         String textoPdf = texto;
-        segundoPlano.submit(() -> leerConVision(id, textoPdf, imagenes, etiquetas, dniEsperado, fuente, inicio, datos, lineas,
+        encolarLectura(id, () -> leerConVision(id, textoPdf, imagenes, etiquetas, dniEsperado, fuente, inicio, datos, lineas,
                 seLeeMal, avisoCapa, reposo));
         return lectura(id);
     }
@@ -572,7 +637,11 @@ public class AsistenteIaService {
     // zonas del catálogo. Los datos críticos quedan los del OCR (fueron los más exactos).
     private void completarConTexto(String id, List<LineaOcr> lineas, ParserCertificado.DatosLeidos datos,
                                    List<String> etiquetas, long inicio, ParserCertificado.Reposo reposo) {
-        AnalisisCertificadoDTO parcial = lectura(id);
+        Lectura guardada = lecturas.get(id);
+        if (guardada == null || esCancelada(id)) {
+            return;
+        }
+        AnalisisCertificadoDTO parcial = guardada.dto();
         try {
             String texto = lineas.stream().filter(l -> l.confianza() >= 0.5)
                     .map(l -> l.texto() + (l.confianza() < 0.8 ? " (?)" : "")).collect(Collectors.joining("\n"));
@@ -581,6 +650,10 @@ public class AsistenteIaService {
             JsonNode r = conModeloTexto
                     ? ollama.generarJsonTexto(promptTexto(texto), esquemaTexto())
                     : ollama.generarJson(promptTexto(texto), List.of(), esquemaTexto());
+            if (esCancelada(id)) {
+                log.info("Lectura {} cancelada por el usuario", id);
+                return;
+            }
             // A lo del modelo se suma lo que encuentran las reglas: el modelo chico no ve la patología ni las
             // indicaciones cuando están en medio de una oración ("presenta un cuadro compatible con...", "debiendo
             // evitar..."); en el set de 50 del 16/12 devolvió la lista vacía en 9 de 25 certificados con patología
@@ -601,6 +674,10 @@ public class AsistenteIaService {
                     .estado(COMPLETA)
                     .build(), reposo, Boolean.FALSE.equals(datos.apto())));
         } catch (RuntimeException e) {
+            if (esCancelada(id)) {
+                log.info("Lectura {} cancelada por el usuario", id);
+                return;
+            }
             log.warn("No se pudo completar la lectura con el modelo de texto", e);
             actualizar(id, conReposo(completarSinIa(parcial, datos,
                     "No se pudieron leer las patologías con la IA (" + e.getMessage() + "): revisalas en el certificado")
@@ -613,8 +690,15 @@ public class AsistenteIaService {
     private void leerConVision(String id, String texto, List<String> imagenes, List<String> etiquetas, String dniEsperado,
                                String fuente, long inicio, ParserCertificado.DatosLeidos datos, List<LineaOcr> lineas,
                                boolean seLeeMal, String avisoCapa, ParserCertificado.Reposo reposo) {
+        if (esCancelada(id)) {
+            return;
+        }
         try {
             AnalisisCertificadoDTO leida = conVision(texto, imagenes, etiquetas, dniEsperado, fuente, inicio);
+            if (esCancelada(id)) {
+                log.info("Lectura {} cancelada por el usuario", id);
+                return;
+            }
             // El apto se controla contra el texto: un NO APTO escrito gana
             boolean noAptoEscrito = datos != null && Boolean.FALSE.equals(datos.apto());
             leida = conAptoDelTexto(leida, datos == null ? null : datos.apto());
@@ -630,13 +714,20 @@ public class AsistenteIaService {
             leida = conReposo(leida, delReposo, noAptoEscrito);
             actualizar(id, conCalidad(leida, seLeeMal, avisoCapa).toBuilder().estado(COMPLETA).build());
         } catch (RuntimeException e) {
+            if (esCancelada(id)) {
+                log.info("Lectura {} cancelada por el usuario", id);
+                return;
+            }
             log.warn("El modelo con visión no pudo leer el certificado", e);
             if (datos != null) {
                 actualizar(id, conReposo(completarSinIa(conCalidad(desdeOcr(datos, dniEsperado, fuente, inicio), seLeeMal, avisoCapa), datos,
                         "La IA no pudo leer el certificado (" + e.getMessage() + "): se muestran solo los datos que leyó el OCR"),
                         reposo, Boolean.FALSE.equals(datos.apto())));
             } else {
-                actualizar(id, lectura(id).toBuilder().estado(ERROR).error(e.getMessage()).segundos(segundosDesde(inicio)).build());
+                Lectura actual = lecturas.get(id);
+                if (actual != null) {
+                    actualizar(id, actual.dto().toBuilder().estado(ERROR).error(e.getMessage()).segundos(segundosDesde(inicio)).build());
+                }
             }
         }
     }

@@ -19,8 +19,8 @@ de acceso*, en el tablero de recepción. Cuando reconoce a un **profesor**, marc
 
 ## En la PC del gimnasio
 
-Se instala con `instalacion\windows\instalar-facial.ps1` (ver *El ingreso por reconocimiento facial* en `INSTALACION.md`): copia
-el programa a `C:\SUMMIT\facial`, genera las claves y programa la tarea **SUMMIT - Camara**, que arranca
+Se instala con `instalacion\windows\instalar-facial.ps1` en Windows (ver *El ingreso por reconocimiento facial* en `INSTALACION.md`) o con `instalacion/linux/instalar-facial.sh` en Linux: copia
+el programa a `C:\SUMMIT\facial` (o `/opt/summit/facial` en Linux), genera las claves y programa la tarea **SUMMIT - Camara** (en Windows) o el servicio `summit-camara.service` (en Linux, con `backend_camara = "auto"` y acceso al grupo `video`), que arranca
 `servicio.py --registro logs\camara.log` sin ventana cuando el usuario de recepción inicia sesión. El servicio:
 
 - **no se cierra si la cámara falla**: si no está o deja de dar imagen, reintenta cada 10 segundos y recepción ve
@@ -73,10 +73,10 @@ repone. Las instrucciones de abajo son para desarrollo.
    el backend, vuelve a quedar prendida. Y si el backend deja de responder (se cerró o se está reiniciando) durante
    `soltar_sin_summit_s` (10 segundos), el programa también suelta la webcam, porque sin backend no puede registrar a
    nadie; la vuelve a tomar sola cuando el backend responde. Cerrar el panel o el backend no cierra este programa. Si este programa no está corriendo, el botón además lo abre:
-   - **En la PC del gimnasio** el backend es un servicio de Windows: corre aparte de la sesión de recepción, sin
+   - **En la PC del gimnasio** en Windows el backend es un servicio de Windows: corre aparte de la sesión de recepción, sin
      escritorio, y desde ahí la webcam no anda. Por eso no lo abre él mismo: le pide a Windows la tarea
      **SUMMIT - Camara** (`schtasks /Run`), que lo abre en la sesión de recepción. `instalar-facial.ps1` deja la tarea en
-     `FACIAL_TAREA_SERVICIO` y le da a la cuenta del backend permiso para correr esa tarea (solo leerla y correrla).
+     `FACIAL_TAREA_SERVICIO` y le da a la cuenta del backend permiso para correr esa tarea (solo leerla y correrla). En Linux, `instalar-facial.sh` crea `summit-camara.service` y configura `FACIAL_CARPETA_SERVICIO` con permisos compartidos en el grupo `summit-facial` y `video`.
    - **En desarrollo**, con `FACIAL_CARPETA_SERVICIO` (la ruta de esta carpeta) en `application-local.properties`, el
      backend lo abre directamente: alcanza con levantar el backend y el panel.
 

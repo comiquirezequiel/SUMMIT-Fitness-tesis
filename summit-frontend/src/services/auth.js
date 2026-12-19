@@ -37,6 +37,11 @@ export const tomarClaveDelLogin = () => {
 export const limpiarSesion = () => {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
+  try {
+    sessionStorage.removeItem('summit_lecturas_ia');
+  } catch {
+    // sessionStorage puede no existir en tests o estar bloqueado
+  }
 };
 
 // true si hay un token y no venció (si no se puede leer su campo "exp", se lo da por vencido)

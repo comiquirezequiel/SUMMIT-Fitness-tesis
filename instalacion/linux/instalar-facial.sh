@@ -216,8 +216,10 @@ if [[ "$ACTUALIZAR" -eq 0 ]]; then
     done
 
     RUTA_JSON="$DESTINO/config.local.json"
-    umask 077
-    [[ -f "$RUTA_JSON" ]] || : > "$RUTA_JSON"
+    (
+        umask 077
+        [[ -f "$RUTA_JSON" ]] || : > "$RUTA_JSON"
+    )
     python3 -c '
 import json, os, sys
 url, tok, dst = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -259,6 +261,7 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 EOF
+    chmod 644 "$UNIT_CAMARA"
     systemctl daemon-reload
     systemctl enable "${SERVICIO_CAMARA}.service" >/dev/null
     write_summit_registro "Servicio ${SERVICIO_CAMARA}.service creado y habilitado (usuario $USUARIO)." 'OK'

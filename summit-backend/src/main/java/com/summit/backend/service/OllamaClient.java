@@ -98,6 +98,8 @@ public class OllamaClient {
     // por eso el límite es generoso (180 s): si se supera, se avisa en lugar de
     // dejar al usuario esperando para siempre.
     private final Duration timeout;
+    // Cuánto tiempo mantiene Ollama el modelo cargado en RAM tras responder (summit.ia.keep-alive, ej. "10m" o "0").
+    private final String keepAlive;
     // Interruptor general (summit.ia.habilitada): permite apagar la IA desde la
     // configuración sin recompilar.
     private final boolean habilitada;
@@ -125,6 +127,7 @@ public class OllamaClient {
             @Value("${summit.ia.timeout-segundos:180}") long timeoutSegundos,
             @Value("${summit.ia.penalizacion-repeticion:1.15}") double penalizacionRepeticion,
             @Value("${summit.ia.espera-turno-segundos:120}") long esperaTurnoSegundos,
+            @Value("${summit.ia.keep-alive:10m}") String keepAlive,
             @Value("${summit.ia.habilitada:true}") boolean habilitada) {
         this.mapper = mapper;
         // Se quita la barra final (si la hay) para que al concatenar "/api/generate" no
@@ -135,6 +138,7 @@ public class OllamaClient {
         this.timeout = Duration.ofSeconds(timeoutSegundos);
         this.penalizacionRepeticion = penalizacionRepeticion;
         this.esperaTurnoSegundos = esperaTurnoSegundos;
+        this.keepAlive = (keepAlive == null || keepAlive.isBlank()) ? "10m" : keepAlive.strip();
         this.habilitada = habilitada;
     }
 
@@ -316,7 +320,7 @@ public class OllamaClient {
             cuerpo.put("format", esquema); // el JSON Schema: obliga al modelo a responder con esa estructura
             cuerpo.put("stream", false); // la respuesta completa de una vez (no palabra por palabra)
             cuerpo.put("think", false); // sin razonamiento previo: responde mucho más rápido
-            cuerpo.put("keep_alive", "10m"); // el modelo queda cargado para el próximo pedido
+            cuerpo.put("keep_alive", keepAlive); // cuánto queda el modelo en RAM para el próximo pedido (summit.ia.keep-alive)
             cuerpo.put("options", opciones);
 
             // POST /api/generate: el endpoint de Ollama para generar una respuesta a partir
@@ -367,5 +371,66 @@ public class OllamaClient {
             // asistente no quede "ocupado para siempre" después de un fallo.
             turno.release();
         }
+    }
+
+    /**
+     * Le pide a Ollama descargar de la RAM los modelos de SUMMIT que estén actualmente en memoria (keep_alive: 0).
+     * Se usa al cancelar un análisis para recuperar enseguida la RAM que ocupaba el modelo sin esperar al keep_alive.
+     * Consulta primero /api/ps para enviar keep_alive: 0 únicamente sobre modelos ya cargados (nunca carga uno nuevo).
+     */
+    public void descargarModelosCargados() {
+        if (!habilitada) {
+            return;
+        }
+        try {
+            if (!turno.tryAcquire(5, TimeUnit.SECONDS)) {
+                return; // hay otro análisis usando Ollama en este momento
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        try {
+            HttpRequest consulta = HttpRequest.newBuilder(URI.create(url + "/api/ps"))
+                    .timeout(Duration.ofSeconds(3)).GET().build();
+            HttpResponse<String> ps = http.send(consulta, HttpResponse.BodyHandlers.ofString());
+            if (ps.statusCode() != 200) {
+                return;
+            }
+            JsonNode enMemoria = mapper.readTree(ps.body()).path("models");
+            for (JsonNode m : enMemoria) {
+                if (mismoModelo(modelo, m) || mismoModelo(modeloTexto, m)) {
+                    String nombreCargado = m.path("model").asText(m.path("name").asText(""));
+                    if (nombreCargado.isBlank()) {
+                        continue;
+                    }
+                    Map<String, Object> cuerpo = Map.of("model", nombreCargado, "keep_alive", 0);
+                    HttpRequest descarga = HttpRequest.newBuilder(URI.create(url + "/api/generate"))
+                            .timeout(Duration.ofSeconds(10))
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(cuerpo)))
+                            .build();
+                    http.send(descarga, HttpResponse.BodyHandlers.discarding());
+                    log.info("Modelo de IA {} descargado de la RAM tras cancelar el análisis", nombreCargado);
+                }
+            }
+        } catch (IOException | JacksonException e) {
+            log.debug("No se pudo descargar el modelo de Ollama de la RAM", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            turno.release();
+        }
+    }
+
+    private static boolean mismoModelo(String configurado, JsonNode nodo) {
+        if (configurado == null || configurado.isBlank()) {
+            return false;
+        }
+        String name = nodo.path("name").asText("");
+        String model = nodo.path("model").asText("");
+        String conLatest = configurado.contains(":") ? configurado : configurado + ":latest";
+        return configurado.equals(name) || configurado.equals(model)
+                || conLatest.equals(name) || conLatest.equals(model);
     }
 }

@@ -51,6 +51,16 @@ public class IaController {
     }
 
     /**
+     * DELETE /api/ia/lecturas/{idLectura}: cancela una lectura en curso para interrumpir el hilo que espera a Ollama
+     * y descargar el modelo de la RAM si no hay otras lecturas pendientes.
+     */
+    @DeleteMapping("/lecturas/{idLectura}")
+    public ResponseEntity<Void> cancelarLectura(@PathVariable String idLectura) {
+        asistente.cancelarLectura(idLectura);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
      * Lee un certificado ANTES de subirlo (alta de socio o carga nueva) para precargar el formulario.
      *
      * <p>POST /api/ia/certificados/analizar con formato multipart/form-data (el formato de los formularios con

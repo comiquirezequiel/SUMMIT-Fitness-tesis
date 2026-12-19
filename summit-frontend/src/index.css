@@ -57,6 +57,11 @@
      rose-700 en modo oscuro pasa a ser un rosado claro. */
   --color-peligro: #c70036;
   --color-peligro-oscuro: #a50036;
+  /* Morado/azulado con texto blanco (aviso de análisis de IA terminado en la barra): igual en modo claro y oscuro (>6,5:1). */
+  --color-ia: #5b3fd4;
+  --color-ia-oscuro: #4830b0;
+  --color-ia-azul: #3653cc;
+  --color-ia-azul-oscuro: #2a42a8;
 
   /* Acento del panel (botones, links, pestañas, el menú): acento-* en todas las pantallas. Hoy es el bordó del logo;
      si cambia la marca, cambia acá. (Hasta noviembre de 2026 se llamaba blue-*, redefinido como bordó: el nombre no

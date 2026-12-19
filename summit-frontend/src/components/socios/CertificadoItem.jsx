@@ -4,7 +4,9 @@ import Campo, { inputClass, botonPrimario, botonSecundario } from '../Campo';
 import {
   PENDIENTE, cambiarEstadoCertificado, esPendiente, puedeCargarAptos, puedeRevisarAptos, verArchivoCertificado,
 } from '../../services/certificados';
-import { analizarCertificado, guardarObservaciones } from '../../services/ia';
+import {
+  actualizarPatologiasLectura, guardarObservaciones, iniciarAnalisisCertificado, limpiarLecturaCertificado, useLecturaCertificado,
+} from '../../services/ia';
 import { BotonIa, ResultadoAnalisis } from '../ia/AsistenteIa';
 import { formatFecha, textoVencimiento, diasHasta, usuarioActual } from '../../utils/formato';
 import { confirmar } from '../../utils/confirmar';
@@ -20,16 +22,19 @@ const botonChico = 'px-3 py-1.5 text-xs font-semibold rounded-lg flex items-cent
  * Uno pendiente habilita el ingreso igual que uno vigente: lo que queda sin confirmar son sus patologías y su resumen.
  * onCambio(certificado): el certificado como quedó después de cada cambio.
  */
-const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio }) => {
+const CertificadoItem = ({ idSocio, nombreSocio, rutaOrigen, certificado: c, esActual, estadoIa, onCambio }) => {
   const usuario = usuarioActual();
   const revisa = puedeRevisarAptos(usuario);
   const carga = puedeCargarAptos(usuario);
-  const [analisis, setAnalisis] = useState(null);     // { datos, patologias (editables antes de guardar) }
-  const [analizando, setAnalizando] = useState(false);
+  const lectura = useLecturaCertificado(c.idCertificado);
+  const analisis = lectura?.analisis || null;         // { datos, patologias (editables antes de guardar) }
+  const analizando = Boolean(lectura?.analizando);
+  const iniciadoEn = lectura?.iniciadoEn || null;
   const [rechazo, setRechazo] = useState(null);       // { motivo } mientras se escribe por qué se rechaza
   const [correccion, setCorreccion] = useState(null); // { patologias, resumen } mientras se corrigen a mano
   const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState('');
+  const [errorAccion, setErrorAccion] = useState('');
+  const error = errorAccion || lectura?.error || '';
 
   const pendiente = esPendiente(c);
   const rechazado = c.estadoLegal === 'RECHAZADO';
@@ -38,11 +43,11 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
   // Un cambio por vez: mientras se guarda uno, los botones quedan deshabilitados
   const hacer = async (accion) => {
     setOcupado(true);
-    setError('');
+    setErrorAccion('');
     try {
       await accion();
     } catch (err) {
-      setError(err.message);
+      setErrorAccion(err.message);
     } finally {
       setOcupado(false);
     }
@@ -71,23 +76,20 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
     if (await confirmar('¿Dejarlo pendiente para que lo revise un profesor? El socio sigue pudiendo ingresar.', { confirmar: 'Dejar pendiente' })) cambiarEstado(PENDIENTE);
   };
 
-  const analizar = async () => {
-    setAnalisis(null);
+  const analizar = () => {
     setCorreccion(null);
-    setError('');
-    setAnalizando(true);
-    const r = await analizarCertificado(idSocio, c.idCertificado,
-      parcial => setAnalisis({ datos: parcial, patologias: parcial.observacionesSugeridas || '' }));
-    setAnalizando(false);
-    if (r.ok) setAnalisis({ datos: r.datos, patologias: r.datos.observacionesSugeridas || '' });
-    else { setAnalisis(null); setError(r.error); }   // sin la lectura parcial a medias
+    setErrorAccion('');
+    iniciarAnalisisCertificado(idSocio, c.idCertificado, {
+      nombreSocio,
+      rutaOrigen: rutaOrigen || (typeof window !== 'undefined' ? window.location.pathname : '/socios/aptos'),
+    });
   };
 
   // Guarda las patologías y el resumen: los que leyó la IA (ya revisados) o los que se corrigieron a mano
   const guardar = (patologias, resumen) => hacer(async () => {
     const r = await guardarObservaciones(idSocio, c.idCertificado, patologias, resumen);
     if (!r.ok) throw new Error(r.error);
-    setAnalisis(null);
+    limpiarLecturaCertificado(c.idCertificado);
     setCorreccion(null);
     onCambio(r.datos);
   });
@@ -136,7 +138,7 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
         </div>
         <div className="flex flex-wrap gap-2 self-start sm:self-auto sm:justify-end">
           {revisa && (
-            <BotonIa estado={estadoIa} leeCertificados cargando={analizando} className="px-3! py-1.5! text-xs!" onClick={analizar}>
+            <BotonIa estado={estadoIa} leeCertificados cargando={analizando} iniciadoEn={iniciadoEn} className="px-3! py-1.5! text-xs!" onClick={analizar}>
               Analizar con IA
             </BotonIa>
           )}
@@ -146,7 +148,7 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
           </button>
           {revisa && !rechazado && (
             <button type="button" disabled={ocupado}
-              onClick={() => { setAnalisis(null); setCorreccion({ patologias: c.observacionesPatologias || '', resumen: c.resumenIa || '' }); }}
+              onClick={() => { limpiarLecturaCertificado(c.idCertificado); setCorreccion({ patologias: c.observacionesPatologias || '', resumen: c.resumenIa || '' }); }}
               className={`${botonChico} text-slate-600 border border-slate-200 hover:bg-slate-50`}>
               <Pencil className="w-3.5 h-3.5" /> Corregir
             </button>
@@ -224,9 +226,9 @@ const CertificadoItem = ({ idSocio, certificado: c, esActual, estadoIa, onCambio
       {analisis && (
         <ResultadoAnalisis analisis={analisis.datos} acciones={<>
           <Campo label="Patologías e indicaciones a guardar (separadas por coma)" className="w-full">
-            <input value={analisis.patologias} onChange={e => setAnalisis({ ...analisis, patologias: e.target.value })} className={inputClass} />
+            <input value={analisis.patologias} onChange={e => actualizarPatologiasLectura(c.idCertificado, e.target.value)} className={inputClass} />
           </Campo>
-          <button type="button" onClick={() => setAnalisis(null)} className={botonSecundario}>Descartar</button>
+          <button type="button" onClick={() => limpiarLecturaCertificado(c.idCertificado)} className={botonSecundario}>Descartar</button>
           <button type="button" onClick={() => guardar(analisis.patologias, analisis.datos.resumen)} disabled={ocupado} className={botonPrimario}>
             Guardar en la ficha
           </button>

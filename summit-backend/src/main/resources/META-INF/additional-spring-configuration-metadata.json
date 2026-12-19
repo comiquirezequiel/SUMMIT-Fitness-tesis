@@ -61,6 +61,12 @@
       "defaultValue": 120
     },
     {
+      "name": "summit.ia.keep-alive",
+      "type": "java.lang.String",
+      "description": "Cuánto tiempo mantiene Ollama el modelo cargado en RAM tras completar una lectura (ej. '10m' o '0').",
+      "defaultValue": "10m"
+    },
+    {
       "name": "summit.ocr.habilitado",
       "type": "java.lang.Boolean",
       "description": "OCR de certificados (camino rápido, sin IA). false = todo lo lee el modelo con visión.",

@@ -26,15 +26,19 @@ export const useEstadoIa = () => {
 
 // Segundos desde que arrancó el análisis (el modelo local tarda entre 20 s y 1 min)
 // Mostrar los segundos evita que el usuario piense que la página se colgó durante la espera.
-const useCronometro = (activo) => {
-  const [segundos, setSegundos] = useState(0);
+// Si viene iniciadoEn (por ejemplo, al volver desde otra pantalla o tras F5), calcula el tiempo real transcurrido.
+const calcularSegundos = (iniciadoEn) => (iniciadoEn ? Math.max(0, Math.floor((Date.now() - iniciadoEn) / 1000)) : 0);
+const useCronometro = (activo, iniciadoEn) => {
+  const [segundos, setSegundos] = useState(() => (activo ? calcularSegundos(iniciadoEn) : 0));
   useEffect(() => {
     if (!activo) return undefined;
-    setSegundos(0);
-    // setInterval suma 1 cada 1000 ms; clearInterval lo detiene cuando termina el análisis o se cierra la pantalla.
-    const id = setInterval(() => setSegundos(s => s + 1), 1000);
+    setSegundos(calcularSegundos(iniciadoEn));
+    // setInterval actualiza cada 1000 ms; clearInterval lo detiene cuando termina el análisis o se cierra la pantalla.
+    const id = setInterval(() => {
+      setSegundos(s => (iniciadoEn ? calcularSegundos(iniciadoEn) : s + 1));
+    }, 1000);
     return () => clearInterval(id);
-  }, [activo]);                          // se reinicia cada vez que cambia "activo"
+  }, [activo, iniciadoEn]);
   return segundos;
 };
 
@@ -50,8 +54,8 @@ const puedeUsarse = (estado, leeCertificados) => (estado ? estado.disponible || 
  * - Mientras analiza, muestra un ícono girando y el cronómetro.
  * "children" es el texto que pone cada pantalla (ej. "Leer el certificado con IA").
  */
-export const BotonIa = ({ onClick, cargando, estado, leeCertificados = false, children, className = '' }) => {
-  const segundos = useCronometro(cargando);
+export const BotonIa = ({ onClick, cargando, iniciadoEn, estado, leeCertificados = false, children, className = '' }) => {
+  const segundos = useCronometro(cargando, iniciadoEn);
   // "?." (encadenamiento opcional): si estado todavía es null, no falla, devuelve undefined.
   const disponible = puedeUsarse(estado, leeCertificados);
   return (

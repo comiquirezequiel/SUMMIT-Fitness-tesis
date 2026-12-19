@@ -56,7 +56,8 @@ const AptosPendientes = () => {
                   <p className="text-xs text-slate-500">DNI {a.dni}</p>
                 </div>
               </div>
-              <CertificadoItem idSocio={a.idSocio} certificado={a.certificado} estadoIa={estadoIa} onCambio={alCambiar} />
+              <CertificadoItem idSocio={a.idSocio} nombreSocio={a.nombreSocio} rutaOrigen="/socios/aptos"
+                certificado={a.certificado} estadoIa={estadoIa} onCambio={alCambiar} />
             </li>
           ))}
         </ul>

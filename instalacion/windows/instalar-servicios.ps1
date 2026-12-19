@@ -189,9 +189,20 @@ try {
     $puertos = @($puertoWeb)
     if ($conHttps) { $puertos = @($puertoWeb, 80) | Select-Object -Unique }
     $servicioWebActual = Get-CimInstance -ClassName Win32_Service -Filter "Name='$nombreWeb'" -ErrorAction SilentlyContinue
+    # El proceso del servicio es Shawl, y el que tiene el puerto es Caddy, que Shawl arranca como hijo: cuentan como
+    # propios el proceso del servicio y todos los que salen de él
+    $propios = @()
+    if ($servicioWebActual -and [int]$servicioWebActual.ProcessId -gt 0) {
+        $procesos = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)
+        $nuevos = @([int]$servicioWebActual.ProcessId)
+        while ($nuevos.Count -gt 0) {
+            $propios += $nuevos
+            $nuevos = @($procesos | Where-Object { $nuevos -contains [int]$_.ParentProcessId -and $propios -notcontains [int]$_.ProcessId } | ForEach-Object { [int]$_.ProcessId })
+        }
+    }
     foreach ($puerto in $puertos) {
         $ocupado = @(netstat -ano 2>$null | Select-String -Pattern "^\s*TCP\s+\S+:$puerto\s+\S+\s+(LISTENING|ESCUCHANDO)\s+(\d+)" | ForEach-Object { [int]$_.Matches[0].Groups[2].Value }) | Select-Object -Unique
-        $ocupado = @($ocupado | Where-Object { -not $servicioWebActual -or $_ -ne $servicioWebActual.ProcessId })
+        $ocupado = @($ocupado | Where-Object { $propios -notcontains $_ })
         if ($ocupado.Count -gt 0) {
             $quien = (Get-Process -Id $ocupado[0] -ErrorAction SilentlyContinue).ProcessName
             if ($ocupado[0] -eq 4) { $quien = 'Windows (IIS u otro servicio web de Windows)' }
@@ -247,6 +258,10 @@ try {
     Grant-SummitPermiso -Ruta $carpetaHerramientas -Cuenta $cuentaBackend -Permiso 'RX'
     Grant-SummitPermiso -Ruta $carpetaApp -Cuenta $cuentaBackend -Permiso 'RX'
     Grant-SummitPermiso -Ruta (Join-Path $carpetaApp 'config') -Cuenta $cuentaBackend -Permiso 'RX'
+    # application.properties tiene permisos propios, sin herencia (Initialize-SummitConfigApp lo crea privado), así que
+    # el permiso de la carpeta no le llega: sin este, el backend no puede leer su configuración y no arranca
+    $configApp = Join-Path $carpetaApp 'config\application.properties'
+    if (Test-Path -LiteralPath $configApp) { Grant-SummitPermiso -Ruta $configApp -Cuenta $cuentaBackend -Permiso 'R' }
     Grant-SummitPermiso -Ruta $carpetaTmp -Cuenta $cuentaBackend -Permiso 'M'
     Grant-SummitPermiso -Ruta (Split-Path ([string]$cfg.CarpetaUploads).TrimEnd('\') -Parent) -Cuenta $cuentaBackend -Permiso 'M'
     Grant-SummitPermiso -Ruta $carpetaLogs -Cuenta $cuentaBackend -Permiso 'M'

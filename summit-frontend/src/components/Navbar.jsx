@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { LogOut, Menu, KeyRound, CheckCircle2, Moon, Sun } from 'lucide-react';
 import Modal from './Modal';
 import AvisoIngresos from './AvisoIngresos';
+import AvisoAnalisisIa from './AvisoAnalisisIa';
 import FormCambiarPassword from '../cuenta/FormCambiarPassword';
 import { cambiarPassword } from '../services/cuenta';
 import { cerrarSesion } from '../services/auth';
@@ -35,6 +36,8 @@ const Navbar = ({ onMenuClick }) => {
   const usuario = usuarioActual();
   // Recepción y administración ven el aviso de cada ingreso (las tareas de seguimiento pendientes siguen en el menú)
   const avisaIngresos = ['ADMIN', 'RECEPCION'].includes(usuario?.rol);
+  // Personal que revisa certificados médicos ve el aviso cuando termina un análisis con IA en segundo plano
+  const avisaIa = ['ADMIN', 'RECEPCION', 'PROFESOR'].includes(usuario?.rol);
   const [oscuro, alternarTema] = useModoOscuro();
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [cambiandoPassword, setCambiandoPassword] = useState(false);
@@ -76,6 +79,7 @@ const Navbar = ({ onMenuClick }) => {
       </div>
 
       <div className="flex items-center gap-2 md:gap-3">
+        {avisaIa && <AvisoAnalisisIa />}
         {avisaIngresos && <AvisoIngresos />}
 
         <button onClick={alternarTema} title={oscuro ? 'Pasar a modo claro' : 'Pasar a modo oscuro'} aria-label="Modo oscuro" aria-pressed={oscuro}
